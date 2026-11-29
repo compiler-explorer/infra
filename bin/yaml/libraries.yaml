@@ -643,6 +643,7 @@ libraries:
       - 1.9.1
       - 2.0.0
       - 2.4.2
+      - 2.7.2
       type: github
     cnl:
       build_type: none
@@ -1470,6 +1471,14 @@ libraries:
       - 22.1.6
       - 23.1.0
       type: s3tarballs
+    lyra:
+      build_type: none
+      check_file: include/lyra/lyra.hpp
+      lib_type: headeronly
+      repo: bfgroup/Lyra
+      targets:
+      - 1.8.0
+      type: github
     magic_enum:
       check_file: include/magic_enum.hpp
       repo: Neargye/magic_enum
