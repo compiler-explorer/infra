@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import glob
 import itertools
 import json
@@ -87,6 +88,33 @@ GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
 def _quote(string: str) -> str:
     return f'"{string}"'
+
+
+@functools.cache
+def host_multiarch() -> str:
+    """The build host's Debian multiarch tuple (e.g. x86_64-linux-gnu), found the way CE's compilation-env.ts does."""
+    try:
+        return subprocess.check_output(["gcc", "-print-multiarch"], stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def multiarch_env(compiler_props: dict[str, Any], multiarch: str) -> dict[str, str]:
+    """Environment for a compiler marked `needsMulti=true`, matching what CE sets when it compiles with it.
+
+    CE treats a missing needsMulti as true, but the C and C++ properties default it to false, so only the
+    compilers that set it explicitly get this. Other languages' builders don't use this.
+
+    Some gcc builds (the gcc_ld-fix 6.3, 7.1 and 7.2) don't search the multiarch directories, so without this
+    they can't find crt1.o and the system headers, and CMake's compiler check fails.
+    """
+    if compiler_props.get("needsMulti") != "true" or not multiarch:
+        return {}
+    return {
+        "LIBRARY_PATH": f"/usr/lib/{multiarch}",
+        "C_INCLUDE_PATH": f"/usr/include/{multiarch}",
+        "CPLUS_INCLUDE_PATH": f"/usr/include/{multiarch}",
+    }
 
 
 class ConanSearchEntry(TypedDict, total=False):
@@ -932,6 +960,8 @@ class LibraryBuilder:
             f.write(self.script_env("LDFLAGS", f"{ldflags} {rpathflags}"))
             if self.platform == LibraryPlatform.Linux:
                 f.write(self.script_env("NUMCPUS", "$(nproc)"))
+                for var_name, var_value in multiarch_env(compiler_props, host_multiarch()).items():
+                    f.write(self.script_env(var_name, var_value))
 
             stdverflag = ""
             if stdver:
