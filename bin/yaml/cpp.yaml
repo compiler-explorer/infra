@@ -1758,6 +1758,7 @@ compilers:
           - p1144-trunk
           - reflection-trunk
           - contracts-base-trunk
+          - main-event-trunk
           - contracts-GNUext-trunk
           - thomas-healy-trunk
           - trivial-relocation-trunk
@@ -1809,6 +1810,7 @@ compilers:
           - p3068-trunk
           - p3309-trunk
           - p3334-trunk
+          - main-event-trunk
           - p3367-trunk
           - p3372-trunk
           - p3385-trunk
