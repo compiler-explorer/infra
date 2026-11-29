@@ -3,7 +3,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
-from lib.amazon_properties import get_properties_compilers_and_libraries, get_specific_library_version_details
+from lib.amazon_properties import (
+    PropertiesNotFound,
+    get_properties_compilers_and_libraries,
+    get_specific_library_version_details,
+)
+from lib.installation_context import FetchFailure
 from lib.library_platform import LibraryPlatform
 
 logger = logging.getLogger(__name__)
@@ -96,3 +101,23 @@ def test_googletest_should_have_versions():
 #     [_compilers, _libraries] = get_properties_compilers_and_libraries('objc++', logger, False)
 #     assert 'objcppgsnapshot' in _compilers
 #     assert 'exe' in _compilers['objcppgsnapshot']
+
+
+def test_missing_properties_file_raises_properties_not_found():
+    response = MagicMock()
+    response.ok = False
+    response.status_code = 404
+    with (
+        patch("lib.amazon_properties.requests.get", return_value=response),
+        pytest.raises(PropertiesNotFound, match="No properties file"),
+    ):
+        get_properties_compilers_and_libraries("roc", logger, LibraryPlatform.Linux, False)
+
+
+def test_other_fetch_errors_still_raise_fetch_failure():
+    response = MagicMock()
+    response.ok = False
+    response.status_code = 500
+    with patch("lib.amazon_properties.requests.get", return_value=response), pytest.raises(FetchFailure) as exc:
+        get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, False)
+    assert not isinstance(exc.value, PropertiesNotFound)
