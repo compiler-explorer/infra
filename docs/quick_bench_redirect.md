@@ -10,17 +10,23 @@ Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redi
 
 | Path | Interstitial mode (`redirect_enabled = false`) | Redirect mode |
 |------|------|------|
-| `/`, `/index.html` | 200, the home page | same |
+| `/`, `/index.html` | 200, the home page | 200, the home page, which forwards a `#fragment` to `https://godbolt.org/qb/#...` |
 | `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `https://godbolt.org/qb/<id>` |
 | `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | same |
 | anything else | 404, the home page | same |
 
 The home page is Fred's own "Quick Bench is down" notice, credited to him. It can later point at Compiler
-Explorer. CE has only the `/qb/<id>` route for Quick Bench, so nothing else is redirected there. Saved links get
-a 503 rather than a 200 so nothing indexes or caches the page as their content; redirects carry
-`max-age=86400` so a mistake doesn't stay in browser caches forever. Query strings and `#fragment`s are ignored:
-the old `quick-bench.com/#<state>` links (from CE's own former "Quick-bench" button, C++ Insights and Build
-Bench) just land on the home page.
+Explorer. Saved links get a 503 rather than a 200 so nothing indexes or caches the page as their content;
+redirects carry `max-age=86400` so a mistake doesn't stay in browser caches forever. Query strings are dropped.
+
+Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's own former button) put their code in
+`quick-bench.com/#<base64 JSON>`. The fragment never reaches the server, so in redirect mode the home page carries
+a one-line script in its `<head>` that, when `location.hash` is set, does `location.replace()` to
+`https://godbolt.org/qb/` plus the hash, before anything renders. CE decodes it there with
+`convertQuickBenchHash` (`lib/quick-bench/convert.ts`). Without a hash the page just shows the notice. The
+script is inline, which is fine as the function sets no Content-Security-Policy; and it's client-side, so the
+page's 5-minute cache doesn't matter. In interstitial mode there's no script, since `/qb/` isn't served yet,
+and those links stay on the notice.
 
 The function ignores the Host header, so every hostname gets the same answers.
 
@@ -70,6 +76,6 @@ updating; neither changes anything real, since the certificate is the same.
 
 ## Going live
 
-Switch `redirect_enabled` to true once CE serves `/qb/:id` (compiler-explorer#9729). Changing it only updates
+Switch `redirect_enabled` to true once CE serves `/qb/:id` and `/qb/#...` (compiler-explorer#9729). Changing it only updates
 the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
 settled, quick-bench.com shouldn't point here at all.

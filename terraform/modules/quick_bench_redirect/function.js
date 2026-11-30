@@ -11,10 +11,16 @@ var HOME = /^\/(?:index\.html)?$/;
 var LINK = /^\/(?:q\/)?([A-Za-z0-9_-]{27})\/?$/;
 var API = /^\/quick(?:-env)?(?:\/|$)/;
 
+var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">';
+
+// Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's former button) carry their code in the
+// #fragment, which never reaches us. Once CE serves /qb/, the home page hands the fragment on before showing
+// anything. It runs in the head, so the notice never flashes up first.
+var FORWARD_FRAGMENT =
+    '<script>if (location.hash.length > 1) location.replace(' + JSON.stringify(TARGET) + ' + location.hash);</script>';
+
 // Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
-var PAGE =
-    '<!DOCTYPE html>\n' +
-    '<html lang="en"><head><meta charset="utf-8">' +
+var PAGE_REST =
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>Quick Bench is down</title>' +
     '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}</style>' +
@@ -53,7 +59,8 @@ function gone() {
     };
 }
 
-function page(statusCode, statusDescription, cacheControl) {
+function page(statusCode, statusDescription, cacheControl, forwardFragment) {
+    var data = PAGE_START + (forwardFragment && REDIRECT_ENABLED ? FORWARD_FRAGMENT : '') + PAGE_REST;
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
@@ -61,7 +68,7 @@ function page(statusCode, statusDescription, cacheControl) {
             'content-type': {value: 'text/html; charset=utf-8'},
             'cache-control': {value: cacheControl},
         },
-        body: {encoding: 'text', data: PAGE},
+        body: {encoding: 'text', data: data},
     };
 }
 
@@ -70,7 +77,7 @@ function handler(event) {
     var uri = event.request.uri;
     if (API.test(uri)) return gone();
     // Short-lived, as the page will change to point at Compiler Explorer.
-    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300');
+    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', true);
     var link = LINK.exec(uri);
     if (!link) return page(404, 'Not Found', 'public, max-age=300');
     if (REDIRECT_ENABLED) return redirect(TARGET + link[1]);
