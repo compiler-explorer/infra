@@ -4082,6 +4082,11 @@ libraries:
       - 0.33.12
       - 0.34.3
       type: cratesio
+    governor:
+      build_type: cargo
+      targets:
+      - 0.10.4
+      type: cratesio
     h2:
       build_type: cargo
       targets:
