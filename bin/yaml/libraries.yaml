@@ -3812,6 +3812,11 @@ libraries:
       - 59.3.2
       - 60.1.0
       type: cratesio
+    atomic-time:
+      build_type: cargo
+      targets:
+      - 1.0.0
+      type: cratesio
     atty:
       build_type: cargo
       targets:
