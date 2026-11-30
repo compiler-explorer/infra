@@ -50,9 +50,9 @@ for (const redirectEnabled of [false, true]) {
 
 describe('redirect mode', () => {
     const handle = load(true);
-    const FORWARD = '<script>if (location.hash.length > 1) location.replace("https://godbolt.org/qb/" + location.hash);';
+    const FORWARD = 'form.action = "https://godbolt.org/qb/";';
     for (const uri of ['/', '/index.html']) {
-        it(`forwards #fragment links from ${uri}, in the head`, () => {
+        it(`posts #fragment links on from ${uri}, from the head`, () => {
             const html = handle(uri).body.data;
             assert.ok(html.indexOf(FORWARD) > 0 && html.indexOf(FORWARD) < html.indexOf('</head>'));
         });

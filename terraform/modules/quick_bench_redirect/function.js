@@ -14,10 +14,33 @@ var API = /^\/quick(?:-env)?(?:\/|$)/;
 var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">';
 
 // Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's former button) carry their code in the
-// #fragment, which never reaches us. Once CE serves /qb/, the home page hands the fragment on before showing
-// anything. It runs in the head, so the notice never flashes up first.
+// #fragment, which never reaches us. Once CE serves /qb/, the home page POSTs the fragment there, so the code stays
+// out of every URL and so out of the logs. The page is hidden meanwhile, so the notice doesn't flash up, but shown
+// again if it comes back from the back/forward cache or the POST hasn't got anywhere after 10 seconds. Browsers
+// treat a submit during load as replacing this history entry; dropping the hash as well means that if Back does
+// return here, it shows the notice rather than posting again.
 var FORWARD_FRAGMENT =
-    '<script>if (location.hash.length > 1) location.replace(' + JSON.stringify(TARGET) + ' + location.hash);</script>';
+    '<script>if (location.hash.length > 1) {' +
+    'var state = location.hash.slice(1);' +
+    'history.replaceState(null, "", location.pathname);' +
+    'var root = document.documentElement;' +
+    'root.style.display = "none";' +
+    'function show() { root.style.display = ""; }' +
+    'addEventListener("pageshow", function (e) { if (e.persisted) show(); });' +
+    'setTimeout(show, 10000);' +
+    'var form = document.createElement("form");' +
+    'form.method = "post";' +
+    'form.action = ' +
+    JSON.stringify(TARGET) +
+    ';' +
+    'var input = document.createElement("input");' +
+    'input.type = "hidden";' +
+    'input.name = "state";' +
+    'input.value = state;' +
+    'form.appendChild(input);' +
+    'root.appendChild(form);' +
+    'form.submit();' +
+    '}</script>';
 
 // Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
 var PAGE_REST =
