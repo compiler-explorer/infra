@@ -4559,6 +4559,11 @@ libraries:
       - 0.5.10
       - 0.6.5
       type: cratesio
+    stats_alloc:
+      build_type: cargo
+      targets:
+      - 0.1.10
+      type: cratesio
     strsim:
       build_type: cargo
       targets:
