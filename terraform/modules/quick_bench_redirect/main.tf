@@ -55,8 +55,7 @@ resource "aws_cloudfront_distribution" "redirect" {
     target_origin_id = local.unused_origin
     cache_policy_id  = data.aws_cloudfront_cache_policy.caching_disabled.id
 
-    // Old links are plain http; redirecting to https first would cost them an extra hop.
-    viewer_protocol_policy = "allow-all"
+    viewer_protocol_policy = "redirect-to-https"
 
     function_association {
       event_type   = "viewer-request"
