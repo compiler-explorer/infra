@@ -4630,6 +4630,11 @@ libraries:
       - 0.3.41
       - 0.3.55
       type: cratesio
+    tinyvec:
+      build_type: cargo
+      targets:
+      - 1.13.3
+      type: cratesio
     tokio:
       build_type: cargo
       targets:
