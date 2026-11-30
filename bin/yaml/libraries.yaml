@@ -3926,6 +3926,11 @@ libraries:
       targets:
       - 0.3.1
       type: cratesio
+    crc32fast:
+      build_type: cargo
+      targets:
+      - 1.5.6
+      type: cratesio
     crossbeam-channel:
       build_type: cargo
       targets:
