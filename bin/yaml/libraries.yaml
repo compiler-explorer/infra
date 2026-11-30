@@ -4312,6 +4312,11 @@ libraries:
       - 2.3.1
       - 2.3.2
       type: cratesio
+    petgraph:
+      build_type: cargo
+      targets:
+      - 0.8.3
+      type: cratesio
     phf:
       build_type: cargo
       targets:
