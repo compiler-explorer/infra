@@ -9,6 +9,7 @@ writes them with bounded concurrency. A manifest of counts is written last. See 
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime
 import gzip
 import hashlib
@@ -32,7 +33,7 @@ _LOGGER = logging.getLogger(__name__)
 MANIFEST_NAME = "manifest.json"
 MANIFEST_VERSION = 1
 
-_BUCKET_RE = re.compile(r"^[0-9a-f]{2}$")
+_BUCKET_DIR_RE = re.compile(r"^(?:\./)?data/[0-9a-f]{2}$")
 _ID_FILE_RE = re.compile(r"^(?P<sha>[0-9a-f]{40})\.(?P<ext>[a-z]+)$")
 
 # What QB read for an id. Only cpp, opt and out were required: its reload() failed without any of them.
@@ -209,7 +210,19 @@ def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stat
     core["ranAt"] = ran_at
     core["migratedAt"] = migrated_at
 
-    core_body = _gzip(json.dumps(core, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    try:
+        # allow_nan=False also catches overflows like 1e400, which parse to inf without passing parse_constant.
+        core_json = json.dumps(core, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    except ValueError:
+        stats.add("skippedIds", "non-finite-number")
+        return []
+    try:
+        core_bytes = core_json.encode("utf-8")
+    except UnicodeEncodeError:
+        # A lone surrogate escape (\ud800) in the JSON, which Node's JSON.stringify writes for broken strings.
+        stats.add("invalidUtf8", "json")
+        core_bytes = core_json.encode("utf-8", errors="replace")
+    core_body = _gzip(core_bytes)
     objects = [StoredObject(f"{sha1hex}.json.gz", core_body, "application/json", "gzip")]
     perf = files.get("perf")
     perf_body = _gzip(perf.data) if perf and perf.data else None
@@ -296,11 +309,14 @@ class Progress:
         self.done: dict[str, Stats] = {}
         if path.exists():
             lines = path.read_text(encoding="utf-8").splitlines()
-            saved = json.loads(lines[0]) if lines else {}
-            mismatched = [key for key, value in header.items() if saved.get(key) != value]
+            try:
+                saved = json.loads(lines[0])
+            except (IndexError, ValueError) as error:
+                raise QuickBenchImportError(f"{path} has no readable header; use --restart to discard it") from error
+            mismatched = ", ".join(key for key, value in header.items() if saved.get(key) != value)
             if mismatched:
                 raise QuickBenchImportError(
-                    f"{path} is from a different import ({', '.join(mismatched)} differ); use --restart to discard it"
+                    f"{path} is from a different import ({mismatched} differ); use --restart to discard it"
                 )
             self.migrated_at: str = saved["migratedAt"]
             for line in lines[1:]:
@@ -362,7 +378,7 @@ class _BucketJob:
 
 @dataclass
 class _Pending:
-    jobs: list[_BucketJob] = field(default_factory=list)
+    finished: list[_BucketJob] = field(default_factory=list)
     error: BaseException | None = None
 
 
@@ -382,8 +398,12 @@ class Importer:
     def migrated_at(self) -> str:
         return self._migrated_at
 
-    def run(self, source: BinaryIO, dump_name: str) -> dict[str, Any]:
-        """Imports the whole dump, writes the manifest last, and returns it."""
+    def run(self, source: BinaryIO, dump_name: str, expected_sha256: str | None = None) -> dict[str, Any]:
+        """Imports the whole dump, writes the manifest last, and returns it.
+
+        tarfile stops at the end-of-archive marker, so the xz footer is never checked; expected_sha256 is the check
+        that the whole file is the one intended. A mismatch fails the run before the manifest is written.
+        """
         started_at = _iso(int(datetime.datetime.now(tz=datetime.UTC).timestamp()))
         reader = HashingReader(source)
         global_stats = Stats()
@@ -396,9 +416,17 @@ class Importer:
                 with self._lock:
                     self._pending.error = self._pending.error or QuickBenchImportError("import aborted")
                 executor.shutdown(wait=True, cancel_futures=True)
+                # Buckets that were wholly written before the failure needn't be redone. If recording fails as
+                # well, they are redone on resume; the original error is the one to report.
+                with contextlib.suppress(OSError):
+                    self._record_finished()
                 raise
+        self._record_finished()
         self._raise_if_failed()
         reader.drain()
+        sha256 = reader.sha256.hexdigest()
+        if expected_sha256 and sha256 != expected_sha256.strip().lower():
+            raise QuickBenchImportError(f"dump sha256 is {sha256}, expected {expected_sha256}")
 
         total = Stats()
         total.merge(global_stats)
@@ -407,7 +435,7 @@ class Importer:
         total.merge(self._finished)
         manifest = {
             "manifestVersion": MANIFEST_VERSION,
-            "dump": {"name": dump_name, "sha256": reader.sha256.hexdigest(), "bytes": reader.bytes_read},
+            "dump": {"name": dump_name, "sha256": sha256, "bytes": reader.bytes_read},
             "startedAt": started_at,
             "finishedAt": _iso(int(datetime.datetime.now(tz=datetime.UTC).timestamp())),
             "migratedAt": self._migrated_at,
@@ -427,10 +455,12 @@ class Importer:
         bucket_stats = Stats()
         files: dict[str, dict[str, IdFile]] = {}
         for member in tar:
+            self._record_finished()
             self._raise_if_failed()
             name = member.name.rstrip("/")
             directory, base = posixpath.split(name)
-            if not _BUCKET_RE.match(posixpath.basename(directory)):
+            # Only data/<xx>/: a stray <xx> directory elsewhere would write over the same flat keys.
+            if not _BUCKET_DIR_RE.match(directory):
                 global_stats.add("ignored", "directory" if member.isdir() else "outside-bucket")
                 continue
             if directory != current:
@@ -468,6 +498,10 @@ class Importer:
         if ext not in _ID_EXTS:
             stats.add("ignored", "unknown-extension")
             return
+        if member.islnk() or member.issym():
+            # Not expected in the dump; counted apart so the manifest would show it rather than more no-out skips.
+            stats.add("ignored", "link")
+            return
         if not member.isfile():
             stats.add("ignored", "not-a-file")
             return
@@ -489,6 +523,7 @@ class Importer:
             self._complete(job)
             return
         for sha in sorted(files):
+            self._raise_if_failed()
             self._submit(executor, job, sha, files[sha])
 
     def _submit(self, executor: ThreadPoolExecutor, job: _BucketJob, sha: str, id_files: dict[str, IdFile]) -> None:
@@ -519,8 +554,9 @@ class Importer:
             job.stats.merge(future.result())
             job.remaining -= 1
             finished = job.remaining == 0 and self._pending.error is None
-        if finished:
-            self._complete(job)
+            if finished:
+                # Recorded on the main thread: concurrent.futures only logs a done-callback's exceptions.
+                self._pending.finished.append(job)
 
     def _complete(self, job: _BucketJob) -> None:
         _LOGGER.info(
@@ -535,11 +571,28 @@ class Importer:
             self._finished.merge(job.stats)
             self._finished_buckets += 1
 
+    def _record_finished(self) -> None:
+        while True:
+            # One at a time, so a failed record leaves the rest queued for the next call.
+            with self._lock:
+                if not self._pending.finished:
+                    return
+                job = self._pending.finished.pop(0)
+            self._complete(job)
+
     def _raise_if_failed(self) -> None:
         with self._lock:
             error = self._pending.error
         if error is not None:
             raise QuickBenchImportError(f"a write failed: {error}") from error
+
+
+def file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def parse_s3_url(url: str) -> tuple[str, str]:

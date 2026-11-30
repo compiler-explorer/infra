@@ -8,7 +8,7 @@ import lzma
 import tarfile
 import threading
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from lib.quickbench_import import (
@@ -205,6 +205,7 @@ def test_build_objects_is_deterministic():
         ({"cpp": b"x", "opt": b"not json", "out": OUT.encode()}, "bad-opt"),
         ({"cpp": b"x", "opt": b"[1]", "out": OUT.encode()}, "bad-opt"),
         ({"cpp": b"x", "opt": OPT.encode(), "out": b'{"benchmarks": [NaN]}'}, "bad-out"),
+        ({"cpp": b"x", "opt": OPT.encode(), "out": b'{"benchmarks": [{"real_time": 1e400}]}'}, "non-finite-number"),
     ],
 )
 def test_build_objects_skips_what_quick_bench_could_not_load(files, reason):
@@ -348,3 +349,55 @@ def test_parse_s3_url():
     assert parse_s3_url("s3://bucket") == ("bucket", "")
     with pytest.raises(ValueError):
         parse_s3_url("/local/path")
+
+
+def test_build_objects_replaces_lone_surrogates_in_json():
+    stats = Stats()
+    opt = b'{"protocolVersion": 5, "compiler": "clang-17.0\\ud800"}'
+    files = {"cpp": IdFile(b"x", MTIME), "opt": IdFile(opt, MTIME), "out": IdFile(OUT.encode(), MTIME)}
+    core = json.loads(gzip.decompress(build_objects(SHA_A, files, MIGRATED_AT, stats)[0].body))
+    assert core["options"]["compiler"] == "clang-17.0?"
+    assert stats.get("invalidUtf8", "json") == 1
+
+
+def test_import_ignores_bucket_directories_outside_data_and_links():
+    dump = io.BytesIO()
+    with tarfile.open(fileobj=dump, mode="w:xz") as tar:
+        for name, data in id_files(SHA_A, out=OUT.encode()):
+            assert data is not None
+            add_file(tar, name, data)
+        for name, data in id_files(SHA_B, out=OUT.encode()):
+            assert data is not None
+            add_file(tar, name.replace("data/", "old/"), data)
+        link = tarfile.TarInfo(f"data/98/{SHA_C}.out")
+        link.type = tarfile.LNKTYPE
+        link.linkname = f"data/97/{SHA_A}.out"
+        tar.addfile(link)
+    manifest = Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump.getvalue()), "d")
+    assert manifest["written"]["ids"] == 1
+    assert manifest["ignored"]["outside-bucket"] == 5
+    assert manifest["ignored"]["link"] == 1
+
+
+def test_import_checks_the_expected_sha256():
+    dump = standard_dump()
+    writer = RecordingWriter()
+    with pytest.raises(QuickBenchImportError, match="expected"):
+        Importer(writer, MIGRATED_AT).run(io.BytesIO(dump), "d", expected_sha256="0" * 64)
+    assert "manifest.json" not in writer.objects
+    good = hashlib.sha256(dump).hexdigest().upper()
+    assert Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d", expected_sha256=good)["written"]["ids"] == 2
+
+
+def test_failure_recording_a_bucket_fails_the_run(tmp_path):
+    progress = Progress(tmp_path / "progress.jsonl", {"dump": "d"}, MIGRATED_AT)
+    with patch.object(progress, "record", side_effect=OSError("disk full")):
+        with pytest.raises(OSError, match="disk full"):
+            Importer(RecordingWriter(), MIGRATED_AT, progress=progress).run(io.BytesIO(standard_dump()), "d")
+
+
+def test_progress_with_a_broken_header_says_so(tmp_path):
+    path = tmp_path / "progress.jsonl"
+    path.write_text('{"dump": "a", "dumpB')
+    with pytest.raises(QuickBenchImportError, match="no readable header"):
+        Progress(path, {"dump": "a"}, MIGRATED_AT)

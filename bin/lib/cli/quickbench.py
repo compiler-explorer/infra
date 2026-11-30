@@ -19,6 +19,7 @@ from lib.quickbench_import import (
     Progress,
     S3Writer,
     Writer,
+    file_sha256,
     parse_s3_url,
     summarise,
 )
@@ -74,9 +75,17 @@ def _writer_for(dest: str, dry_run: bool, client: Any) -> Writer:
     help="Records finished bucket directories; a re-run with the same file skips them.",
 )
 @click.option("--restart", is_flag=True, help="Discard an existing progress file and import everything again.")
+@click.option("--expected-sha256", help="Fail before writing the manifest unless the dump has this SHA-256.")
 @click.option("--yes", is_flag=True, help="Don't ask before writing to S3.")
 def quickbench_import(
-    dump: str, dest: str, dry_run: bool, concurrency: int, progress_file: Path, restart: bool, yes: bool
+    dump: str,
+    dest: str,
+    dry_run: bool,
+    concurrency: int,
+    progress_file: Path,
+    restart: bool,
+    expected_sha256: str | None,
+    yes: bool,
 ):
     """Import the Quick Bench dump DUMP (a .tar.xz path or s3:// URL) as per-id objects under --dest.
 
@@ -84,8 +93,14 @@ def quickbench_import(
     See docs/quickbench_import.md.
     """
     client = _s3_client(concurrency)
+    if expected_sha256 and not dump.startswith("s3://"):
+        # Hashing the compressed file locally takes seconds; finding out after 1.76M PUTs takes rather longer.
+        actual = file_sha256(dump)
+        if actual != expected_sha256.strip().lower():
+            raise click.ClickException(f"{dump} has sha256 {actual}, expected {expected_sha256}")
     writer = _writer_for(dest, dry_run, client)
-    if isinstance(writer, S3Writer) and not yes and not are_you_sure(f"import {dump} to {writer.describe()}"):
+    destination = writer.describe()
+    if isinstance(writer, S3Writer) and not yes and not are_you_sure(f"import {dump} to {destination}"):
         return
     source, size = _open_dump(dump, client)
     migrated_at = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -93,13 +108,14 @@ def quickbench_import(
     if not dry_run:
         if restart:
             progress_file.unlink(missing_ok=True)
-        header = {"dump": os.path.basename(dump), "dumpBytes": size, "dest": writer.describe()}
+        header = {"dump": os.path.basename(dump), "dumpBytes": size, "dest": destination}
         progress = Progress(progress_file, header, migrated_at)
         if progress.done:
-            click.echo(f"Resuming: {len(progress.done)} bucket directories already done, per {progress_file}")
+            done_count = len(progress.done)
+            click.echo(f"Resuming: {done_count} bucket directories already done, per {progress_file}")
     importer = Importer(writer, migrated_at, progress=progress, concurrency=concurrency)
     try:
-        manifest = importer.run(source, os.path.basename(dump))
+        manifest = importer.run(source, os.path.basename(dump), expected_sha256)
     finally:
         source.close()
     if dry_run:

@@ -71,3 +71,19 @@ def test_import_to_s3_asks_first_and_writes_gzipped_objects(client_factory, are_
     assert keys[f"bench/qb/{SHA}.json.gz"]["ContentEncoding"] == "gzip"
     assert keys[f"bench/qb/{SHA}.json.gz"]["Bucket"] == "storage.godbolt.org"
     assert "bench/qb/manifest.json" in keys
+
+
+@patch("lib.cli.quickbench._s3_client", return_value=MagicMock())
+def test_wrong_expected_sha256_stops_before_reading(_client, tmp_path):
+    dump = tmp_path / "dump.tar.xz"
+    write_dump(dump)
+    dest = tmp_path / "dest"
+
+    result = CliRunner().invoke(
+        quickbench_import,
+        [str(dump), "--dest", str(dest), "--expected-sha256", "0" * 64, "--progress-file", str(tmp_path / "p")],
+    )
+
+    assert result.exit_code != 0
+    assert "expected" in result.output
+    assert not dest.exists()

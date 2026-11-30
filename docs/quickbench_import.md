@@ -11,6 +11,14 @@ bin/ce quickbench import dump.tar.xz                             # write to s3:/
 bin/ce quickbench import s3://bucket/path/dump.tar.xz ...        # stream the dump straight from S3
 ```
 
+Copy the dump to local disk first if you can. Streaming from S3 holds one GET open for the whole pass, a dropped
+connection isn't retried, and a resume has to decompress from the start again.
+
+Pass `--expected-sha256` with the SHA-256 the dump came with. For a local file it is checked before anything is
+written. For an `s3://` dump it can only be checked at the end of the pass, after the objects are written, and a
+mismatch then stops the manifest being written. tarfile stops reading at the end-of-archive marker, so this is also
+the only check on the xz footer.
+
 Writing to S3 is an AWS change: get a go-ahead before running it for real.
 
 ## What it writes
@@ -35,18 +43,20 @@ Both id objects are gzip -9 with `Content-Encoding: gzip`, so CE can pass them t
 - `ranAt` is the `.out` file's mtime, the closest thing QB kept to a run date. `migratedAt` is when the import
   started, and stays the same when it resumes.
 
-Invalid UTF-8 in `.cpp` or `.func` is replaced with U+FFFD and counted under `invalidUtf8` in the manifest.
+Invalid UTF-8 in `.cpp` or `.func`, and lone surrogate escapes (`\ud800`) in `.opt` or `.out`, are replaced and
+counted under `invalidUtf8` in the manifest.
 
 ## What it skips
 
 Only ids with non-empty `.cpp`, `.opt` and `.out` are imported, because QB's `reload()` failed without any of them
 (compiler-explorer#9728 has the reasoning). An `.opt` or `.out` that isn't a JSON object is skipped too, as is an
-`.out` containing `NaN` or `Infinity`, which a browser's `JSON.parse` rejects. Each skipped id is counted under
+`.out` containing `NaN`, `Infinity` or a number too large for a double, which a browser's `JSON.parse` rejects or
+would see as `Infinity` (the last two are counted as `non-finite-number`). Each skipped id is counted under
 `skippedIds` by reason.
 
 Tar members that aren't id files are counted under `ignored`: the `.cont`/`.cid`/`.lock` runner leftovers, NFS
 silly-rename and temp files (`junk-name`), the two ids whose `.out`/`.perf` are directories (`not-a-file`), empty
-`.perf` files, and directory entries.
+`.perf` files, hard and symbolic links (`link`), directory entries, and anything outside `data/<xx>/`.
 
 ## Manifest
 
