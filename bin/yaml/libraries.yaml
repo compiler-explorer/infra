@@ -4632,6 +4632,11 @@ libraries:
       - 1.53.3
       - 1.54.1
       type: cratesio
+    tokio-stream:
+      build_type: cargo
+      targets:
+      - 0.1.18
+      type: cratesio
     tokio-util:
       build_type: cargo
       targets:
