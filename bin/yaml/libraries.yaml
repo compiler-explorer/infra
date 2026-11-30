@@ -4338,6 +4338,11 @@ libraries:
       - 0.21.5
       - 0.22.3
       type: cratesio
+    quick_cache:
+      build_type: cargo
+      targets:
+      - 0.7.0
+      type: cratesio
     quote:
       build_type: cargo
       targets:
