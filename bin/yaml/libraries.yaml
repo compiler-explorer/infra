@@ -4039,6 +4039,7 @@ libraries:
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-channel:
       build_type: cargo
