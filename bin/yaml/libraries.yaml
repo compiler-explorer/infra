@@ -4310,6 +4310,11 @@ libraries:
       - 0.9.11
       - 0.10.0
       type: cratesio
+    peg:
+      build_type: cargo
+      targets:
+      - 0.8.6
+      type: cratesio
     percent-encoding:
       build_type: cargo
       targets:
