@@ -4251,6 +4251,11 @@ libraries:
       - 0.1.45
       - 0.1.46
       type: cratesio
+    num-modular:
+      build_type: cargo
+      targets:
+      - 0.7.0
+      type: cratesio
     num-traits:
       build_type: cargo
       targets:
