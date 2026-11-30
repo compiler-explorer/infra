@@ -7,29 +7,30 @@ var REDIRECT_ENABLED = ${redirect_enabled};
 var TARGET = '${target}';
 
 // A Quick Bench id is base64url(sha1(code + options)) without padding: always 27 characters.
+var HOME = /^\/(?:index\.html)?$/;
 var LINK = /^\/(?:q\/)?([A-Za-z0-9_-]{27})\/?$/;
 var API = /^\/quick(?:-env)?(?:\/|$)/;
 
+// Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
 var PAGE =
     '<!DOCTYPE html>\n' +
     '<html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta name="robots" content="noindex">' +
-    '<title>Quick Bench is moving to Compiler Explorer</title>' +
-    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
-    '#fragment{display:none}</style>' +
+    '<title>Quick Bench is down</title>' +
+    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}</style>' +
     '</head><body>' +
-    '<h1>Quick Bench is moving to Compiler Explorer</h1>' +
-    '<p>For nine years Fred Tingaud built and ran Quick Bench, and C++ programmers everywhere used it to settle ' +
-    '"which is faster?" arguments. Thank you, Fred. ' +
-    'He explains why he closed it <a href="https://www.patreon.com/FredTingaud/posts/closing-quick-175993917">' +
-    'on his Patreon page</a>.</p>' +
-    '<p>With his blessing, Quick Bench is becoming part of <a href="https://godbolt.org/">Compiler Explorer</a>. ' +
-    'Saved Quick Bench links will work again soon, and will open there.</p>' +
-    '<p id="fragment">This link carries its code in the address itself, so keep it: ' +
-    'it will open in Compiler Explorer once the move is done.</p>' +
-    '<p>To run Quick Bench yourself, see <a href="https://github.com/FredTingaud/bench-runner">bench-runner</a>.</p>' +
-    '<script>if(location.hash.length>1)document.getElementById("fragment").style.display="block"</script>' +
+    '<p>Quick Bench was created and run by Fred Tingaud, who has decommissioned it. His note:</p>' +
+    '<blockquote>' +
+    '<p>After 9 years, Quick Bench is down.</p>' +
+    '<p>In that time, both internet and C++ have changed a lot. Making sure such a website works well requires to ' +
+    'never stop updating and upgrading it. In the last few years, I haven\'t been able to find the time to do that ' +
+    'correctly, and we\'ve reached a point where it stopped working and I don\'t have the knowledge to repair it, ' +
+    'nor the time and energy to learn how to do so. I have posted a longer form explanation ' +
+    '<a href="https://www.patreon.com/FredTingaud/posts/closing-quick-175993917">on my Patreon page</a>.</p>' +
+    '<p>If you want to use Quick Bench locally, ' +
+    '<a href="https://github.com/FredTingaud/bench-runner">you can check it here</a>. ' +
+    'It should still work, although containers with the latest compilers are not available.</p>' +
+    '</blockquote>' +
     '</body></html>\n';
 
 function redirect(location) {
@@ -52,18 +53,14 @@ function gone() {
     };
 }
 
-function interstitial(isLink) {
-    var headers = {
-        'content-type': {value: 'text/html; charset=utf-8'},
-        // Never cached anywhere: these paths will become redirects.
-        'cache-control': {value: 'no-store'},
-    };
-    if (isLink) headers['retry-after'] = {value: '86400'};
+function page(statusCode, statusDescription, cacheControl) {
     return {
-        // A saved link is temporarily unavailable rather than replaced by this page.
-        statusCode: isLink ? 503 : 200,
-        statusDescription: isLink ? 'Service Unavailable' : 'OK',
-        headers: headers,
+        statusCode: statusCode,
+        statusDescription: statusDescription,
+        headers: {
+            'content-type': {value: 'text/html; charset=utf-8'},
+            'cache-control': {value: cacheControl},
+        },
         body: {encoding: 'text', data: PAGE},
     };
 }
@@ -72,9 +69,14 @@ function interstitial(isLink) {
 function handler(event) {
     var uri = event.request.uri;
     if (API.test(uri)) return gone();
+    // Short-lived, as the page will change to point at Compiler Explorer.
+    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300');
     var link = LINK.exec(uri);
-    if (!REDIRECT_ENABLED) return interstitial(link !== null);
-    // Anything else, including the root, goes to /qb/: the browser carries a #fragment across the redirect,
-    // and CE decodes Quick Bench's fragment links there.
-    return redirect(link ? TARGET + link[1] : TARGET);
+    if (!link) return page(404, 'Not Found', 'public, max-age=300');
+    if (REDIRECT_ENABLED) return redirect(TARGET + link[1]);
+    // Until then a saved link is temporarily unavailable, not replaced by this page. Never cached: it will become a
+    // redirect.
+    var response = page(503, 'Service Unavailable', 'no-store');
+    response.headers['retry-after'] = {value: '86400'};
+    return response;
 }

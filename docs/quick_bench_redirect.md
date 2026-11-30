@@ -1,8 +1,7 @@
 # quick-bench.com redirector
 
-Old Quick Bench links (`quick-bench.com/q/<id>` and friends) are answered by a CloudFront Function, so no server
-or origin is involved. The plan of record is compiler-explorer's `docs/QuickBenchAdoption.md` (section 5) and
-compiler-explorer#9730.
+Old Quick Bench links (`quick-bench.com/q/<id>` and friends) are answered by a CloudFront Function. The plan of
+record is compiler-explorer's `docs/QuickBenchAdoption.md` (section 5) and compiler-explorer#9730.
 
 Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redirect`. The function is
 `function.js` in that module, with tests alongside (`node --test` from the module directory; CI runs them).
@@ -11,16 +10,17 @@ Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redi
 
 | Path | Interstitial mode (`redirect_enabled = false`) | Redirect mode |
 |------|------|------|
-| `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the page, `no-store` | 301 to `https://godbolt.org/qb/<id>` |
-| `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | 410 |
-| anything else, including `/` | 200, the page, `no-store` | 301 to `https://godbolt.org/qb/` |
+| `/`, `/index.html` | 200, the home page | same |
+| `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `https://godbolt.org/qb/<id>` |
+| `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | same |
+| anything else | 404, the home page | same |
 
-The interstitial thanks Fred and says links will work again soon. Saved links get a 503 rather than a 200 so
-nothing indexes or caches the page as their content.
-
-In redirect mode the browser carries a `#fragment` across the 301, so `quick-bench.com/#<state>` arrives at
-`godbolt.org/qb/#<state>`, where CE decodes it client-side. Redirects carry `max-age=86400` so a mistake doesn't
-stay in browser caches forever. Query strings are dropped; QB links never had any.
+The home page is Fred's own "Quick Bench is down" notice, credited to him. It can later point at Compiler
+Explorer. CE has only the `/qb/<id>` route for Quick Bench, so nothing else is redirected there. Saved links get
+a 503 rather than a 200 so nothing indexes or caches the page as their content; redirects carry
+`max-age=86400` so a mistake doesn't stay in browser caches forever. Query strings and `#fragment`s are ignored:
+the old `quick-bench.com/#<state>` links (from CE's own former "Quick-bench" button, C++ Insights and Build
+Bench) just land on the home page.
 
 The function ignores the Host header, so every hostname gets the same answers.
 

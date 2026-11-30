@@ -26,6 +26,28 @@ describe('template', () => {
     });
 });
 
+function assertPage(response, statusCode, cacheControl) {
+    assert.equal(response.statusCode, statusCode);
+    assert.equal(response.headers['cache-control'].value, cacheControl);
+    assert.equal(response.headers['content-type'].value, 'text/html; charset=utf-8');
+    assert.match(response.body.data, /Quick Bench is down/);
+}
+
+for (const redirectEnabled of [false, true]) {
+    describe(`either mode (redirect_enabled = ${redirectEnabled})`, () => {
+        const handle = load(redirectEnabled);
+        for (const uri of ['/', '/index.html']) {
+            it(`serves the home page at ${uri}`, () => assertPage(handle(uri), 200, 'public, max-age=300'));
+        }
+        for (const uri of ['/q/tooshort', `/q/${ID}x`, `/q/${ID.slice(1)}+`, '/robots.txt', '/qb/', '/quickly']) {
+            it(`serves the page as a 404 at ${uri}`, () => assertPage(handle(uri), 404, 'public, max-age=300'));
+        }
+        for (const uri of ['/quick', `/quick/${ID}`, '/quick-env', '/quick-env/']) {
+            it(`answers the old API path ${uri} with 410`, () => assert.equal(handle(uri).statusCode, 410));
+        }
+    });
+}
+
 describe('redirect mode', () => {
     const handle = load(true);
     for (const uri of [`/q/${ID}`, `/q/${ID}/`, `/${ID}`, `/${ID}/`]) {
@@ -33,47 +55,18 @@ describe('redirect mode', () => {
             const response = handle(uri);
             assert.equal(response.statusCode, 301);
             assert.equal(response.headers.location.value, `https://godbolt.org/qb/${ID}`);
+            assert.equal(response.headers['cache-control'].value, 'public, max-age=86400');
         });
     }
-    for (const uri of ['/', '/index.html', '/q/tooshort', `/q/${ID}x`, `/q/${ID.slice(1)}+`, '/robots.txt']) {
-        it(`sends ${uri} to /qb/`, () => {
-            const response = handle(uri);
-            assert.equal(response.statusCode, 301);
-            assert.equal(response.headers.location.value, 'https://godbolt.org/qb/');
-        });
-    }
-    for (const uri of ['/quick', `/quick/${ID}`, '/quick-env', '/quick-env/']) {
-        it(`answers the old API path ${uri} with 410`, () => {
-            assert.equal(handle(uri).statusCode, 410);
-        });
-    }
-    it('does not treat /quickly as the API', () => {
-        assert.equal(handle('/quickly').statusCode, 301);
-    });
-    it('bounds how long browsers cache the redirect', () => {
-        assert.equal(handle(`/q/${ID}`).headers['cache-control'].value, 'public, max-age=86400');
-    });
 });
 
 describe('interstitial mode', () => {
     const handle = load(false);
-    it('serves the page at the root, uncached', () => {
-        const response = handle('/');
-        assert.equal(response.statusCode, 200);
-        assert.equal(response.headers['cache-control'].value, 'no-store');
-        assert.equal(response.headers['content-type'].value, 'text/html; charset=utf-8');
-        assert.match(response.body.data, /Thank you, Fred/);
-    });
     for (const uri of [`/q/${ID}`, `/${ID}`]) {
         it(`answers the saved link ${uri} with an uncached 503 and the page`, () => {
             const response = handle(uri);
-            assert.equal(response.statusCode, 503);
-            assert.equal(response.headers['cache-control'].value, 'no-store');
+            assertPage(response, 503, 'no-store');
             assert.equal(response.headers['retry-after'].value, '86400');
-            assert.match(response.body.data, /Quick Bench is moving/);
         });
     }
-    it('still answers the old API with 410', () => {
-        assert.equal(handle(`/quick/${ID}`).statusCode, 410);
-    });
 });

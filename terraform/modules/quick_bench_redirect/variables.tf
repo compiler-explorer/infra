@@ -1,5 +1,5 @@
 variable "redirect_enabled" {
-  description = "Redirect old links to target. While false, every path serves the interstitial page."
+  description = "Redirect saved links to target. While false, they get a 503 and the home page."
   type        = bool
   default     = false
 }
