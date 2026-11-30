@@ -14,7 +14,7 @@ var API = /^\/quick(?:-env)?(?:\/|$)/;
 var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">';
 
 // Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's former button) carry their code in the
-// #fragment, which never reaches us. Once CE serves /qb/, the home page POSTs the fragment there, so the code stays
+// #fragment, which never reaches us. The home page POSTs the fragment to CE's /qb/, so the code stays
 // out of every URL and so out of the logs. The page is hidden meanwhile, so the notice doesn't flash up, but shown
 // again if it comes back from the back/forward cache or the POST hasn't got anywhere after 10 seconds. Browsers
 // treat a submit during load as replacing this history entry; dropping the hash as well means that if Back does
@@ -83,7 +83,8 @@ function gone() {
 }
 
 function page(statusCode, statusDescription, cacheControl, forwardFragment) {
-    var data = PAGE_START + (forwardFragment && REDIRECT_ENABLED ? FORWARD_FRAGMENT : '') + PAGE_REST;
+    // Not gated on REDIRECT_ENABLED: a POST isn't cached, so posting before CE serves /qb/ costs nothing lasting.
+    var data = PAGE_START + (forwardFragment ? FORWARD_FRAGMENT : '') + PAGE_REST;
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
