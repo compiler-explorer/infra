@@ -4669,6 +4669,7 @@ libraries:
       build_type: cargo
       targets:
       - 0.1.18
+      - 0.1.19
       type: cratesio
     tokio-util:
       build_type: cargo
