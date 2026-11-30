@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import datetime
+import json
+import os
+from pathlib import Path
+from typing import Any, BinaryIO
+
+import boto3
+import click
+from botocore.config import Config as BotoConfig
+
+from lib.ce_utils import are_you_sure
+from lib.cli import cli
+from lib.quickbench_import import (
+    DryRunWriter,
+    Importer,
+    LocalWriter,
+    Progress,
+    S3Writer,
+    Writer,
+    parse_s3_url,
+    summarise,
+)
+
+DEFAULT_DEST = "s3://storage.godbolt.org/bench/qb/"
+DEFAULT_PROGRESS_FILE = "quickbench-import-progress.jsonl"
+
+
+@cli.group()
+def quickbench():
+    """Quick Bench migration commands."""
+
+
+def _s3_client(concurrency: int) -> Any:
+    config = BotoConfig(max_pool_connections=concurrency, retries={"max_attempts": 10, "mode": "standard"})
+    return boto3.client("s3", config=config)
+
+
+def _open_dump(dump: str, client: Any) -> tuple[BinaryIO, int]:
+    if dump.startswith("s3://"):
+        bucket, key = parse_s3_url(dump)
+        response = client.get_object(Bucket=bucket, Key=key)
+        return response["Body"], int(response["ContentLength"])
+    return open(dump, "rb"), os.path.getsize(dump)
+
+
+def _writer_for(dest: str, dry_run: bool, client: Any) -> Writer:
+    if dry_run:
+        return DryRunWriter()
+    if dest.startswith("s3://"):
+        bucket, prefix = parse_s3_url(dest)
+        if prefix and not prefix.endswith("/"):
+            prefix += "/"
+        return S3Writer(client, bucket, prefix)
+    return LocalWriter(Path(dest))
+
+
+@quickbench.command(name="import")
+@click.argument("dump")
+@click.option(
+    "--dest",
+    default=DEFAULT_DEST,
+    show_default=True,
+    help="Where to write: an s3://bucket/prefix/ URL or a local directory.",
+)
+@click.option("--dry-run", is_flag=True, help="Read and convert everything, write nothing, print the manifest.")
+@click.option("--concurrency", default=64, show_default=True, type=click.IntRange(1, 512), help="Parallel writes.")
+@click.option(
+    "--progress-file",
+    default=DEFAULT_PROGRESS_FILE,
+    show_default=True,
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Records finished bucket directories; a re-run with the same file skips them.",
+)
+@click.option("--restart", is_flag=True, help="Discard an existing progress file and import everything again.")
+@click.option("--yes", is_flag=True, help="Don't ask before writing to S3.")
+def quickbench_import(
+    dump: str, dest: str, dry_run: bool, concurrency: int, progress_file: Path, restart: bool, yes: bool
+):
+    """Import the Quick Bench dump DUMP (a .tar.xz path or s3:// URL) as per-id objects under --dest.
+
+    Writes <sha1>.json.gz and <sha1>.perf.gz for every id Quick Bench could load, then manifest.json.
+    See docs/quickbench_import.md.
+    """
+    client = _s3_client(concurrency)
+    writer = _writer_for(dest, dry_run, client)
+    if isinstance(writer, S3Writer) and not yes and not are_you_sure(f"import {dump} to {writer.describe()}"):
+        return
+    source, size = _open_dump(dump, client)
+    migrated_at = datetime.datetime.now(tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    progress = None
+    if not dry_run:
+        if restart:
+            progress_file.unlink(missing_ok=True)
+        header = {"dump": os.path.basename(dump), "dumpBytes": size, "dest": writer.describe()}
+        progress = Progress(progress_file, header, migrated_at)
+        if progress.done:
+            click.echo(f"Resuming: {len(progress.done)} bucket directories already done, per {progress_file}")
+    importer = Importer(writer, migrated_at, progress=progress, concurrency=concurrency)
+    try:
+        manifest = importer.run(source, os.path.basename(dump))
+    finally:
+        source.close()
+    if dry_run:
+        click.echo(json.dumps(manifest, indent=2))
+    click.echo(summarise(manifest))
