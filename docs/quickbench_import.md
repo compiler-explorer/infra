@@ -31,7 +31,7 @@ For every id Quick Bench could load:
 manifest.json        counts from the run, plain JSON, written last
 ```
 
-Both id objects are gzip -9 with `Content-Encoding: gzip`, so CE can pass them through untouched.
+Both id objects are gzip -6 with `Content-Encoding: gzip`, so CE can pass them through untouched.
 
 - `id` is the 27-character link id, `protocolVersion` is copied out of `options` for convenience.
 - `options` is the parsed `.opt`, unchanged. Normalising it (bare vs `c++` `cppVersion`, missing `lib`) is the

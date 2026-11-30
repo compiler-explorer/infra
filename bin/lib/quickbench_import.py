@@ -177,7 +177,8 @@ def _text(data: bytes, stats: Stats, what: str) -> str:
 
 def _gzip(data: bytes) -> bytes:
     # mtime=0 keeps the bytes identical across runs.
-    return gzip.compress(data, compresslevel=9, mtime=0)
+    # -6 rather than -9: about 5x faster for objects about 5% bigger, and CPU is the limit on the admin node.
+    return gzip.compress(data, compresslevel=6, mtime=0)
 
 
 def _iso(timestamp: int) -> str:
@@ -575,7 +576,7 @@ class Importer:
         future.add_done_callback(partial(self._on_imported, job))
 
     def _import_id(self, sha: str, id_files: dict[str, IdFile]) -> Stats:
-        # Runs on a worker thread: parsing and gzip -9 cost more than the PUTs, so they are spread out too.
+        # Runs on a worker thread, so parsing and gzip overlap with the PUTs.
         stats = Stats()
         try:
             objects = build_objects(sha, id_files, self._migrated_at, stats)
