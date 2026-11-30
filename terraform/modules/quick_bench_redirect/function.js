@@ -1,13 +1,16 @@
 // CloudFront Function (cloudfront-js-2.0, viewer request) that answers every request itself, so the
-// distribution's origin is never contacted. The Host header is ignored: the same answers serve
-// qb.compiler-explorer.com, quick-bench.com and www.quick-bench.com. Terraform renders this file with
-// templatefile(), so it must not contain any other dollar-brace or percent-brace sequence.
-// function.test.mjs checks that.
+// distribution's origin is never contacted. Links go to the CE site matching the Host (SITES, by domain), and a
+// leading /<environment> (ENVIRONMENTS) goes to that CE environment, so staging can be tested.
+// Terraform renders this file with templatefile(), so it must not contain any other dollar-brace or percent-brace
+// sequence. function.test.mjs checks that.
 var REDIRECT_ENABLED = ${redirect_enabled};
-var TARGET = '${target}';
+var DEFAULT_SITE = ${default_site};
+var SITES = ${sites};
+var ENVIRONMENTS = ${environments};
 
-// A Quick Bench id is base64url(sha1(code + options)) without padding: always 27 characters.
+var ENVIRONMENT_PREFIX = /^\/([a-z0-9-]+)(\/.*)?$/;
 var HOME = /^\/(?:index\.html)?$/;
+// A Quick Bench id is base64url(sha1(code + options)) without padding: always 27 characters.
 var LINK = /^\/(?:q\/)?([A-Za-z0-9_-]{27})\/?$/;
 var API = /^\/quick(?:-env)?(?:\/|$)/;
 
@@ -19,28 +22,36 @@ var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
 // again if it comes back from the back/forward cache or the POST hasn't got anywhere after 10 seconds. Browsers
 // treat a submit during load as replacing this history entry; dropping the hash as well means that if Back does
 // return here, it shows the notice rather than posting again.
-var FORWARD_FRAGMENT =
-    '<script>if (location.hash.length > 1) {' +
-    'var state = location.hash.slice(1);' +
-    'history.replaceState(null, "", location.pathname);' +
-    'var root = document.documentElement;' +
-    'root.style.display = "none";' +
-    'function show() { root.style.display = ""; }' +
-    'addEventListener("pageshow", function (e) { if (e.persisted) show(); });' +
-    'setTimeout(show, 10000);' +
-    'var form = document.createElement("form");' +
-    'form.method = "post";' +
-    'form.action = ' +
-    JSON.stringify(TARGET) +
-    ';' +
-    'var input = document.createElement("input");' +
-    'input.type = "hidden";' +
-    'input.name = "state";' +
-    'input.value = state;' +
-    'form.appendChild(input);' +
-    'root.appendChild(form);' +
-    'form.submit();' +
-    '}</script>';
+function forwardFragment(action) {
+    return (
+        '<script>function quickBenchPost() {' +
+        'if (location.hash.length <= 1) return;' +
+        'var state = location.hash.slice(1);' +
+        'history.replaceState(null, "", location.pathname);' +
+        'var root = document.documentElement;' +
+        'root.style.display = "none";' +
+        'function show() { root.style.display = ""; }' +
+        'addEventListener("pageshow", function (e) { if (e.persisted) show(); });' +
+        'setTimeout(show, 10000);' +
+        'var form = document.createElement("form");' +
+        'form.method = "post";' +
+        'form.action = ' +
+        JSON.stringify(action) +
+        ';' +
+        'var input = document.createElement("input");' +
+        'input.type = "hidden";' +
+        'input.name = "state";' +
+        'input.value = state;' +
+        'form.appendChild(input);' +
+        'root.appendChild(form);' +
+        'form.submit();' +
+        '}' +
+        'quickBenchPost();' +
+        // Editing just the hash of an open page doesn't reload it.
+        'addEventListener("hashchange", quickBenchPost);' +
+        '</script>'
+    );
+}
 
 // Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
 var PAGE_REST =
@@ -82,8 +93,9 @@ function gone() {
     };
 }
 
-function page(statusCode, statusDescription, cacheControl, forwardFragment) {
-    var data = PAGE_START + (forwardFragment && REDIRECT_ENABLED ? FORWARD_FRAGMENT : '') + PAGE_REST;
+// postTo, if given, is where the page POSTs a #fragment link.
+function page(statusCode, statusDescription, cacheControl, postTo) {
+    var data = PAGE_START + (postTo && REDIRECT_ENABLED ? forwardFragment(postTo) : '') + PAGE_REST;
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
@@ -95,15 +107,34 @@ function page(statusCode, statusDescription, cacheControl, forwardFragment) {
     };
 }
 
+// The most specific matching domain wins.
+function siteFor(host) {
+    host = (host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+    var best = '';
+    for (var domain in SITES) {
+        var matches = host === domain || host.slice(-domain.length - 1) === '.' + domain;
+        if (matches && domain.length > best.length) best = domain;
+    }
+    return best ? SITES[best] : DEFAULT_SITE;
+}
+
 // eslint-disable-next-line no-unused-vars
 function handler(event) {
     var uri = event.request.uri;
+    var hostHeader = event.request.headers.host;
+    var base = siteFor(hostHeader ? hostHeader.value : '');
+    var prefixed = ENVIRONMENT_PREFIX.exec(uri);
+    if (prefixed && ENVIRONMENTS.indexOf(prefixed[1]) >= 0) {
+        base += '/' + prefixed[1];
+        uri = prefixed[2] || '/';
+    }
+    var target = base + '/qb/';
     if (API.test(uri)) return gone();
     // Short-lived, as the page will change to point at Compiler Explorer.
-    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', true);
+    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', target);
     var link = LINK.exec(uri);
     if (!link) return page(404, 'Not Found', 'public, max-age=300');
-    if (REDIRECT_ENABLED) return redirect(TARGET + link[1]);
+    if (REDIRECT_ENABLED) return redirect(target + link[1]);
     // Until then a saved link is temporarily unavailable, not replaced by this page. Never cached: it will become a
     // redirect.
     var response = page(503, 'Service Unavailable', 'no-store');

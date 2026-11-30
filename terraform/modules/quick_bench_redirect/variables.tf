@@ -1,18 +1,42 @@
 variable "redirect_enabled" {
-  description = "Redirect saved links to target. While false, they get a 503 and the home page."
+  description = "Redirect saved links to CE. While false, they get a 503 and the home page."
   type        = bool
   default     = false
 }
 
-variable "target" {
-  description = "Where links go; a link's id is appended to it. Must end with a slash."
+// These are pasted into an inline script, hence the strict validation.
+variable "default_site" {
+  description = "CE site that links go to, unless the Host matches one of sites"
   type        = string
-  default     = "https://godbolt.org/qb/"
+  default     = "https://godbolt.org"
 
   validation {
-    // It's pasted into a JS string, and from there into an inline script.
-    condition     = can(regex("^https://[^'\"\\\\<>\\s]+/$", var.target))
-    error_message = "The target must be an https URL ending with a slash, with no quotes, backslashes, angle brackets or spaces."
+    condition     = can(regex("^https://[a-z0-9.-]+$", var.default_site))
+    error_message = "The default site must be https://<hostname>, with no path or trailing slash."
+  }
+}
+
+variable "sites" {
+  description = "CE site for requests whose Host is this domain or a subdomain of it; the most specific domain wins"
+  type        = map(string)
+  default     = { "compiler-explorer.com" = "https://compiler-explorer.com" }
+
+  validation {
+    condition = alltrue([
+      for domain, site in var.sites : can(regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$", domain)) && can(regex("^https://[a-z0-9.-]+$", site))
+    ])
+    error_message = "Each domain must be a lowercase dotted hostname, and each site https://<hostname> with no path."
+  }
+}
+
+variable "environments" {
+  description = "CE environments reachable with a path prefix: /staging/q/<id> goes to <site>/staging/qb/<id>"
+  type        = list(string)
+  default     = ["staging", "beta"]
+
+  validation {
+    condition     = alltrue([for env in var.environments : can(regex("^[a-z0-9-]+$", env))])
+    error_message = "Each environment must be lowercase letters, digits and hyphens."
   }
 }
 
