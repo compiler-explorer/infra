@@ -43,3 +43,6 @@ jobs:
       - name: Test events-lambda
         working-directory: events-lambda
         run: npm ci && npm test
+      - name: Test quick-bench.com redirect function
+        working-directory: terraform/modules/quick_bench_redirect
+        run: node --test
