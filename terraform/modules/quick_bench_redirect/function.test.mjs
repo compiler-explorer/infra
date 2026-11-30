@@ -50,6 +50,16 @@ for (const redirectEnabled of [false, true]) {
 
 describe('redirect mode', () => {
     const handle = load(true);
+    const FORWARD = 'form.action = "https://godbolt.org/qb/";';
+    for (const uri of ['/', '/index.html']) {
+        it(`posts #fragment links on from ${uri}, from the head`, () => {
+            const html = handle(uri).body.data;
+            assert.ok(html.indexOf(FORWARD) > 0 && html.indexOf(FORWARD) < html.indexOf('</head>'));
+        });
+    }
+    it('only forwards from the home page', () => {
+        assert.doesNotMatch(handle('/robots.txt').body.data, /<script/);
+    });
     for (const uri of [`/q/${ID}`, `/q/${ID}/`, `/${ID}`, `/${ID}/`]) {
         it(`sends ${uri} to /qb/<id>`, () => {
             const response = handle(uri);
@@ -62,6 +72,9 @@ describe('redirect mode', () => {
 
 describe('interstitial mode', () => {
     const handle = load(false);
+    it('does not forward #fragment links from the home page yet', () => {
+        assert.doesNotMatch(handle('/').body.data, /<script/);
+    });
     for (const uri of [`/q/${ID}`, `/${ID}`]) {
         it(`answers the saved link ${uri} with an uncached 503 and the page`, () => {
             const response = handle(uri);

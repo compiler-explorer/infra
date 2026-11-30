@@ -11,10 +11,39 @@ var HOME = /^\/(?:index\.html)?$/;
 var LINK = /^\/(?:q\/)?([A-Za-z0-9_-]{27})\/?$/;
 var API = /^\/quick(?:-env)?(?:\/|$)/;
 
+var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">';
+
+// Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's former button) carry their code in the
+// #fragment, which never reaches us. Once CE serves /qb/, the home page POSTs the fragment there, so the code stays
+// out of every URL and so out of the logs. The page is hidden meanwhile, so the notice doesn't flash up, but shown
+// again if it comes back from the back/forward cache or the POST hasn't got anywhere after 10 seconds. Browsers
+// treat a submit during load as replacing this history entry; dropping the hash as well means that if Back does
+// return here, it shows the notice rather than posting again.
+var FORWARD_FRAGMENT =
+    '<script>if (location.hash.length > 1) {' +
+    'var state = location.hash.slice(1);' +
+    'history.replaceState(null, "", location.pathname);' +
+    'var root = document.documentElement;' +
+    'root.style.display = "none";' +
+    'function show() { root.style.display = ""; }' +
+    'addEventListener("pageshow", function (e) { if (e.persisted) show(); });' +
+    'setTimeout(show, 10000);' +
+    'var form = document.createElement("form");' +
+    'form.method = "post";' +
+    'form.action = ' +
+    JSON.stringify(TARGET) +
+    ';' +
+    'var input = document.createElement("input");' +
+    'input.type = "hidden";' +
+    'input.name = "state";' +
+    'input.value = state;' +
+    'form.appendChild(input);' +
+    'root.appendChild(form);' +
+    'form.submit();' +
+    '}</script>';
+
 // Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
-var PAGE =
-    '<!DOCTYPE html>\n' +
-    '<html lang="en"><head><meta charset="utf-8">' +
+var PAGE_REST =
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>Quick Bench is down</title>' +
     '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}</style>' +
@@ -53,7 +82,8 @@ function gone() {
     };
 }
 
-function page(statusCode, statusDescription, cacheControl) {
+function page(statusCode, statusDescription, cacheControl, forwardFragment) {
+    var data = PAGE_START + (forwardFragment && REDIRECT_ENABLED ? FORWARD_FRAGMENT : '') + PAGE_REST;
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
@@ -61,7 +91,7 @@ function page(statusCode, statusDescription, cacheControl) {
             'content-type': {value: 'text/html; charset=utf-8'},
             'cache-control': {value: cacheControl},
         },
-        body: {encoding: 'text', data: PAGE},
+        body: {encoding: 'text', data: data},
     };
 }
 
@@ -70,7 +100,7 @@ function handler(event) {
     var uri = event.request.uri;
     if (API.test(uri)) return gone();
     // Short-lived, as the page will change to point at Compiler Explorer.
-    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300');
+    if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', true);
     var link = LINK.exec(uri);
     if (!link) return page(404, 'Not Found', 'public, max-age=300');
     if (REDIRECT_ENABLED) return redirect(TARGET + link[1]);

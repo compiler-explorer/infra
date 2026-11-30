@@ -10,8 +10,9 @@ variable "target" {
   default     = "https://godbolt.org/qb/"
 
   validation {
-    condition     = endswith(var.target, "/") && !strcontains(var.target, "'") && !strcontains(var.target, "\\")
-    error_message = "The target must end with a slash and contain no quote or backslash."
+    // It's pasted into a JS string, and from there into an inline script.
+    condition     = can(regex("^https://[^'\"\\\\<>\\s]+/$", var.target))
+    error_message = "The target must be an https URL ending with a slash, with no quotes, backslashes, angle brackets or spaces."
   }
 }
 
