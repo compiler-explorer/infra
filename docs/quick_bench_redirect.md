@@ -10,7 +10,7 @@ Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redi
 
 | Path | Interstitial mode (`redirect_enabled = false`) | Redirect mode |
 |------|------|------|
-| `/`, `/index.html` | 200, the home page, which POSTs a `#fragment` to `https://godbolt.org/qb/` | same |
+| `/`, `/index.html` | 200, the home page | 200, the home page, which POSTs a `#fragment` to `https://godbolt.org/qb/` |
 | `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `https://godbolt.org/qb/<id>` |
 | `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | same |
 | anything else | 404, the home page | same |
@@ -25,8 +25,8 @@ Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's own for
 with `state=<the fragment>` (`application/x-www-form-urlencoded`). The code goes in the request body, never in a URL,
 so it stays out of CloudFront, ALB and CE logs, the same reason CE's own links use `#g:`. CE converts it server-side
 (`convertQuickBenchHash`) and renders the result like `/z/`, inline, never redirecting to a URL holding the code.
-Without a hash the page just shows the notice. Unlike the `/q/<id>` 301s this isn't gated on `redirect_enabled`:
-a POST is never cached, so one sent before CE serves `POST /qb/` leaves nothing behind.
+Without a hash the page just shows the notice. In interstitial mode there's no script, since CE doesn't serve
+`POST /qb/` yet, and those links stay on the notice.
 
 godbolt.org's CloudFront default behaviour already allows POST, forwards the body and never caches POSTs, so it
 needs no change. The function sets no Content-Security-Policy, so the inline script is fine.
@@ -79,6 +79,6 @@ updating; neither changes anything real, since the certificate is the same.
 
 ## Going live
 
-Switch `redirect_enabled` to true once CE serves `GET /qb/:id` (compiler-explorer#9729). Changing it only updates
+Switch `redirect_enabled` to true once CE serves `GET /qb/:id` and `POST /qb/` (compiler-explorer#9729). Changing it only updates
 the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
 settled, quick-bench.com shouldn't point here at all.
