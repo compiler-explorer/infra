@@ -4240,6 +4240,7 @@ libraries:
       targets:
       - 0.1.45
       - 0.1.46
+      - 0.1.47
       type: cratesio
     num-traits:
       build_type: cargo
