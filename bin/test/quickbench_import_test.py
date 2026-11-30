@@ -401,3 +401,11 @@ def test_progress_with_a_broken_header_says_so(tmp_path):
     path.write_text('{"dump": "a", "dumpB')
     with pytest.raises(QuickBenchImportError, match="no readable header"):
         Progress(path, {"dump": "a"}, MIGRATED_AT)
+
+
+def test_progress_log_reports_share_of_dump_read(caplog):
+    dump = standard_dump()
+    with caplog.at_level("INFO", logger="lib.quickbench_import"):
+        Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d", dump_bytes=len(dump))
+    assert "[1/256] data/97: would write 1 ids, skipped 1 unloadable" in caplog.text
+    assert "% of dump read" in caplog.text

@@ -22,7 +22,7 @@ import tarfile
 import threading
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
@@ -356,8 +356,9 @@ class Progress:
 class HashingReader:
     """Passes reads through, hashing and counting the bytes, so the dump's SHA-256 comes from the same pass."""
 
-    def __init__(self, raw: BinaryIO):
+    def __init__(self, raw: BinaryIO, on_read: Callable[[int], None] | None = None):
         self._raw = raw
+        self._on_read = on_read
         self.sha256 = hashlib.sha256()
         self.bytes_read = 0
 
@@ -365,6 +366,8 @@ class HashingReader:
         data = self._raw.read(size)
         self.sha256.update(data)
         self.bytes_read += len(data)
+        if self._on_read:
+            self._on_read(len(data))
         return data
 
     def drain(self) -> None:
@@ -398,20 +401,31 @@ class Importer:
         self._finished_buckets = 0
         self._resumed_buckets = 0
         self._started = time.monotonic()
+        self._reader: HashingReader | None = None
+        self._dump_bytes: int | None = None
         self._verb = "would write" if isinstance(writer, DryRunWriter) else "wrote"
 
     @property
     def migrated_at(self) -> str:
         return self._migrated_at
 
-    def run(self, source: BinaryIO, dump_name: str, expected_sha256: str | None = None) -> dict[str, Any]:
+    def run(
+        self,
+        source: BinaryIO,
+        dump_name: str,
+        expected_sha256: str | None = None,
+        dump_bytes: int | None = None,
+        on_read: Callable[[int], None] | None = None,
+    ) -> dict[str, Any]:
         """Imports the whole dump, writes the manifest last, and returns it.
 
         tarfile stops at the end-of-archive marker, so the xz footer is never checked; expected_sha256 is the check
         that the whole file is the one intended. A mismatch fails the run before the manifest is written.
         """
         started_at = _iso(int(datetime.datetime.now(tz=datetime.UTC).timestamp()))
-        reader = HashingReader(source)
+        reader = HashingReader(source, on_read)
+        self._reader = reader
+        self._dump_bytes = dump_bytes
         global_stats = Stats()
         done = dict(self._progress.done) if self._progress else {}
         self._resumed_buckets = len(done)
@@ -575,15 +589,26 @@ class Importer:
             buckets_done = self._finished_buckets + self._resumed_buckets
         elapsed = time.monotonic() - self._started
         _LOGGER.info(
-            "[%d/%d] %s: %s %d ids, skipped %d unloadable, %.0fs elapsed",
+            "[%d/%d] %s: %s %d ids, skipped %d unloadable, %s",
             buckets_done,
             EXPECTED_BUCKETS,
             job.directory,
             self._verb,
             job.stats.get("written", "ids"),
             sum(job.stats.counters.get("skippedIds", Counter()).values()),
-            elapsed,
+            self._timing(elapsed),
         )
+
+    def _timing(self, elapsed: float) -> str:
+        """Elapsed time, plus the share of the compressed dump read and an ETA when its size is known."""
+        minutes = elapsed / 60
+        read = self._reader.bytes_read if self._reader else 0
+        if not self._dump_bytes or not read:
+            return f"{minutes:.1f} min elapsed"
+        fraction = min(read / self._dump_bytes, 1.0)
+        remaining = (elapsed / fraction - elapsed) / 60
+        percent = fraction * 100
+        return f"{percent:.1f}% of dump read, {minutes:.1f} min elapsed, about {remaining:.0f} min to go"
 
     def _record_finished(self) -> None:
         while True:

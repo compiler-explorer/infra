@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import os
+import sys
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -55,6 +57,17 @@ def _writer_for(dest: str, dry_run: bool, client: Any) -> Writer:
             prefix += "/"
         return S3Writer(client, bucket, prefix)
     return LocalWriter(Path(dest))
+
+
+def _run_with_progress_bar(
+    importer: Importer, source: BinaryIO, dump: str, expected_sha256: str | None, size: int
+) -> dict[str, Any]:
+    # Per-bucket log lines would break up the bar; they still show with --debug, and when stderr isn't a terminal.
+    logger = logging.getLogger("lib.quickbench_import")
+    if logger.getEffectiveLevel() > logging.DEBUG:
+        logger.setLevel(logging.WARNING)
+    with click.progressbar(length=size, label="Reading dump", file=sys.stderr, show_eta=True) as bar:
+        return importer.run(source, os.path.basename(dump), expected_sha256, dump_bytes=size, on_read=bar.update)
 
 
 @quickbench.command(name="import")
@@ -115,7 +128,10 @@ def quickbench_import(
             click.echo(f"Resuming: {done_count} bucket directories already done, per {progress_file}")
     importer = Importer(writer, migrated_at, progress=progress, concurrency=concurrency)
     try:
-        manifest = importer.run(source, os.path.basename(dump), expected_sha256)
+        if sys.stderr.isatty():
+            manifest = _run_with_progress_bar(importer, source, dump, expected_sha256, size)
+        else:
+            manifest = importer.run(source, os.path.basename(dump), expected_sha256, dump_bytes=size)
     finally:
         source.close()
     if dry_run:
