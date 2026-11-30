@@ -4512,6 +4512,7 @@ libraries:
       build_type: cargo
       targets:
       - 2.4.1
+      - 2.6.1
       type: cratesio
     syn:
       build_type: cargo
