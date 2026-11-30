@@ -26,7 +26,7 @@ Writing to S3 is an AWS change: get a go-ahead before running it for real.
 For every id Quick Bench could load:
 
 ```
-<sha1hex>.json.gz    {id, protocolVersion, options, code, result, func?, ranAt, migratedAt}
+<sha1hex>.json.gz    {id, protocolVersion, options, code, result, func?, hasPerf, ranAt, lastRequestedAt, migratedAt}
 <sha1hex>.perf.gz    the perf annotation text, when non-empty
 manifest.json        counts from the run, plain JSON, written last
 ```
@@ -40,19 +40,25 @@ Both id objects are gzip -9 with `Content-Encoding: gzip`, so CE can pass them t
   again: code that itself starts with `#include <benchmark/benchmark.h>` would lose that line.
 - `result` is the parsed `.out` (raw Google Benchmark JSON, before any Noop normalisation).
 - `func` is the `.func` file split into lines, when present.
-- `ranAt` is the `.out` file's mtime, the closest thing QB kept to a run date. `migratedAt` is when the import
-  started, and stays the same when it resumes.
+- `hasPerf` says whether a `.perf.gz` exists, so the pane needn't fetch it to find out. An empty `.perf` counts as
+  none, so `options.disassemblyOption` alone isn't a reliable guide.
+- `ranAt` is the `.out` file's mtime, the closest thing QB kept to a run date (QB rewrote `.out` only on a real run).
+- `lastRequestedAt` is the `.cpp` file's mtime. QB rewrote `.cpp`, `.opt` and `.func` on every Run request, cached
+  or not, so this is when someone last pressed Run. There is no creation date anywhere.
+- `migratedAt` is when the import started, and stays the same when it resumes.
 
-Invalid UTF-8 in `.cpp` or `.func`, and lone surrogate escapes (`\ud800`) in `.opt` or `.out`, are replaced and
-counted under `invalidUtf8` in the manifest.
+Invalid UTF-8 in any file, and lone surrogate escapes (`\ud800`) in `.opt` or `.out`, are replaced and counted
+under `invalidUtf8` in the manifest, matching QB's own lenient `fs.readFile(..., 'utf8')`.
 
 ## What it skips
 
 Only ids with non-empty `.cpp`, `.opt` and `.out` are imported, because QB's `reload()` failed without any of them
-(compiler-explorer#9728 has the reasoning). An `.opt` or `.out` that isn't a JSON object is skipped too, as is an
-`.out` containing `NaN`, `Infinity` or a number too large for a double, which a browser's `JSON.parse` rejects or
-would see as `Infinity` (the last two are counted as `non-finite-number`). Each skipped id is counted under
-`skippedIds` by reason.
+(compiler-explorer#9728 has the reasoning). An `.opt` or `.out` that isn't a JSON object is skipped too (`bad-opt`, `bad-out`; a
+literal `NaN` or `Infinity` counts as `bad-out`), as is one holding a number too large for a double, which would come
+out as `Infinity` (`non-finite-number`). An id whose data makes the conversion throw is skipped as `error` and logged,
+rather than stopping the run. Each skipped id is counted under `skippedIds` by reason, and any skipped id that had a
+result is listed by sha and reason under `skippedWithResult`: those are the ones a "my link 404s" report could be
+about.
 
 Tar members that aren't id files are counted under `ignored`: the `.cont`/`.cid`/`.lock` runner leftovers, NFS
 silly-rename and temp files (`junk-name`), the two ids whose `.out`/`.perf` are directories (`not-a-file`), empty
@@ -74,8 +80,11 @@ the directory and its counts are appended to the progress file (`quickbench-impo
 If a run dies, run the same command again: it still has to decompress the whole dump, since a single-block xz can't
 seek, but it skips writing every directory already in the progress file and adds their saved counts to the manifest.
 The progress file records the dump's name and size and the destination, and refuses to resume a different
-combination. Pass `--restart` to discard it and start over. Keys are deterministic and the objects are
-byte-identical between runs, so re-writing a directory is harmless.
+combination. Pass `--restart` to discard it and start over. Keys are deterministic and, within one import
+(same `migratedAt`), objects are byte-identical, so re-writing a directory is harmless. The progress file doesn't
+record the importer's version: if the code changes between runs, use `--restart`.
+
+A run that finds no `data/<xx>/` directories at all fails rather than writing an empty manifest.
 
 A dry run neither reads nor writes the progress file.
 
@@ -84,3 +93,17 @@ A dry run neither reads nor writes the progress file.
 Decompression is one thread; parsing, gzip and writes run on `--concurrency` threads (default 64). On a synthetic
 dump the conversion managed about 25 MB/s of input on four cores, so the real dump's 28.7 GB of tar should take
 somewhere between 10 and 30 minutes, similar to the 1.76M PUTs.
+
+## Running it on the admin node
+
+- Do a full `--dry-run` first. It's the only full-scale check that the tar is grouped by directory, that paths are
+  `data/<xx>/`, and that the written count comes out near 949k.
+- Then run for real from a local copy, with `--expected-sha256` (the value on compiler-explorer#9728).
+- Check `aws sts get-caller-identity` shows the admin node's instance role, with no `AWS_*` variables or profile
+  overriding it: session credentials could expire mid-run, instance-role ones refresh themselves.
+- Avoid 00:00 to about 06:00 UTC, when the nightly `git pull`/`make ce` and installs run and compete for the two
+  vCPUs.
+- Use absolute paths: `bin/ce` changes directory to the infra root, so relative dump and progress-file paths resolve
+  there.
+- Under `nohup`, pass `--yes` (the confirmation needs a terminal); you get one log line per bucket. In tmux you get
+  the progress bar instead.

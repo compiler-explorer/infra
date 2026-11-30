@@ -36,7 +36,9 @@ def quickbench():
 
 
 def _s3_client(concurrency: int) -> Any:
-    config = BotoConfig(max_pool_connections=concurrency, retries={"max_attempts": 10, "mode": "standard"})
+    # Not "standard" mode: its retry quota is shared across the client, so a burst of SlowDown on 64 threads empties
+    # it and later errors aren't retried at all. That would abort the run, and a resume re-reads the whole dump.
+    config = BotoConfig(max_pool_connections=concurrency, retries={"max_attempts": 10, "mode": "legacy"})
     return boto3.client("s3", config=config)
 
 

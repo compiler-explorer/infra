@@ -409,3 +409,49 @@ def test_progress_log_reports_share_of_dump_read(caplog):
         Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d", dump_bytes=len(dump))
     assert "[1/256] data/97: would write 1 ids, skipped 1 unloadable" in caplog.text
     assert "% of dump read" in caplog.text
+
+
+def test_core_records_has_perf_and_last_requested_at():
+    files = {
+        "cpp": IdFile(b"x", MTIME + 60),
+        "opt": IdFile(OPT.encode(), MTIME),
+        "out": IdFile(OUT.encode(), MTIME),
+        "perf": IdFile(b"", MTIME),
+    }
+    core = json.loads(gzip.decompress(build_objects(SHA_A, files, MIGRATED_AT, Stats())[0].body))
+    assert core["hasPerf"] is False
+    assert core["lastRequestedAt"] == "2020-09-13T12:27:40Z"
+
+
+def test_out_with_invalid_utf8_is_kept_as_qb_did():
+    stats = Stats()
+    out = b'{"benchmarks": [{"name": "F", "label": "\xff"}]}'
+    files = {"cpp": IdFile(b"x", MTIME), "opt": IdFile(OPT.encode(), MTIME), "out": IdFile(out, MTIME)}
+    core = json.loads(gzip.decompress(build_objects(SHA_A, files, MIGRATED_AT, stats)[0].body))
+    assert core["result"]["benchmarks"][0]["label"] == "\ufffd"
+    assert stats.get("invalidUtf8", "out") == 1
+
+
+def test_skipped_ids_with_a_result_are_named():
+    stats = Stats()
+    files = {"cpp": IdFile(b"x", MTIME), "opt": IdFile(b"nope", MTIME), "out": IdFile(OUT.encode(), MTIME)}
+    build_objects(SHA_A, files, MIGRATED_AT, stats)
+    build_objects(SHA_B, {"cpp": IdFile(b"x", MTIME), "opt": IdFile(OPT.encode(), MTIME)}, MIGRATED_AT, stats)
+    assert stats.to_json()["skippedWithResult"] == {f"{SHA_A}:bad-opt": 1}
+
+
+def test_an_id_that_breaks_conversion_is_skipped_not_fatal():
+    bad_out = json.dumps({"benchmarks": [{"iterations": 1, "real_time": 1, "time_unit": []}]}).encode()
+    dump = make_dump([*id_files(SHA_A, out=bad_out), *id_files(SHA_B, out=OUT.encode())])
+    manifest = Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d")
+    assert manifest["written"]["ids"] == 1
+    assert manifest["skippedIds"] == {"error": 1}
+    assert manifest["skippedWithResult"] == {f"{SHA_A}:error": 1}
+
+
+def test_a_dump_with_no_bucket_directories_fails():
+    dump = make_dump([("other/file.txt", b"hello")])
+    writer = RecordingWriter()
+    with pytest.raises(QuickBenchImportError, match="no data/<xx>/ directories"):
+        Importer(writer, MIGRATED_AT).run(io.BytesIO(dump), "d")
+    assert writer.objects == {}

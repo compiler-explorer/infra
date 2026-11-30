@@ -156,9 +156,12 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"non-standard JSON constant {name}")
 
 
-def _parse_json_object(data: bytes) -> dict[str, Any] | None:
+def _parse_json_object(data: bytes, stats: Stats, what: str) -> dict[str, Any] | None:
+    # Decoded leniently first, as QB's fs.readFile(..., 'utf8') did: a stray byte in a benchmark label didn't stop
+    # the link loading there.
+    text = _text(data, stats, what)
     try:
-        parsed = json.loads(data, parse_constant=_reject_constant)
+        parsed = json.loads(text, parse_constant=_reject_constant)
     except ValueError:
         return None
     return parsed if isinstance(parsed, dict) else None
@@ -181,23 +184,33 @@ def _iso(timestamp: int) -> str:
     return datetime.datetime.fromtimestamp(timestamp, tz=datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def skip_id(sha1hex: str, files: dict[str, IdFile], reason: str, stats: Stats) -> None:
+    """Counts a skipped id, and names it when it had a result: those are the ones someone might have linked to."""
+    stats.add("skippedIds", reason)
+    out = files.get("out")
+    if out and out.data:
+        stats.add("skippedWithResult", f"{sha1hex}:{reason}")
+
+
 def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stats: Stats) -> list[StoredObject]:
     """The objects to write for one id, or none if QB could never have loaded it. Counts what it decides in stats."""
     for ext in _REQUIRED_EXTS:
         if ext not in files:
-            stats.add("skippedIds", f"no-{ext}")
+            skip_id(sha1hex, files, f"no-{ext}", stats)
             return []
         if not files[ext].data:
-            stats.add("skippedIds", f"empty-{ext}")
+            skip_id(sha1hex, files, f"empty-{ext}", stats)
             return []
-    options = _parse_json_object(files["opt"].data)
+    options = _parse_json_object(files["opt"].data, stats, "opt")
     if options is None:
-        stats.add("skippedIds", "bad-opt")
+        skip_id(sha1hex, files, "bad-opt", stats)
         return []
-    result = _parse_json_object(files["out"].data)
+    result = _parse_json_object(files["out"].data, stats, "out")
     if result is None:
-        stats.add("skippedIds", "bad-out")
+        skip_id(sha1hex, files, "bad-out", stats)
         return []
+    perf = files.get("perf")
+    has_perf = bool(perf and perf.data)
 
     ran_at = _iso(files["out"].mtime)
     core: dict[str, Any] = {
@@ -210,14 +223,17 @@ def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stat
     func = files.get("func")
     if func and func.data:
         core["func"] = _text(func.data, stats, "func").splitlines()
+    core["hasPerf"] = has_perf
     core["ranAt"] = ran_at
+    # QB rewrote .cpp/.opt/.func on every Run, cached or not, so this is when someone last pressed Run.
+    core["lastRequestedAt"] = _iso(files["cpp"].mtime)
     core["migratedAt"] = migrated_at
 
     try:
         # allow_nan=False also catches overflows like 1e400, which parse to inf without passing parse_constant.
         core_json = json.dumps(core, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except ValueError:
-        stats.add("skippedIds", "non-finite-number")
+        skip_id(sha1hex, files, "non-finite-number", stats)
         return []
     try:
         core_bytes = core_json.encode("utf-8")
@@ -227,8 +243,7 @@ def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stat
         core_bytes = core_json.encode("utf-8", errors="replace")
     core_body = _gzip(core_bytes)
     objects = [StoredObject(f"{sha1hex}.json.gz", core_body, "application/json", "gzip")]
-    perf = files.get("perf")
-    perf_body = _gzip(perf.data) if perf and perf.data else None
+    perf_body = _gzip(perf.data) if perf and has_perf else None
     if perf_body:
         objects.append(StoredObject(f"{sha1hex}.perf.gz", perf_body, "text/plain; charset=utf-8", "gzip"))
     elif perf:
@@ -447,6 +462,8 @@ class Importer:
         self._raise_if_failed()
         reader.drain()
         sha256 = reader.sha256.hexdigest()
+        if not done and not self._finished_buckets:
+            raise QuickBenchImportError("found no data/<xx>/ directories in the dump; is it the right file?")
         if expected_sha256 and sha256 != expected_sha256.strip().lower():
             raise QuickBenchImportError(f"dump sha256 is {sha256}, expected {expected_sha256}")
 
@@ -560,7 +577,15 @@ class Importer:
     def _import_id(self, sha: str, id_files: dict[str, IdFile]) -> Stats:
         # Runs on a worker thread: parsing and gzip -9 cost more than the PUTs, so they are spread out too.
         stats = Stats()
-        for obj in build_objects(sha, id_files, self._migrated_at, stats):
+        try:
+            objects = build_objects(sha, id_files, self._migrated_at, stats)
+        except (TypeError, ValueError, KeyError, AttributeError, RecursionError, OverflowError) as error:
+            # Odd data in one id shouldn't stop the import, nor every resume after it, at the same place.
+            _LOGGER.warning("%s: skipped after %s: %s", sha, type(error).__name__, error)
+            stats = Stats()
+            skip_id(sha, id_files, "error", stats)
+            return stats
+        for obj in objects:
             self._writer.put(obj)
         return stats
 
