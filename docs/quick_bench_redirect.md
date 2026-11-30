@@ -79,6 +79,7 @@ updating; neither changes anything real, since the certificate is the same.
 
 ## Going live
 
-Switch `redirect_enabled` to true once CE serves `GET /qb/:id` and `POST /qb/` (compiler-explorer#9729). Changing it only updates
-the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
+`redirect_enabled` is on, so the redirects can be tested from `qb.compiler-explorer.com` before CE serves
+`GET /qb/:id` and `POST /qb/` (compiler-explorer#9729). If quick-bench.com's DNS points here before then, turn it
+off until CE is ready: browsers cache the 301s for a day. Changing it only updates the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
 settled, quick-bench.com shouldn't point here at all.
