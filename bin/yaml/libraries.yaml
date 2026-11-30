@@ -4650,6 +4650,11 @@ libraries:
       - 2.5.4
       - 2.5.9
       type: cratesio
+    urlencoding:
+      build_type: cargo
+      targets:
+      - 2.1.3
+      type: cratesio
     uuid:
       build_type: cargo
       targets:
