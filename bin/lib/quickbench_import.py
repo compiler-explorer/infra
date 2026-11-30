@@ -20,6 +20,7 @@ import posixpath
 import re
 import tarfile
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -32,6 +33,8 @@ _LOGGER = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
 MANIFEST_VERSION = 1
+# data/00 to data/ff; only used for progress reporting.
+EXPECTED_BUCKETS = 256
 
 _BUCKET_DIR_RE = re.compile(r"^(?:\./)?data/[0-9a-f]{2}$")
 _ID_FILE_RE = re.compile(r"^(?P<sha>[0-9a-f]{40})\.(?P<ext>[a-z]+)$")
@@ -393,6 +396,9 @@ class Importer:
         self._pending = _Pending()
         self._finished = Stats()
         self._finished_buckets = 0
+        self._resumed_buckets = 0
+        self._started = time.monotonic()
+        self._verb = "would write" if isinstance(writer, DryRunWriter) else "wrote"
 
     @property
     def migrated_at(self) -> str:
@@ -408,6 +414,8 @@ class Importer:
         reader = HashingReader(source)
         global_stats = Stats()
         done = dict(self._progress.done) if self._progress else {}
+        self._resumed_buckets = len(done)
+        self._started = time.monotonic()
         with ThreadPoolExecutor(max_workers=self._concurrency) as executor:
             try:
                 with tarfile.open(fileobj=cast(BinaryIO, reader), mode="r|xz") as tar:
@@ -559,17 +567,23 @@ class Importer:
                 self._pending.finished.append(job)
 
     def _complete(self, job: _BucketJob) -> None:
-        _LOGGER.info(
-            "%s: %d ids written, %d skipped",
-            job.directory,
-            job.stats.get("written", "ids"),
-            sum(job.stats.counters.get("skippedIds", Counter()).values()),
-        )
         if self._progress:
             self._progress.record(job.directory, job.stats)
         with self._lock:
             self._finished.merge(job.stats)
             self._finished_buckets += 1
+            buckets_done = self._finished_buckets + self._resumed_buckets
+        elapsed = time.monotonic() - self._started
+        _LOGGER.info(
+            "[%d/%d] %s: %s %d ids, skipped %d unloadable, %.0fs elapsed",
+            buckets_done,
+            EXPECTED_BUCKETS,
+            job.directory,
+            self._verb,
+            job.stats.get("written", "ids"),
+            sum(job.stats.counters.get("skippedIds", Counter()).values()),
+            elapsed,
+        )
 
     def _record_finished(self) -> None:
         while True:
