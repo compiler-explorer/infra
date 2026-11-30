@@ -4826,6 +4826,11 @@ libraries:
       - 0.7.32
       - 0.8.65
       type: cratesio
+    zeroize:
+      build_type: cargo
+      targets:
+      - 1.9.2
+      type: cratesio
   solidity:
     openzeppelin:
       build_type: none
