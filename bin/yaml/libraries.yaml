@@ -3779,6 +3779,7 @@ libraries:
       build_type: cargo
       targets:
       - 0.8.12
+      - 0.8.15
       type: cratesio
     aho-corasick:
       build_type: cargo
