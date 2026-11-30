@@ -4391,6 +4391,11 @@ libraries:
       - 0.8.5
       - 0.8.12
       type: cratesio
+    replace_with:
+      build_type: cargo
+      targets:
+      - 0.1.8
+      type: cratesio
     rustc-hash:
       build_type: cargo
       targets:
