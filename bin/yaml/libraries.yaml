@@ -3963,6 +3963,11 @@ libraries:
       targets:
       - 51.0.0
       type: cratesio
+    derivative:
+      build_type: cargo
+      targets:
+      - 2.2.0
+      type: cratesio
     digest:
       build_type: cargo
       targets:
