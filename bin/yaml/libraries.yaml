@@ -3953,6 +3953,11 @@ libraries:
       targets:
       - 0.2.2
       type: cratesio
+    cuckoofilter:
+      build_type: cargo
+      targets:
+      - 0.5.0
+      type: cratesio
     dashmap:
       build_type: cargo
       targets:
