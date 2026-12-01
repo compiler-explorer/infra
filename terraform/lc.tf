@@ -98,10 +98,12 @@ resource "aws_launch_template" "ce" {
     }
   }
 
-  image_id               = each.value.image_id
-  key_name               = "mattgodbolt"
-  vpc_security_group_ids = [aws_security_group.CompilerExplorer.id]
-  instance_type          = each.value.instance_type
+  image_id = each.value.image_id
+  key_name = "mattgodbolt"
+  vpc_security_group_ids = [
+    contains(keys(local.profile_worker_queues), each.key) ? aws_security_group.ProfileWorker.id : aws_security_group.CompilerExplorer.id
+  ]
+  instance_type = each.value.instance_type
   metadata_options {
     http_tokens                 = "required"
     http_put_response_hop_limit = 1

@@ -228,3 +228,66 @@ resource "aws_iam_role_policy_attachment" "CeProfile_attach_CloudWatchAgentServe
   role       = aws_iam_role.CeProfile[each.key].name
   policy_arn = data.aws_iam_policy.CloudWatchAgentServerPolicy.arn
 }
+
+# Profile hosts are not in the shared CompilerExplorer group: they only answer the ALB and the
+# admin node, and mount EFS. Unlike CE nodes they take no SMB from other nodes, and nothing that
+# trusts CE nodes trusts them.
+resource "aws_security_group" "ProfileWorker" {
+  vpc_id      = module.ce_network.vpc.id
+  name        = "profile-worker-sg"
+  description = "Profile (benchmark) execution workers"
+  tags = {
+    Name = "ProfileWorker"
+  }
+}
+
+resource "aws_security_group_rule" "ProfileWorker_EgressToAnywhere" {
+  security_group_id = aws_security_group.ProfileWorker.id
+  type              = "egress"
+  from_port         = 0
+  to_port           = 65535
+  cidr_blocks       = ["0.0.0.0/0"]
+  ipv6_cidr_blocks  = ["::/0"]
+  protocol          = "-1"
+  description       = "Outbound: SQS, S3, the events websocket, EFS"
+}
+
+resource "aws_security_group_rule" "ProfileWorker_HttpFromAlb" {
+  security_group_id        = aws_security_group.ProfileWorker.id
+  type                     = "ingress"
+  from_port                = 80
+  to_port                  = 80
+  source_security_group_id = aws_security_group.CompilerExplorerAlb.id
+  protocol                 = "tcp"
+  description              = "Health checks and requests from the ALB"
+}
+
+resource "aws_security_group_rule" "ProfileWorker_HttpFromAdmin" {
+  security_group_id        = aws_security_group.ProfileWorker.id
+  type                     = "ingress"
+  from_port                = 80
+  to_port                  = 80
+  source_security_group_id = aws_security_group.AdminNode.id
+  protocol                 = "tcp"
+  description              = "Deploy health checks from the admin node"
+}
+
+resource "aws_security_group_rule" "ProfileWorker_SshFromAdmin" {
+  security_group_id        = aws_security_group.ProfileWorker.id
+  type                     = "ingress"
+  from_port                = 22
+  to_port                  = 22
+  source_security_group_id = aws_security_group.AdminNode.id
+  protocol                 = "tcp"
+  description              = "SSH from the admin node only"
+}
+
+resource "aws_security_group_rule" "efs_inbound_profile_worker" {
+  security_group_id        = aws_security_group.efs.id
+  type                     = "ingress"
+  from_port                = 0
+  to_port                  = 65535
+  protocol                 = "all"
+  source_security_group_id = aws_security_group.ProfileWorker.id
+  description              = "Profile worker node access"
+}
