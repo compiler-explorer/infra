@@ -140,10 +140,11 @@ resource "aws_autoscaling_policy" "profile" {
         }
         return_data = false
       }
+      # With no hosts m1 / m2 has no value, so target tracking would never start the first one.
       metrics {
         label       = "Calculate the backlog per instance"
         id          = "e1"
-        expression  = "m1 / m2"
+        expression  = "IF(FILL(m2, 0) > 0, m1 / FILL(m2, 0), m1)"
         return_data = true
       }
     }
