@@ -19,24 +19,23 @@ locals {
   // Our zone still sends the domains where they went before, so moving the nameservers to it changes nothing.
   legacy        = local.adopting && var.adopted_legacy_target != null
   serve_adopted = local.adopting && !local.legacy
+  aliases       = local.serve_adopted ? concat([var.hostname], var.adopted_domains) : [var.hostname]
   // The function answers every viewer request, so CloudFront never contacts this origin. A distribution
   // must still name one.
   unused_origin = "godbolt.org"
 }
 
-resource "aws_cloudfront_distribution" "redirect" {
-  for_each = merge(
-    { ce = { aliases = [var.hostname], certificate_arn = var.ce_certificate_arn } },
-    local.serve_adopted ? {
-      adopted = { aliases = var.adopted_domains, certificate_arn = aws_acm_certificate_validation.adopted[0].certificate_arn }
-    } : {}
-  )
+moved {
+  from = aws_cloudfront_distribution.redirect["ce"]
+  to   = aws_cloudfront_distribution.redirect
+}
 
+resource "aws_cloudfront_distribution" "redirect" {
   enabled         = true
   is_ipv6_enabled = true
   price_class     = "PriceClass_100"
-  comment         = "Quick Bench redirector: ${join(", ", each.value.aliases)}"
-  aliases         = each.value.aliases
+  comment         = "Quick Bench redirector: ${join(", ", local.aliases)}"
+  aliases         = local.aliases
 
   origin {
     domain_name = local.unused_origin
@@ -72,7 +71,9 @@ resource "aws_cloudfront_distribution" "redirect" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = each.value.certificate_arn
+    // The shared *.compiler-explorer.com certificate until the adopted domains are served; then one of our own
+    // covering all the names, which can only validate once their nameservers point at our zone.
+    acm_certificate_arn      = local.serve_adopted ? aws_acm_certificate_validation.adopted[0].certificate_arn : var.ce_certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
@@ -85,8 +86,8 @@ resource "aws_route53_record" "ce" {
   type     = each.value
 
   alias {
-    name                   = aws_cloudfront_distribution.redirect["ce"].domain_name
-    zone_id                = aws_cloudfront_distribution.redirect["ce"].hosted_zone_id
+    name                   = aws_cloudfront_distribution.redirect.domain_name
+    zone_id                = aws_cloudfront_distribution.redirect.hosted_zone_id
     evaluate_target_health = false
   }
 }
@@ -104,8 +105,8 @@ resource "aws_route53_zone" "adopted" {
 
 resource "aws_acm_certificate" "adopted" {
   count                     = local.serve_adopted ? 1 : 0
-  domain_name               = var.adopted_domains[0]
-  subject_alternative_names = slice(var.adopted_domains, 1, length(var.adopted_domains))
+  domain_name               = var.hostname
+  subject_alternative_names = var.adopted_domains
   validation_method         = "DNS"
 
   lifecycle {
@@ -119,11 +120,12 @@ resource "aws_route53_record" "adopted_validation" {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
       type   = dvo.resource_record_type
+      zone   = dvo.domain_name == var.hostname ? var.ce_zone_id : aws_route53_zone.adopted[0].zone_id
     }
   } : {}
 
   allow_overwrite = true
-  zone_id         = aws_route53_zone.adopted[0].zone_id
+  zone_id         = each.value.zone
   name            = each.value.name
   type            = each.value.type
   records         = [each.value.record]
@@ -151,8 +153,8 @@ resource "aws_route53_record" "adopted" {
   type    = each.value.type
 
   alias {
-    name                   = local.legacy ? var.adopted_legacy_target.name : aws_cloudfront_distribution.redirect["adopted"].domain_name
-    zone_id                = local.legacy ? var.adopted_legacy_target.zone_id : aws_cloudfront_distribution.redirect["adopted"].hosted_zone_id
+    name                   = local.legacy ? var.adopted_legacy_target.name : aws_cloudfront_distribution.redirect.domain_name
+    zone_id                = local.legacy ? var.adopted_legacy_target.zone_id : aws_cloudfront_distribution.redirect.hosted_zone_id
     evaluate_target_health = false
   }
 }

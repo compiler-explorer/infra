@@ -40,26 +40,21 @@ deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<s
 
 ## Hostnames
 
-There are two distributions sharing the one function.
-
-- `qb.compiler-explorer.com`, using the existing `*.compiler-explorer.com` certificate. This needs nothing from
-  anyone else, so it's where to test: `curl -i https://qb.compiler-explorer.com/q/<id>`.
-- `quick-bench.com` and `www.quick-bench.com` (`adopted_domains`), with their own certificate. CloudFront only
-  serves a hostname listed on a distribution with a certificate covering it, so pointing a quick-bench.com
-  CNAME at `qb.compiler-explorer.com` alone isn't enough: without this second distribution CloudFront would
-  refuse the request.
+One distribution serves `qb.compiler-explorer.com` and, once live, `quick-bench.com` and `www.quick-bench.com`
+(`adopted_domains`). Until then it uses the shared `*.compiler-explorer.com` certificate; going live swaps in a
+certificate of its own covering all three names. Test on `curl -i https://qb.compiler-explorer.com/q/<id>`.
 
 ## Bringing quick-bench.com over
 
-The domain is being transferred into our Route 53 Domains, keeping Fred's nameservers. Until the go-live, our
+The domain is registered with our Route 53 Domains (transferred from Fred), still on his nameservers. Until the go-live, our
 zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
 the nameservers changes nothing.
 
 1. Apply. This creates the zone and the two records; `terraform output quick_bench_name_servers` lists its NS.
-2. Once the transfer has finished, point the domain at our zone:
+2. Point the domain at our zone:
    `aws route53domains update-domain-nameservers --region us-east-1 --domain-name quick-bench.com --nameservers Name=<ns1> Name=<ns2> Name=<ns3> Name=<ns4>`
-3. Go live (see below): delete `adopted_legacy_target` and apply. The certificate is validated in our zone, the
-   distribution created, and only then do the records switch to it.
+3. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
+   distribution takes it and the new names, and only then do the records switch to it.
 
 Fred keeps his S3 buckets until step 3, since our records point at them by bucket name, and his zone for two
 days after step 2, while resolvers still cache the old delegation.
