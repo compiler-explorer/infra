@@ -24,6 +24,7 @@ from lib.quickbench_import import (
     build_objects,
     estimated_runtime_seconds,
     parse_s3_url,
+    perf_has_annotation,
     quick_bench_id,
     runtime_bucket,
     unwrap_code,
@@ -189,6 +190,40 @@ def test_build_objects_writes_core_and_perf():
     assert stats.get("compiler", "clang-17.0") == 1
     assert stats.get("perfByYear", "2020") == 1
     assert stats.get("estimatedRuntime", "1-5s") == 1
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"", False),
+        (b"-----------\n-----------\n", False),
+        (b"----------- BM_Variant\n----------- BM_Primitive\n", False),
+        (b"\r\n \t\n", False),
+        # CE's JavaScript doesn't strip "\r", so to CE (and here) that's an annotation.
+        (b"----------- BM_x\r\n", True),
+        (b"\x1f\n", True),
+        (b"----------- BM_x\n  12.50 \xe2\x94\x82  mov eax, 1\n", True),
+        (b"perf text", True),
+    ],
+)
+def test_perf_has_annotation(data, expected):
+    assert perf_has_annotation(data) is expected
+
+
+def test_build_objects_treats_header_only_perf_as_none():
+    stats = Stats()
+    files = {
+        "cpp": IdFile(b"x", MTIME),
+        "opt": IdFile(OPT.encode(), MTIME),
+        "out": IdFile(OUT.encode(), MTIME),
+        "perf": IdFile(b"----------- F\n----------- Noop\n", MTIME),
+    }
+    objects = build_objects(SHA_A, files, MIGRATED_AT, stats)
+
+    assert [o.name for o in objects] == [f"{SHA_A}.json.gz"]
+    assert json.loads(gzip.decompress(objects[0].body))["hasPerf"] is False
+    assert stats.get("ignored", "header-only-perf") == 1
+    assert stats.get("written", "perf") == 0
 
 
 def test_build_objects_is_deterministic():

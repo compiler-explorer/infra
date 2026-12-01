@@ -53,6 +53,13 @@ _NOOP_V2 = "\n\nstatic void Noop(benchmark::State& state) {\n  for (auto _ : sta
 _SUFFIX_V2 = _NOOP_V2 + "\nBENCHMARK_MAIN()"
 _SUFFIX_V3 = _NOOP_V2 + "\nBENCHMARK_MAIN();"
 
+# QB wrote a header line per benchmark function ("----------- BM_name") even when perf annotated nothing. CE's
+# /api/qb/:id/perf reads the same lines as no annotation (isEmptyPerfAnnotation in lib/handlers/quick-bench.ts).
+# Written to match that JavaScript exactly, since the two must agree: lines split on "\n" alone, JS's "." (anything but
+# a line terminator) and JS's "\s".
+_PERF_HEADER_RE = re.compile(r"-+( [^\n\r\u2028\u2029]*)?")
+_PERF_BLANK_RE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*")
+
 _TIME_UNIT_SECONDS = {"ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1.0}
 # Upper bounds in seconds; CE's prod execution timeout is 20 s, QB's was 60 to 120 s.
 _RUNTIME_BUCKETS = ((1, "<1s"), (5, "1-5s"), (10, "5-10s"), (20, "10-20s"), (60, "20-60s"), (120, "60-120s"))
@@ -98,6 +105,12 @@ def estimated_runtime_seconds(result: dict[str, Any]) -> float:
         if isinstance(iterations, int | float) and isinstance(real_time, int | float) and unit is not None:
             total += iterations * real_time * unit
     return total
+
+
+def perf_has_annotation(data: bytes) -> bool:
+    """Whether a .perf file holds an annotation, rather than nothing or only QB's per-function header lines."""
+    text = data.decode("utf-8", errors="replace")
+    return not all(_PERF_BLANK_RE.fullmatch(line) or _PERF_HEADER_RE.fullmatch(line) for line in text.split("\n"))
 
 
 def runtime_bucket(seconds: float) -> str:
@@ -211,7 +224,7 @@ def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stat
         skip_id(sha1hex, files, "bad-out", stats)
         return []
     perf = files.get("perf")
-    has_perf = bool(perf and perf.data)
+    has_perf = bool(perf and perf_has_annotation(perf.data))
 
     ran_at = _iso(files["out"].mtime)
     core: dict[str, Any] = {
@@ -248,7 +261,7 @@ def build_objects(sha1hex: str, files: dict[str, IdFile], migrated_at: str, stat
     if perf_body:
         objects.append(StoredObject(f"{sha1hex}.perf.gz", perf_body, "text/plain; charset=utf-8", "gzip"))
     elif perf:
-        stats.add("ignored", "empty-perf")
+        stats.add("ignored", "empty-perf" if not perf.data else "header-only-perf")
 
     protocol = str(options.get("protocolVersion", "none"))
     compiler = options.get("compiler")
