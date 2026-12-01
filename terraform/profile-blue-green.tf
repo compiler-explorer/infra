@@ -193,6 +193,12 @@ data "aws_iam_policy_document" "CeProfileWorker" {
     actions   = ["s3:GetObject"]
     resources = ["arn:aws:s3:::storage.godbolt.org/cache/*"]
   }
+  # A result too large for the events websocket goes here for the requester to fetch.
+  statement {
+    sid       = "StoreLargeResults"
+    actions   = ["s3:PutObject"]
+    resources = ["arn:aws:s3:::storage.godbolt.org/cache/temp/*"]
+  }
   # Only the parameters init/start.sh and the server read at start-up, not every CE secret.
   statement {
     sid     = "ReadStartupParameters"
