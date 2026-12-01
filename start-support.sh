@@ -191,6 +191,11 @@ check_sandbox_preconditions() {
         fi
     done
 
+    if [[ "$(cat /proc/sys/kernel/perf_event_paranoid)" != 4 ]]; then
+        echo "Sandbox precondition failed: kernel.perf_event_paranoid is not 4"
+        failed=1
+    fi
+
     if [[ "$(cat /proc/sys/kernel/core_pattern)" == '|'* ]]; then
         echo "Sandbox precondition failed: kernel.core_pattern runs a helper on the host"
         failed=1

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Sourced when running in profilestaging mode
+export BRANCH=profilestaging
+export NODE_ENV=production
+export CE_PROP_ENV="${CE_PROP_ENV} --env ${BRANCH} --debug"
+
+# Profile hosts run perf with CAP_PERFMON outside nsjail, so kernel.perf_event_paranoid stays at 4 and
+# nothing inside the jail can open a counter. CAP_PERFMON lets whatever runs as CE_USER watch every
+# process on the machine, root's included (their user stacks and registers too), which is why only
+# these single-job hosts get this copy. Use it only for `perf record`: reading the resulting data does
+# not need the capability. It goes on the local disk, since /opt is EFS shared with every node, and
+# outside every nsjail mount.
+install -d -o root -g "${CE_USER}" -m 0750 /var/lib/ce-perf
+install -o root -g "${CE_USER}" -m 0750 "/usr/lib/linux-tools/$(uname -r)/perf" /var/lib/ce-perf/perf
+setcap cap_perfmon+ep /var/lib/ce-perf/perf

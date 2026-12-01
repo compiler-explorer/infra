@@ -28,6 +28,7 @@ apt-get install -y \
     gnat \
     jq \
     libapparmor-dev \
+    libcap2-bin \
     libc6-dev:i386 \
     libc6-dev-i386 \
     libdatetime-perl \
