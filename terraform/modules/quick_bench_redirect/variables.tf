@@ -1,18 +1,29 @@
 variable "redirect_enabled" {
-  description = "Redirect saved links to target. While false, they get a 503 and the home page."
+  description = "Redirect saved links to CE. While false, they get a 503 and the home page."
   type        = bool
   default     = false
 }
 
-variable "target" {
-  description = "Where links go; a link's id is appended to it. Must end with a slash."
+// These are pasted into an inline script, hence the strict validation.
+variable "site" {
+  description = "CE site that links go to"
   type        = string
-  default     = "https://godbolt.org/qb/"
+  default     = "https://godbolt.org"
 
   validation {
-    // It's pasted into a JS string, and from there into an inline script.
-    condition     = can(regex("^https://[^'\"\\\\<>\\s]+/$", var.target))
-    error_message = "The target must be an https URL ending with a slash, with no quotes, backslashes, angle brackets or spaces."
+    condition     = can(regex("^https://[a-z0-9.-]+$", var.site))
+    error_message = "The site must be https://<hostname>, with no path or trailing slash."
+  }
+}
+
+variable "environments" {
+  description = "CE environments reachable with a path prefix: /staging/q/<id> goes to <site>/staging/qb/<id>"
+  type        = list(string)
+  default     = ["staging", "beta"]
+
+  validation {
+    condition     = alltrue([for env in var.environments : can(regex("^[a-z0-9-]+$", env))])
+    error_message = "Each environment must be lowercase letters, digits and hyphens."
   }
 }
 

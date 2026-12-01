@@ -10,8 +10,8 @@ Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redi
 
 | Path | Interstitial mode (`redirect_enabled = false`) | Redirect mode |
 |------|------|------|
-| `/`, `/index.html` | 200, the home page | 200, the home page, which POSTs a `#fragment` to `https://godbolt.org/qb/` |
-| `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `https://godbolt.org/qb/<id>` |
+| `/`, `/index.html` | 200, the home page | 200, the home page, which POSTs a `#fragment` to `<site>/qb/` |
+| `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `<site>/qb/<id>` |
 | `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | same |
 | anything else | 404, the home page | same |
 
@@ -21,7 +21,8 @@ redirects carry `max-age=86400` so a mistake doesn't stay in browser caches fore
 
 Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's own former button) put their code in
 `quick-bench.com/#<base64 JSON>`. The fragment never reaches the server. In redirect mode the home page carries a
-`<head>` script that, when `location.hash` is set, hides the page and submits a form: `POST https://godbolt.org/qb/`
+`<head>` script that, when `location.hash` is set (on load, or when only the hash of an open page changes), hides
+the page and submits a form: `POST <site>/qb/`
 with `state=<the fragment>` (`application/x-www-form-urlencoded`). The code goes in the request body, never in a URL,
 so it stays out of CloudFront, ALB and CE logs, the same reason CE's own links use `#g:`. CE converts it server-side
 (`convertQuickBenchHash`) and renders the result like `/z/`, inline, never redirecting to a URL holding the code.
@@ -31,7 +32,11 @@ Without a hash the page just shows the notice. In interstitial mode there's no s
 godbolt.org's CloudFront default behaviour already allows POST, forwards the body and never caches POSTs, so it
 needs no change. The function sets no Content-Security-Policy, so the inline script is fine.
 
-The function ignores the Host header, so every hostname gets the same answers.
+`<site>` is the `site` variable, `https://godbolt.org` by default, whichever hostname the request came in on.
+
+A leading `/<environment>` from `environments` (default `staging` and `beta`) is kept, for testing a CE
+deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<state>` POSTs to
+`<site>/staging/qb/`. The rest of the path is handled as above, so `/staging/robots.txt` is a 404.
 
 ## Hostnames
 
