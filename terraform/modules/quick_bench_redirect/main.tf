@@ -158,3 +158,20 @@ resource "aws_route53_record" "adopted" {
     evaluate_target_health = false
   }
 }
+
+// Registered with our Route 53 Domains; this takes over the existing registration (it can't register one).
+// The records go first, so the nameservers never point at an empty zone.
+resource "aws_route53domains_registered_domain" "adopted" {
+  count       = local.adopting ? 1 : 0
+  domain_name = var.adopted_domains[0]
+  auto_renew  = true
+
+  dynamic "name_server" {
+    for_each = aws_route53_zone.adopted[0].name_servers
+    content {
+      name = name_server.value
+    }
+  }
+
+  depends_on = [aws_route53_record.adopted]
+}

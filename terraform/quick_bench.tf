@@ -17,7 +17,3 @@ module "quick-bench-redirect" {
     zone_id = "Z3BJ6K6RIION7M"
   }
 }
-
-output "quick_bench_name_servers" {
-  value = module.quick-bench-redirect.adopted_name_servers
-}

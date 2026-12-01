@@ -50,14 +50,13 @@ The domain is registered with our Route 53 Domains (transferred from Fred), stil
 zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
 the nameservers changes nothing.
 
-1. Apply. This creates the zone and the two records; `terraform output quick_bench_name_servers` lists its NS.
-2. Point the domain at our zone:
-   `aws route53domains update-domain-nameservers --region us-east-1 --domain-name quick-bench.com --nameservers Name=<ns1> Name=<ns2> Name=<ns3> Name=<ns4>`
-3. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
+1. Apply. This creates the zone and the two records, then points the registration's nameservers at the zone
+   (`aws_route53domains_registered_domain`).
+2. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
    distribution takes it and the new names, and only then do the records switch to it.
 
-Fred keeps his S3 buckets until step 3, since our records point at them by bucket name, and his zone for two
-days after step 2, while resolvers still cache the old delegation.
+Fred keeps his S3 buckets until step 2, since our records point at them by bucket name, and his zone for two
+days after step 1, while resolvers still cache the old delegation.
 
 ## Going live
 
