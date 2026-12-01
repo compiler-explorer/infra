@@ -447,7 +447,7 @@ The `ce compiler-routing` command group provides functionality to manage compile
 ### Routing Strategies by Environment
 
 - **Queue Environments**: prod, staging, beta → Route to SQS queues
-- **URL Environments**: winprod, winstaging, wintest, gpu, aarch64prod, aarch64staging, runner → Forward directly to environment URLs
+- **URL Environments**: winprod, winstaging, wintest, gpu, aarch64prod, aarch64staging, profileprod, profilestaging, runner → Forward directly to environment URLs
 
 ## Go Standard Library Management
 
@@ -566,6 +566,7 @@ The codebase supports multiple environments defined in `lib/env.py`:
 - `GPU`, `GPU_RUNNER`, `RUNNER` - Specialized environments
 - `WINPROD`, `WINSTAGING`, `WINTEST` - Windows environments
 - `AARCH64PROD`, `AARCH64STAGING` - ARM environments
+- `PROFILEPROD`, `PROFILESTAGING` - dedicated benchmark execution workers (c8i, one thread per core)
 
 Each environment has properties like `keep_builds`, `is_windows`, `is_prod`, etc.
 

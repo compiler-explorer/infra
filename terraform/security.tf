@@ -386,6 +386,8 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
     resources = [
       aws_sqs_queue.prod-execqueue-aarch64-linux-cpu.arn,
       aws_sqs_queue.staging-execqueue-aarch64-linux-cpu.arn,
+      aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
+      aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,
     ]
   }
   statement {

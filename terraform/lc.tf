@@ -5,6 +5,9 @@ locals {
   gpu_image_id            = "ami-04e575ca7b2688e2b"
   aarch64prod_image_id    = "ami-09883176bff915b16"
   aarch64staging_image_id = "ami-09883176bff915b16"
+  # Needs an image baked with infra#2702 (the profile site files and CAP_PERFMON perf).
+  profileprod_image_id    = "ami-059230d47a1c6348d"
+  profilestaging_image_id = "ami-059230d47a1c6348d"
   winprod_image_id        = "ami-0b0826bc65a0426b3"
   winstaging_image_id     = "ami-0b0826bc65a0426b3"
   wintest_image_id        = "ami-0b0826bc65a0426b3"
@@ -35,6 +38,20 @@ locals {
     aarch64staging = {
       image_id      = local.aarch64staging_image_id
       instance_type = "c7g.xlarge"
+    }
+    # Dedicated benchmarking hosts: one thread per core, so a benchmark never shares its core
+    # with another hyperthread (that cost 40-65% when the sibling was busy).
+    profileprod = {
+      image_id         = local.profileprod_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = "profile"
+    }
+    profilestaging = {
+      image_id         = local.profilestaging_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = "profile"
     }
 
     // Windows machines - ensure the key starts with "win"
@@ -67,7 +84,20 @@ resource "aws_launch_template" "ce" {
   ebs_optimized = true
 
   iam_instance_profile {
-    arn = startswith(each.key, "win") ? aws_iam_instance_profile.CompilerExplorerWindowsRole.arn : (each.key == "router" ? aws_iam_instance_profile.CeRouterRole.arn : aws_iam_instance_profile.CompilerExplorerRole.arn)
+    arn = (
+      startswith(each.key, "win") ? aws_iam_instance_profile.CompilerExplorerWindowsRole.arn :
+      each.key == "router" ? aws_iam_instance_profile.CeRouterRole.arn :
+      lookup(each.value, "instance_profile", "") == "profile" ? aws_iam_instance_profile.CeProfileRole.arn :
+      aws_iam_instance_profile.CompilerExplorerRole.arn
+    )
+  }
+
+  dynamic "cpu_options" {
+    for_each = lookup(each.value, "cpu_options", null) == null ? [] : [each.value.cpu_options]
+    content {
+      core_count       = cpu_options.value.core_count
+      threads_per_core = cpu_options.value.threads_per_core
+    }
   }
 
   image_id               = each.value.image_id

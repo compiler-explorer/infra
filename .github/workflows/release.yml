@@ -15,6 +15,7 @@ on:
         - winstaging
         - wintest
         - aarch64staging
+        - profilestaging
         - gpu
       action:
         description: 'Operation to run'
@@ -44,7 +45,7 @@ jobs:
 
     steps:
     # The choice inputs are the first gate; this case is the second, so the workflow can only
-    # ever touch the environment/action pairs listed here. prod, winprod and aarch64prod are
+    # ever touch the environment/action pairs listed here. prod, winprod, aarch64prod and profileprod are
     # deliberately absent. gpu serves live traffic, so it can be deployed but not shut down.
     - name: Validate operation
       env:
@@ -54,7 +55,7 @@ jobs:
         CAPACITY: ${{ inputs.capacity }}
       run: |
         case "${ENVIRONMENT}/${ACTION}" in
-          staging/*|beta/*|winstaging/*|wintest/*|aarch64staging/*) ;;
+          staging/*|beta/*|winstaging/*|wintest/*|aarch64staging/*|profilestaging/*) ;;
           gpu/deploy|gpu/cleanup) ;;
           *) echo "::error::Unsupported operation '${ACTION}' on '${ENVIRONMENT}'"; exit 1 ;;
         esac
