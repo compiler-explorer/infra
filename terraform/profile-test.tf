@@ -80,6 +80,13 @@ resource "aws_instance" "CEProfileTest" {
   vpc_security_group_ids      = [aws_security_group.ProfileTest.id]
   associate_public_ip_address = true
 
+  # One thread per core: a benchmark pinned to one core cannot then share it with the other
+  # hyperthread, which cost 40-65% on some benchmarks when that thread was busy. Same price.
+  cpu_options {
+    core_count       = 2
+    threads_per_core = 1
+  }
+
   root_block_device {
     volume_type           = "gp3"
     volume_size           = 32
