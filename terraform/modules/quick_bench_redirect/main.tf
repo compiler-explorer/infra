@@ -16,12 +16,9 @@ resource "aws_cloudfront_function" "redirect" {
 
 locals {
   adopting = length(var.adopted_domains) > 0
-  own_dns  = local.adopting && var.adopted_zone
-  // Our zone still sends the domains to where they went before, so nothing changes when their nameservers move
-  // to it. The redirector's certificate and distribution for them wait until this is dropped.
-  legacy        = local.own_dns && var.adopted_legacy_target != null
-  want_cert     = local.adopting && !local.legacy
-  serve_adopted = local.want_cert && (local.own_dns || var.adopted_certificate_issued)
+  // Our zone still sends the domains where they went before, so moving the nameservers to it changes nothing.
+  legacy        = local.adopting && var.adopted_legacy_target != null
+  serve_adopted = local.adopting && !local.legacy
   // The function answers every viewer request, so CloudFront never contacts this origin. A distribution
   // must still name one.
   unused_origin = "godbolt.org"
@@ -95,7 +92,7 @@ resource "aws_route53_record" "ce" {
 }
 
 resource "aws_route53_zone" "adopted" {
-  count   = local.own_dns ? 1 : 0
+  count   = local.adopting ? 1 : 0
   name    = var.adopted_domains[0]
   comment = "Compiler Explorer for ${var.adopted_domains[0]} (Quick Bench redirector)"
 
@@ -106,7 +103,7 @@ resource "aws_route53_zone" "adopted" {
 }
 
 resource "aws_acm_certificate" "adopted" {
-  count                     = local.want_cert ? 1 : 0
+  count                     = local.serve_adopted ? 1 : 0
   domain_name               = var.adopted_domains[0]
   subject_alternative_names = slice(var.adopted_domains, 1, length(var.adopted_domains))
   validation_method         = "DNS"
@@ -117,7 +114,7 @@ resource "aws_acm_certificate" "adopted" {
 }
 
 resource "aws_route53_record" "adopted_validation" {
-  for_each = local.own_dns && local.want_cert ? {
+  for_each = local.serve_adopted ? {
     for dvo in aws_acm_certificate.adopted[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
@@ -133,18 +130,16 @@ resource "aws_route53_record" "adopted_validation" {
   ttl             = 60
 }
 
-// When someone else holds the DNS there are no record names to check, so this just waits for ACM to issue the
-// certificate once they've added the validation records.
 resource "aws_acm_certificate_validation" "adopted" {
   count                   = local.serve_adopted ? 1 : 0
   certificate_arn         = aws_acm_certificate.adopted[0].arn
-  validation_record_fqdns = local.own_dns ? [for r in aws_route53_record.adopted_validation : r.fqdn] : null
+  validation_record_fqdns = [for r in aws_route53_record.adopted_validation : r.fqdn]
 }
 
 resource "aws_route53_record" "adopted" {
   // The legacy target is an S3 website endpoint, which has no IPv6. Keeping the A records' keys the same in both
   // modes makes the switch to the redirector an in-place update, so the names never go missing.
-  for_each = local.own_dns ? {
+  for_each = local.adopting ? {
     for pair in setproduct(var.adopted_domains, local.legacy ? ["A"] : ["A", "AAAA"]) : "${pair[0]} ${pair[1]}" => {
       name = pair[0]
       type = pair[1]

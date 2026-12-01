@@ -51,59 +51,18 @@ There are two distributions sharing the one function.
 
 ## Bringing quick-bench.com over
 
-Fred registered quick-bench.com at IONOS (expires 2027-02-26) and serves it from his own Route 53 zone: apex and
-`www` alias his S3 website buckets `quick-bench.com` and `www.quick-bench.com` in us-west-2, which show the
-"Quick Bench is down" page (`www` redirects to the apex). There are no other records worth keeping (no MX or TXT).
-DNS moves to us first, then the registration, so nothing breaks while the slow transfer runs.
+The domain is being transferred into our Route 53 Domains, keeping Fred's nameservers. Until the go-live, our
+zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
+the nameservers changes nothing.
 
-### 1. Our zone, still serving Fred's page
+1. Apply. This creates the zone and the two records; `terraform output quick_bench_name_servers` lists its NS.
+2. Once the transfer has finished, point the domain at our zone:
+   `aws route53domains update-domain-nameservers --region us-east-1 --domain-name quick-bench.com --nameservers Name=<ns1> Name=<ns2> Name=<ns3> Name=<ns4>`
+3. Go live (see below): delete `adopted_legacy_target` and apply. The certificate is validated in our zone, the
+   distribution created, and only then do the records switch to it.
 
-`terraform/quick_bench.tf` sets `adopted_zone = true` and `adopted_legacy_target` to the S3 website endpoint, so
-the module makes a `quick-bench.com` zone of ours whose apex and `www` A records alias Fred's buckets, exactly as
-his zone does. No certificate or distribution yet. Apply, then read `terraform output quick_bench_name_servers`.
-
-The zone has `prevent_destroy`: the registrar points at its nameservers, and a new zone would get different ones.
-
-### 2. Fred moves the nameservers
-
-Fred sets the domain's nameservers at IONOS to `quick_bench_name_servers`. Nothing visible changes. He must keep
-both S3 buckets until step 4 is applied: while our records alias the S3 website endpoint, anyone who created a
-bucket with the same name after he deleted his would serve our domain. He should also keep his own hosted zone
-for at least 48 hours after the IONOS change: the `.com` delegation has a two-day TTL, and a resolver still holding
-the old one asks his nameservers, so deleting the zone sooner makes the domain fail to resolve for some users.
-
-### 3. The registration moves (any time after step 2)
-
-Fred unlocks the domain at IONOS and sends the auth code. In the Route 53 console, Registered domains, Transfer
-in: keep the current nameservers, since they're already ours. It costs a year's registration, which is added to
-the expiry. It takes up to about 5 days unless Fred approves the transfer at IONOS. Fred shouldn't change the
-registrant contact first: that locks transfers for 60 days. Nothing here depends on it, so it can run alongside
-step 4.
-
-### 4. Going live
-
-Delete `adopted_legacy_target` and apply. The module requests the certificate, validates it in our zone, creates
-the second distribution, then updates the apex and `www` A records to it in place and adds AAAA records. The
-records only change after the distribution exists, so the names never go missing. The apply waits for
-certificate validation and the CloudFront deployment, typically 5 to 15 minutes. Check `redirect_enabled` first:
-see below. Before applying, ask Fred to check that no CloudFront distribution of his (even a disabled one) still
-lists quick-bench.com or www as an alternate domain: CloudFront refuses a name already claimed elsewhere, and the
-apply would fail (harmlessly; the records stay on S3). Once this is applied and step 2's 48 hours have passed,
-Fred can delete his buckets and zone.
-
-### If DNS had stayed with someone else
-
-The module also supports leaving DNS with the current holder (`adopted_zone = false`):
-
-1. With `adopted_domains` set, apply. This only requests the certificate.
-2. Send the DNS holder the `quick_bench_certificate_validation` output: CNAMEs to add, and to leave in place,
-   since ACM's automatic renewal needs them. ACM gives up after 72 hours; if it does, taint
-   `module.quick-bench-redirect.aws_acm_certificate.adopted[0]` and apply again (the CNAMEs are usually the same).
-3. Once ACM shows the certificate issued, set `adopted_certificate_issued = true` and apply. That creates the
-   second distribution; `quick_bench_distribution_domain_name` is its `dxxxx.cloudfront.net` name.
-4. The DNS holder then points `www` at it with a CNAME (one to `qb.compiler-explorer.com` also works, since
-   CloudFront picks the distribution by hostname), and the apex with an alias A and AAAA record, which in
-   Route 53 works across accounts.
+Fred keeps his S3 buckets until step 3, since our records point at them by bucket name, and his zone for two
+days after step 2, while resolvers still cache the old delegation.
 
 ## Going live
 
