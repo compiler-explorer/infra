@@ -289,6 +289,9 @@ def check_instance_compiler_registration(
             api_path = f"/{environment}/api/compilers"
 
         url = f"http://{private_ip}{api_path}?fields=id"
+        # Consider registration complete if we have at least some compilers. Execution-only
+        # environments have none.
+        min_expected_compilers = 0 if Environment(environment).is_execution_only else 5
 
         try:
             response = requests.get(url, timeout=10, headers={"Accept": "application/json"})
@@ -296,10 +299,6 @@ def check_instance_compiler_registration(
                 try:
                     compilers = response.json()
                     compiler_count = len(compilers) if isinstance(compilers, list) else 0
-
-                    # Consider registration complete if we have at least some compilers. Execution-only
-                    # environments have none.
-                    min_expected_compilers = 0 if Environment(environment).is_execution_only else 5
 
                     if compiler_count >= min_expected_compilers:
                         return {

@@ -53,19 +53,20 @@ module "profilestaging_blue_green" {
 }
 
 # A benchmark nobody is waiting for any more is worth nothing: the caller gives up after its
-# execution timeout. Keep messages only briefly, so a backlog from an outage is not run for nobody.
+# execution timeout. Keep messages for as short a time as SQS allows; workers also drop any older
+# than the caller's wait.
 resource "aws_sqs_queue" "prod-execqueue-amd64-linux-profile" {
   name                        = "prod-execqueue-amd64-linux-profile.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  message_retention_seconds   = 300
+  message_retention_seconds   = 60
 }
 
 resource "aws_sqs_queue" "staging-execqueue-amd64-linux-profile" {
   name                        = "staging-execqueue-amd64-linux-profile.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  message_retention_seconds   = 300
+  message_retention_seconds   = 60
 }
 
 # Advertises the triple to the environments that push to these queues. Remove a row to stop them
@@ -140,9 +141,9 @@ resource "aws_autoscaling_policy" "profile" {
         }
         return_data = false
       }
-      # With no hosts m1 / m2 has no value, so an empty group never scales itself up. That is
-      # what keeps the inactive colour at zero, since both colours watch the same queue; a
-      # deploy is what starts the active one.
+      # With no hosts m1 / m2 has no value, so an empty group never scales itself up: a deploy
+      # starts the active colour. Both colours watch the same queue, so after a deploy the old
+      # colour keeps taking work, and can scale out, until `blue-green cleanup` empties it.
       metrics {
         label       = "Calculate the backlog per instance"
         id          = "e1"

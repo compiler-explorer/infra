@@ -284,10 +284,6 @@ class TestClearRouterCache(unittest.TestCase):
         mock_post.assert_any_call("http://10.0.1.51/admin/clear-cache", timeout=15)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def _compilers_response(count: int) -> MagicMock:
     response = MagicMock()
     response.status_code = 200
@@ -316,3 +312,7 @@ class TestCheckInstanceCompilerRegistration(unittest.TestCase):
         self.assertEqual(result["status"], "registered")
         mock_get.assert_called_once()
         self.assertEqual(mock_get.call_args[0][0], "http://10.0.0.1/api/compilers?fields=id")
+
+
+if __name__ == "__main__":
+    unittest.main()

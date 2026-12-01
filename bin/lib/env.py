@@ -52,7 +52,7 @@ class Environment(Enum):
         )
 
     @property
-    def is_execution_only(self):
+    def is_execution_only(self) -> bool:
         """Execution workers for other environments: they have no compilers and serve no users."""
         return self in (
             Environment.AARCH64PROD,
@@ -134,8 +134,8 @@ class Environment(Enum):
     def min_instances(self) -> int:
         """Get the minimum number of instances for this environment."""
         if self == Environment.PROFILEPROD:
-            # One host takes one benchmark at a time and the queue scales out from there. Its
-            # launch template keeps the first host on demand.
+            # One host takes one benchmark at a time and the queue scales out from there. The
+            # ASG's on_demand_base_capacity keeps the first host on demand.
             return 1
         if self.is_prod:
             return 2
