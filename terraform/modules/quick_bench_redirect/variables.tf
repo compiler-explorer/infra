@@ -43,27 +43,19 @@ variable "ce_certificate_arn" {
 }
 
 variable "adopted_domains" {
-  description = <<-EOT
-    The old domains (quick-bench.com and www), served by a second distribution with its own certificate.
-    With adopted_zone_id set, the certificate is validated and the records made in that zone. Otherwise
-    whoever holds the DNS must add the validation records (output adopted_certificate_validation), and
-    ACM gives up on a certificate not validated within 72 hours.
-  EOT
+  description = "The old domains (quick-bench.com and www), in a Route53 zone of ours named after the first"
   type        = list(string)
   default     = []
 }
 
-variable "adopted_zone_id" {
-  description = "Route53 zone for adopted_domains, once their DNS is ours"
-  type        = string
-  default     = null
-}
-
-variable "adopted_certificate_issued" {
+variable "adopted_legacy_target" {
   description = <<-EOT
-    Without adopted_zone_id: set once the adopted_domains certificate has been issued, to create the
-    distribution that serves them
+    An alias target (S3 website endpoint) that adopted_domains point at instead of the redirector, so moving
+    their nameservers to our zone changes nothing. Set it to null to go live.
   EOT
-  type        = bool
-  default     = false
+  type = object({
+    name    = string
+    zone_id = string
+  })
+  default = null
 }

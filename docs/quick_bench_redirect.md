@@ -40,47 +40,25 @@ deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<s
 
 ## Hostnames
 
-There are two distributions sharing the one function.
-
-- `qb.compiler-explorer.com`, using the existing `*.compiler-explorer.com` certificate. This needs nothing from
-  anyone else, so it's where to test: `curl -i https://qb.compiler-explorer.com/q/<id>`.
-- `quick-bench.com` and `www.quick-bench.com` (`adopted_domains`), with their own certificate. CloudFront only
-  serves a hostname listed on a distribution with a certificate covering it, so pointing a quick-bench.com
-  CNAME at `qb.compiler-explorer.com` alone isn't enough: without this second distribution CloudFront would
-  refuse the request.
+One distribution serves `qb.compiler-explorer.com` and, once live, `quick-bench.com` and `www.quick-bench.com`
+(`adopted_domains`). Until then it uses the shared `*.compiler-explorer.com` certificate; going live swaps in a
+certificate of its own covering all three names. Test on `curl -i https://qb.compiler-explorer.com/q/<id>`.
 
 ## Bringing quick-bench.com over
 
-### If its DNS moves into our Route 53
+The domain is registered with our Route 53 Domains (transferred from Fred), still on his nameservers. Until the go-live, our
+zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
+the nameservers changes nothing.
 
-1. Create an `aws_route53_zone` for `quick-bench.com` and apply it on its own: `adopted_zone_id` must be known
-   at plan time, so it can't be set in the same apply that creates the zone. Copy across any records worth
-   keeping from the old zone by hand, including the apex and `www` records so the site doesn't vanish between steps.
-2. Point the domain's nameservers at the new zone at the registrar, and wait for that to propagate.
-3. Set `adopted_domains = ["quick-bench.com", "www.quick-bench.com"]` and `adopted_zone_id` to the new zone, and
-   apply. The module validates the certificate and makes the apex and `www` alias records itself, replacing
-   the copied ones. Certificate validation waits up to 75 minutes for the nameserver change; if it times out,
-   apply again.
+1. Apply. This creates the zone and the two records, then points the registration's nameservers at the zone
+   (`aws_route53domains_registered_domain`).
+2. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
+   distribution takes it and the new names, and only then do the records switch to it.
 
-### If its DNS stays with someone else for now
-
-1. Set `adopted_domains = ["quick-bench.com", "www.quick-bench.com"]` and apply. This only requests the
-   certificate.
-2. Send the DNS holder the `quick_bench_certificate_validation` output: CNAMEs to add, and to leave in place,
-   since ACM's automatic renewal needs them. ACM gives up after 72 hours; if it does, taint
-   `module.quick-bench-redirect.aws_acm_certificate.adopted[0]` and apply again (the CNAMEs are usually the same).
-3. Once ACM shows the certificate issued, set `adopted_certificate_issued = true` and apply. That creates the
-   second distribution; `quick_bench_distribution_domain_name` is its `dxxxx.cloudfront.net` name.
-4. The DNS holder then points:
-   - `www.quick-bench.com` at it with a CNAME. A CNAME to `qb.compiler-explorer.com` also works, since
-     CloudFront picks the distribution by hostname.
-   - the apex `quick-bench.com` at it. An apex can't be a CNAME, so this needs the DNS provider's alias
-     record: in Route 53, an alias A (and AAAA) record to the `dxxxx.cloudfront.net` name, which works across
-     accounts.
-
-Moving to our own DNS later is the first route with the same certificate: set `adopted_zone_id` and drop
-`adopted_certificate_issued`. The plan then replaces the validation resource and shows the second distribution
-updating; neither changes anything real, since the certificate is the same.
+Fred keeps his zone and both S3 buckets for at least a week after step 1, and the buckets until after step 2
+as well, whichever is later. Resolvers can hold the old `.com` delegation for two days (and some hold it
+longer), sending traffic through his zone to his buckets; until step 2 our own records point at the buckets by
+name too.
 
 ## Going live
 

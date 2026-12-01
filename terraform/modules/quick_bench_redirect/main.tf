@@ -15,27 +15,27 @@ resource "aws_cloudfront_function" "redirect" {
 }
 
 locals {
-  adopting      = length(var.adopted_domains) > 0
-  own_dns       = local.adopting && var.adopted_zone_id != null
-  serve_adopted = local.adopting && (local.own_dns || var.adopted_certificate_issued)
+  adopting = length(var.adopted_domains) > 0
+  // Our zone still sends the domains where they went before, so moving the nameservers to it changes nothing.
+  legacy        = local.adopting && var.adopted_legacy_target != null
+  serve_adopted = local.adopting && !local.legacy
+  aliases       = local.serve_adopted ? concat([var.hostname], var.adopted_domains) : [var.hostname]
   // The function answers every viewer request, so CloudFront never contacts this origin. A distribution
   // must still name one.
   unused_origin = "godbolt.org"
 }
 
-resource "aws_cloudfront_distribution" "redirect" {
-  for_each = merge(
-    { ce = { aliases = [var.hostname], certificate_arn = var.ce_certificate_arn } },
-    local.serve_adopted ? {
-      adopted = { aliases = var.adopted_domains, certificate_arn = aws_acm_certificate_validation.adopted[0].certificate_arn }
-    } : {}
-  )
+moved {
+  from = aws_cloudfront_distribution.redirect["ce"]
+  to   = aws_cloudfront_distribution.redirect
+}
 
+resource "aws_cloudfront_distribution" "redirect" {
   enabled         = true
   is_ipv6_enabled = true
   price_class     = "PriceClass_100"
-  comment         = "Quick Bench redirector: ${join(", ", each.value.aliases)}"
-  aliases         = each.value.aliases
+  comment         = "Quick Bench redirector: ${join(", ", local.aliases)}"
+  aliases         = local.aliases
 
   origin {
     domain_name = local.unused_origin
@@ -71,7 +71,9 @@ resource "aws_cloudfront_distribution" "redirect" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = each.value.certificate_arn
+    // The shared *.compiler-explorer.com certificate until the adopted domains are served; then one of our own
+    // covering all the names, which can only validate once their nameservers point at our zone.
+    acm_certificate_arn      = local.serve_adopted ? aws_acm_certificate_validation.adopted[0].certificate_arn : var.ce_certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
@@ -84,16 +86,27 @@ resource "aws_route53_record" "ce" {
   type     = each.value
 
   alias {
-    name                   = aws_cloudfront_distribution.redirect["ce"].domain_name
-    zone_id                = aws_cloudfront_distribution.redirect["ce"].hosted_zone_id
+    name                   = aws_cloudfront_distribution.redirect.domain_name
+    zone_id                = aws_cloudfront_distribution.redirect.hosted_zone_id
     evaluate_target_health = false
   }
 }
 
+resource "aws_route53_zone" "adopted" {
+  count   = local.adopting ? 1 : 0
+  name    = var.adopted_domains[0]
+  comment = "Compiler Explorer for ${var.adopted_domains[0]} (Quick Bench redirector)"
+
+  // The registrar points at this zone's nameservers: a new zone would get different ones.
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
 resource "aws_acm_certificate" "adopted" {
-  count                     = local.adopting ? 1 : 0
-  domain_name               = var.adopted_domains[0]
-  subject_alternative_names = slice(var.adopted_domains, 1, length(var.adopted_domains))
+  count                     = local.serve_adopted ? 1 : 0
+  domain_name               = var.hostname
+  subject_alternative_names = var.adopted_domains
   validation_method         = "DNS"
 
   lifecycle {
@@ -102,47 +115,63 @@ resource "aws_acm_certificate" "adopted" {
 }
 
 resource "aws_route53_record" "adopted_validation" {
-  for_each = local.own_dns ? {
+  for_each = local.serve_adopted ? {
     for dvo in aws_acm_certificate.adopted[0].domain_validation_options : dvo.domain_name => {
       name   = dvo.resource_record_name
       record = dvo.resource_record_value
       type   = dvo.resource_record_type
+      zone   = dvo.domain_name == var.hostname ? var.ce_zone_id : aws_route53_zone.adopted[0].zone_id
     }
   } : {}
 
   allow_overwrite = true
-  zone_id         = var.adopted_zone_id
+  zone_id         = each.value.zone
   name            = each.value.name
   type            = each.value.type
   records         = [each.value.record]
   ttl             = 60
 }
 
-// When someone else holds the DNS there are no record names to check, so this just waits for ACM to issue the
-// certificate once they've added the validation records.
 resource "aws_acm_certificate_validation" "adopted" {
   count                   = local.serve_adopted ? 1 : 0
   certificate_arn         = aws_acm_certificate.adopted[0].arn
-  validation_record_fqdns = local.own_dns ? [for r in aws_route53_record.adopted_validation : r.fqdn] : null
+  validation_record_fqdns = [for r in aws_route53_record.adopted_validation : r.fqdn]
 }
 
 resource "aws_route53_record" "adopted" {
-  for_each = local.own_dns ? {
-    for pair in setproduct(var.adopted_domains, ["A", "AAAA"]) : "${pair[0]} ${pair[1]}" => {
+  // The legacy target is an S3 website endpoint, which has no IPv6. Keeping the A records' keys the same in both
+  // modes makes the switch to the redirector an in-place update, so the names never go missing.
+  for_each = local.adopting ? {
+    for pair in setproduct(var.adopted_domains, local.legacy ? ["A"] : ["A", "AAAA"]) : "${pair[0]} ${pair[1]}" => {
       name = pair[0]
       type = pair[1]
     }
   } : {}
 
-  // Takes over apex and www records copied by hand from the old zone.
-  allow_overwrite = true
-  zone_id         = var.adopted_zone_id
-  name            = each.value.name
-  type            = each.value.type
+  zone_id = aws_route53_zone.adopted[0].zone_id
+  name    = each.value.name
+  type    = each.value.type
 
   alias {
-    name                   = aws_cloudfront_distribution.redirect["adopted"].domain_name
-    zone_id                = aws_cloudfront_distribution.redirect["adopted"].hosted_zone_id
+    name                   = local.legacy ? var.adopted_legacy_target.name : aws_cloudfront_distribution.redirect.domain_name
+    zone_id                = local.legacy ? var.adopted_legacy_target.zone_id : aws_cloudfront_distribution.redirect.hosted_zone_id
     evaluate_target_health = false
   }
+}
+
+// Registered with our Route 53 Domains; this takes over the existing registration (it can't register one).
+// The records go first, so the nameservers never point at an empty zone.
+resource "aws_route53domains_registered_domain" "adopted" {
+  count       = local.adopting ? 1 : 0
+  domain_name = var.adopted_domains[0]
+  auto_renew  = true
+
+  dynamic "name_server" {
+    for_each = aws_route53_zone.adopted[0].name_servers
+    content {
+      name = name_server.value
+    }
+  }
+
+  depends_on = [aws_route53_record.adopted]
 }
