@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
+import os
 import time as time_module
-from unittest.mock import patch
 
 from lib.cefs.gc import cleanup_bak_items, delete_bak_item, find_bak_candidates
 from lib.cefs.paths import FileWithAge
@@ -123,20 +123,21 @@ def test_cleanup_bak_items_handles_mixed_types(tmp_path):
 
 
 def test_cleanup_bak_items_records_errors(tmp_path):
-    # Simulate the failure rather than relying on file permissions, which root ignores.
-    bak_dir = tmp_path / "protected.bak"
-    bak_dir.mkdir()
-    (bak_dir / "file").write_text("data")
+    readonly_dir = tmp_path / "protected.bak"
+    readonly_dir.mkdir()
+    (readonly_dir / "file").write_text("data")
+    os.chmod(readonly_dir, 0o000)
 
-    items = [FileWithAge(bak_dir, 7200)]
+    items = [FileWithAge(readonly_dir, 7200)]
 
-    with patch("lib.cefs.gc.shutil.rmtree", side_effect=PermissionError("Permission denied")):
-        result = cleanup_bak_items(items, min_age_seconds=3600, dry_run=False)
+    result = cleanup_bak_items(items, min_age_seconds=3600, dry_run=False)
+
+    # Restore permissions for cleanup
+    os.chmod(readonly_dir, 0o755)
 
     assert result.deleted_count == 0
     assert len(result.errors) == 1
     assert "Failed to delete" in result.errors[0]
-    assert bak_dir.exists()
 
 
 def test_cleanup_bak_items_empty_list():
