@@ -6,8 +6,8 @@ locals {
   aarch64prod_image_id    = "ami-09883176bff915b16"
   aarch64staging_image_id = "ami-09883176bff915b16"
   # Needs an image baked with infra#2702 (the profile site files and CAP_PERFMON perf).
-  profileprod_image_id    = "ami-059230d47a1c6348d"
-  profilestaging_image_id = "ami-059230d47a1c6348d"
+  profileprod_image_id    = "ami-0f01bf0bb729c79a1"
+  profilestaging_image_id = "ami-0f01bf0bb729c79a1"
   winprod_image_id        = "ami-0b0826bc65a0426b3"
   winstaging_image_id     = "ami-0b0826bc65a0426b3"
   wintest_image_id        = "ami-0b0826bc65a0426b3"
@@ -42,16 +42,14 @@ locals {
     # Dedicated benchmarking hosts: one thread per core, so a benchmark never shares its core
     # with another hyperthread (that cost 40-65% when the sibling was busy).
     profileprod = {
-      image_id         = local.profileprod_image_id
-      instance_type    = "c8i.xlarge"
-      cpu_options      = { core_count = 2, threads_per_core = 1 }
-      instance_profile = "profile"
+      image_id      = local.profileprod_image_id
+      instance_type = "c8i.xlarge"
+      cpu_options   = { core_count = 2, threads_per_core = 1 }
     }
     profilestaging = {
-      image_id         = local.profilestaging_image_id
-      instance_type    = "c8i.xlarge"
-      cpu_options      = { core_count = 2, threads_per_core = 1 }
-      instance_profile = "profile"
+      image_id      = local.profilestaging_image_id
+      instance_type = "c8i.xlarge"
+      cpu_options   = { core_count = 2, threads_per_core = 1 }
     }
 
     // Windows machines - ensure the key starts with "win"
@@ -87,7 +85,7 @@ resource "aws_launch_template" "ce" {
     arn = (
       startswith(each.key, "win") ? aws_iam_instance_profile.CompilerExplorerWindowsRole.arn :
       each.key == "router" ? aws_iam_instance_profile.CeRouterRole.arn :
-      lookup(each.value, "instance_profile", "") == "profile" ? aws_iam_instance_profile.CeProfileRole.arn :
+      contains(keys(aws_iam_instance_profile.CeProfile), each.key) ? aws_iam_instance_profile.CeProfile[each.key].arn :
       aws_iam_instance_profile.CompilerExplorerRole.arn
     )
   }

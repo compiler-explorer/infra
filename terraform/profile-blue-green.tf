@@ -140,38 +140,52 @@ resource "aws_autoscaling_policy" "profile" {
         }
         return_data = false
       }
-      # With no hosts m1 / m2 has no value, so target tracking would never start the first one.
+      # With no hosts m1 / m2 has no value, so an empty group never scales itself up. That is
+      # what keeps the inactive colour at zero, since both colours watch the same queue; a
+      # deploy is what starts the active one.
       metrics {
         label       = "Calculate the backlog per instance"
         id          = "e1"
-        expression  = "IF(FILL(m2, 0) > 0, m1 / FILL(m2, 0), m1)"
+        expression  = "m1 / m2"
         return_data = true
       }
     }
   }
 }
 
-# Profile hosts get their own role rather than CompilerExplorerRole: they run user code under perf,
-# so they get only what an execution worker needs to boot and take work.
-resource "aws_iam_role" "CeProfileRole" {
-  name               = "CeProfileRole"
-  description        = "Compiler Explorer profile (benchmark) execution worker"
+# Profile hosts get their own roles rather than CompilerExplorerRole: they run user code under perf,
+# so they get only what an execution worker needs to boot and take work. One role per environment,
+# so a staging host cannot take or drop production's benchmarks.
+locals {
+  profile_worker_queues = {
+    profileprod    = aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn
+    profilestaging = aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn
+  }
+  profile_worker_role_names = {
+    profileprod    = "CeProfileProdRole"
+    profilestaging = "CeProfileStagingRole"
+  }
+}
+
+resource "aws_iam_role" "CeProfile" {
+  for_each           = local.profile_worker_queues
+  name               = local.profile_worker_role_names[each.key]
+  description        = "Compiler Explorer ${each.key} (benchmark) execution worker"
   assume_role_policy = data.aws_iam_policy_document.InstanceAssumeRolePolicy.json
 }
 
-resource "aws_iam_instance_profile" "CeProfileRole" {
-  name = "CeProfileRole"
-  role = aws_iam_role.CeProfileRole.name
+resource "aws_iam_instance_profile" "CeProfile" {
+  for_each = local.profile_worker_queues
+  name     = local.profile_worker_role_names[each.key]
+  role     = aws_iam_role.CeProfile[each.key].name
 }
 
 data "aws_iam_policy_document" "CeProfileWorker" {
+  for_each = local.profile_worker_queues
   statement {
-    sid     = "TakeProfileExecutions"
-    actions = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
-    resources = [
-      aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
-      aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,
-    ]
+    sid       = "TakeProfileExecutions"
+    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:ChangeMessageVisibility"]
+    resources = [each.value]
   }
   statement {
     sid       = "FetchPackagedExecutables"
@@ -191,22 +205,26 @@ data "aws_iam_policy_document" "CeProfileWorker" {
 }
 
 resource "aws_iam_policy" "CeProfileWorker" {
-  name        = "CeProfileWorker"
-  description = "What a profile execution worker needs: its queues, packaged executables, start-up parameters"
-  policy      = data.aws_iam_policy_document.CeProfileWorker.json
+  for_each    = local.profile_worker_queues
+  name        = "${local.profile_worker_role_names[each.key]}Worker"
+  description = "What a ${each.key} execution worker needs: its queue, packaged executables, start-up parameters"
+  policy      = data.aws_iam_policy_document.CeProfileWorker[each.key].json
 }
 
-resource "aws_iam_role_policy_attachment" "CeProfileRole_attach_CeProfileWorker" {
-  role       = aws_iam_role.CeProfileRole.name
-  policy_arn = aws_iam_policy.CeProfileWorker.arn
+resource "aws_iam_role_policy_attachment" "CeProfile_attach_CeProfileWorker" {
+  for_each   = local.profile_worker_queues
+  role       = aws_iam_role.CeProfile[each.key].name
+  policy_arn = aws_iam_policy.CeProfileWorker[each.key].arn
 }
 
-resource "aws_iam_role_policy_attachment" "CeProfileRole_attach_ReadS3Minimal" {
-  role       = aws_iam_role.CeProfileRole.name
+resource "aws_iam_role_policy_attachment" "CeProfile_attach_ReadS3Minimal" {
+  for_each   = local.profile_worker_queues
+  role       = aws_iam_role.CeProfile[each.key].name
   policy_arn = aws_iam_policy.ReadS3Minimal.arn
 }
 
-resource "aws_iam_role_policy_attachment" "CeProfileRole_attach_CloudWatchAgentServerPolicy" {
-  role       = aws_iam_role.CeProfileRole.name
+resource "aws_iam_role_policy_attachment" "CeProfile_attach_CloudWatchAgentServerPolicy" {
+  for_each   = local.profile_worker_queues
+  role       = aws_iam_role.CeProfile[each.key].name
   policy_arn = data.aws_iam_policy.CloudWatchAgentServerPolicy.arn
 }
