@@ -32,10 +32,7 @@ Without a hash the page just shows the notice. In interstitial mode there's no s
 godbolt.org's CloudFront default behaviour already allows POST, forwards the body and never caches POSTs, so it
 needs no change. The function sets no Content-Security-Policy, so the inline script is fine.
 
-`<site>` follows the Host the request came in on, so each hostname stays within its own CE site: `sites` maps a
-domain (and its subdomains) to a site, and anything else goes to `default_site`. By default
-`qb.compiler-explorer.com` goes to `https://compiler-explorer.com`, and `quick-bench.com` and `www` go to
-`https://godbolt.org`.
+`<site>` is the `site` variable, `https://godbolt.org` by default, whichever hostname the request came in on.
 
 A leading `/<environment>` from `environments` (default `staging` and `beta`) is kept, for testing a CE
 deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<state>` POSTs to

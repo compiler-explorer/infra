@@ -5,27 +5,14 @@ variable "redirect_enabled" {
 }
 
 // These are pasted into an inline script, hence the strict validation.
-variable "default_site" {
-  description = "CE site that links go to, unless the Host matches one of sites"
+variable "site" {
+  description = "CE site that links go to"
   type        = string
   default     = "https://godbolt.org"
 
   validation {
-    condition     = can(regex("^https://[a-z0-9.-]+$", var.default_site))
-    error_message = "The default site must be https://<hostname>, with no path or trailing slash."
-  }
-}
-
-variable "sites" {
-  description = "CE site for requests whose Host is this domain or a subdomain of it; the most specific domain wins"
-  type        = map(string)
-  default     = { "compiler-explorer.com" = "https://compiler-explorer.com" }
-
-  validation {
-    condition = alltrue([
-      for domain, site in var.sites : can(regex("^[a-z0-9-]+(\\.[a-z0-9-]+)+$", domain)) && can(regex("^https://[a-z0-9.-]+$", site))
-    ])
-    error_message = "Each domain must be a lowercase dotted hostname, and each site https://<hostname> with no path."
+    condition     = can(regex("^https://[a-z0-9.-]+$", var.site))
+    error_message = "The site must be https://<hostname>, with no path or trailing slash."
   }
 }
 

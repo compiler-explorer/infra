@@ -9,8 +9,7 @@ resource "aws_cloudfront_function" "redirect" {
   publish = true
   code = templatefile("${path.module}/function.js", {
     redirect_enabled = var.redirect_enabled
-    default_site     = jsonencode(var.default_site)
-    sites            = jsonencode(var.sites)
+    site             = jsonencode(var.site)
     environments     = jsonencode(var.environments)
   })
 }

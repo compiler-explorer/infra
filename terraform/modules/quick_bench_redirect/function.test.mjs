@@ -10,8 +10,7 @@ const ID = 'Yw05jL2OjJ12vT_xft47d6vkMC4';
 // The module's defaults, rendered as jsonencode() would.
 const PLACEHOLDERS = {
     redirect_enabled: null,
-    default_site: JSON.stringify('https://godbolt.org'),
-    sites: JSON.stringify({'compiler-explorer.com': 'https://compiler-explorer.com'}),
+    site: JSON.stringify('https://godbolt.org'),
     environments: JSON.stringify(['staging', 'beta']),
 };
 
@@ -100,13 +99,9 @@ describe('where links go', () => {
     const cases = [
         ['quick-bench.com', `/q/${ID}`, `https://godbolt.org/qb/${ID}`],
         ['www.quick-bench.com', `/${ID}`, `https://godbolt.org/qb/${ID}`],
-        ['qb.compiler-explorer.com', `/q/${ID}`, `https://compiler-explorer.com/qb/${ID}`],
-        ['QB.Compiler-Explorer.com', `/q/${ID}`, `https://compiler-explorer.com/qb/${ID}`],
-        ['evilcompiler-explorer.com', `/q/${ID}`, `https://godbolt.org/qb/${ID}`],
-        ['qb.compiler-explorer.com:443', `/q/${ID}`, `https://compiler-explorer.com/qb/${ID}`],
-        ['qb.compiler-explorer.com.', `/q/${ID}`, `https://compiler-explorer.com/qb/${ID}`],
+        ['qb.compiler-explorer.com', `/q/${ID}`, `https://godbolt.org/qb/${ID}`],
         [null, `/q/${ID}`, `https://godbolt.org/qb/${ID}`],
-        ['qb.compiler-explorer.com', `/staging/q/${ID}`, `https://compiler-explorer.com/staging/qb/${ID}`],
+        ['qb.compiler-explorer.com', `/staging/q/${ID}`, `https://godbolt.org/staging/qb/${ID}`],
         ['quick-bench.com', `/staging/${ID}/`, `https://godbolt.org/staging/qb/${ID}`],
         ['quick-bench.com', `/beta/q/${ID}`, `https://godbolt.org/beta/qb/${ID}`],
     ];
@@ -119,8 +114,8 @@ describe('where links go', () => {
     }
     for (const [host, uri, action] of [
         ['quick-bench.com', '/', 'https://godbolt.org/qb/'],
-        ['qb.compiler-explorer.com', '/', 'https://compiler-explorer.com/qb/'],
-        ['qb.compiler-explorer.com', '/staging', 'https://compiler-explorer.com/staging/qb/'],
+        ['qb.compiler-explorer.com', '/', 'https://godbolt.org/qb/'],
+        ['qb.compiler-explorer.com', '/staging', 'https://godbolt.org/staging/qb/'],
         ['quick-bench.com', '/staging/', 'https://godbolt.org/staging/qb/'],
         ['quick-bench.com', '/beta/index.html', 'https://godbolt.org/beta/qb/'],
     ]) {
@@ -135,24 +130,5 @@ describe('where links go', () => {
     }
     it('answers the old API under an environment with 410', () => {
         assert.equal(handle(`/staging/quick/${ID}`).statusCode, 410);
-    });
-});
-
-describe('overlapping sites', () => {
-    it('picks the most specific domain, whatever the order', () => {
-        for (const sites of [
-            {'compiler-explorer.com': 'https://compiler-explorer.com', 'qb.compiler-explorer.com': 'https://godbo.lt'},
-            {'qb.compiler-explorer.com': 'https://godbo.lt', 'compiler-explorer.com': 'https://compiler-explorer.com'},
-        ]) {
-            let code = source;
-            for (const [name, value] of Object.entries({...PLACEHOLDERS, redirect_enabled: 'true', sites: JSON.stringify(sites)})) {
-                code = code.replace('$' + '{' + name + '}', value);
-            }
-            const context = vm.createContext({});
-            vm.runInContext(code, context);
-            const go = host => context.handler({request: {uri: `/q/${ID}`, headers: {host: {value: host}}}}).headers.location.value;
-            assert.equal(go('qb.compiler-explorer.com'), `https://godbo.lt/qb/${ID}`);
-            assert.equal(go('www.compiler-explorer.com'), `https://compiler-explorer.com/qb/${ID}`);
-        }
     });
 });

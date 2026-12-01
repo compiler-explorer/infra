@@ -1,11 +1,11 @@
 // CloudFront Function (cloudfront-js-2.0, viewer request) that answers every request itself, so the
-// distribution's origin is never contacted. Links go to the CE site matching the Host (SITES, by domain), and a
-// leading /<environment> (ENVIRONMENTS) goes to that CE environment, so staging can be tested.
+// distribution's origin is never contacted. The Host header is ignored: qb.compiler-explorer.com, quick-bench.com
+// and www.quick-bench.com all go to SITE. A leading /<environment> (ENVIRONMENTS) goes to that CE environment, so
+// staging can be tested.
 // Terraform renders this file with templatefile(), so it must not contain any other dollar-brace or percent-brace
 // sequence. function.test.mjs checks that.
 var REDIRECT_ENABLED = ${redirect_enabled};
-var DEFAULT_SITE = ${default_site};
-var SITES = ${sites};
+var SITE = ${site};
 var ENVIRONMENTS = ${environments};
 
 var ENVIRONMENT_PREFIX = /^\/([a-z0-9-]+)(\/.*)?$/;
@@ -107,22 +107,10 @@ function page(statusCode, statusDescription, cacheControl, postTo) {
     };
 }
 
-// The most specific matching domain wins.
-function siteFor(host) {
-    host = (host || '').toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
-    var best = '';
-    for (var domain in SITES) {
-        var matches = host === domain || host.slice(-domain.length - 1) === '.' + domain;
-        if (matches && domain.length > best.length) best = domain;
-    }
-    return best ? SITES[best] : DEFAULT_SITE;
-}
-
 // eslint-disable-next-line no-unused-vars
 function handler(event) {
     var uri = event.request.uri;
-    var hostHeader = event.request.headers.host;
-    var base = siteFor(hostHeader ? hostHeader.value : '');
+    var base = SITE;
     var prefixed = ENVIRONMENT_PREFIX.exec(uri);
     if (prefixed && ENVIRONMENTS.indexOf(prefixed[1]) >= 0) {
         base += '/' + prefixed[1];
