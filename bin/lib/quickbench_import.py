@@ -55,7 +55,10 @@ _SUFFIX_V3 = _NOOP_V2 + "\nBENCHMARK_MAIN();"
 
 # QB wrote a header line per benchmark function ("----------- BM_name") even when perf annotated nothing. CE's
 # /api/qb/:id/perf reads the same lines as no annotation (isEmptyPerfAnnotation in lib/handlers/quick-bench.ts).
-_PERF_HEADER_RE = re.compile(r"^-+( .*)?$")
+# Written to match that JavaScript exactly, since the two must agree: lines split on "\n" alone, JS's "." (anything but
+# a line terminator) and JS's "\s".
+_PERF_HEADER_RE = re.compile(r"-+( [^\n\r\u2028\u2029]*)?")
+_PERF_BLANK_RE = re.compile(r"[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*")
 
 _TIME_UNIT_SECONDS = {"ns": 1e-9, "us": 1e-6, "ms": 1e-3, "s": 1.0}
 # Upper bounds in seconds; CE's prod execution timeout is 20 s, QB's was 60 to 120 s.
@@ -107,7 +110,7 @@ def estimated_runtime_seconds(result: dict[str, Any]) -> float:
 def perf_has_annotation(data: bytes) -> bool:
     """Whether a .perf file holds an annotation, rather than nothing or only QB's per-function header lines."""
     text = data.decode("utf-8", errors="replace")
-    return any(line.strip() and not _PERF_HEADER_RE.match(line) for line in text.splitlines())
+    return not all(_PERF_BLANK_RE.fullmatch(line) or _PERF_HEADER_RE.fullmatch(line) for line in text.split("\n"))
 
 
 def runtime_bucket(seconds: float) -> str:

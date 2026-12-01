@@ -86,6 +86,12 @@ def test_core_without_perf_refuses_a_core_with_no_flag():
         core_without_perf(gz(b'{"id":"x"}'))
 
 
+def test_core_without_perf_leaves_a_nested_key_alone():
+    assert core_without_perf(gz(b'{"options":{"hasPerf":true},"hasPerf":false}')) is None
+    with pytest.raises(CoreRewriteError, match="2 true"):
+        core_without_perf(gz(b'{"options":{"hasPerf":true},"hasPerf":true}'))
+
+
 def test_dry_run_finds_header_only_perf_and_changes_nothing():
     s3 = fake_store()
     report = PerfFixer(s3, "bucket", PREFIX, apply=False, concurrency=2).run()
@@ -108,6 +114,14 @@ def test_apply_rewrites_the_core_then_deletes_the_perf():
     assert json.loads(gzip.decompress(s3.objects[f"{PREFIX}{HEADER_ONLY}.json.gz"]))["hasPerf"] is False
     assert s3.deletes == [f"{PREFIX}{HEADER_ONLY}.perf.gz"]
     assert f"{PREFIX}{ANNOTATED}.perf.gz" in s3.objects
+
+
+def test_a_corrupt_object_is_reported_and_the_rest_still_run():
+    s3 = fake_store()
+    s3.objects[f"{PREFIX}{ANNOTATED}.perf.gz"] = b"not gzip"
+    report = PerfFixer(s3, "bucket", PREFIX, apply=True, concurrency=2).run()
+    assert report.failed == [ANNOTATED]
+    assert report.fixed == 1
 
 
 def test_apply_reports_an_id_whose_core_is_missing_and_keeps_its_perf():

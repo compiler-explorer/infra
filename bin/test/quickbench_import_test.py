@@ -43,13 +43,15 @@ V2_WRAPPED = (
     "BENCHMARK(Noop);\nBENCHMARK_MAIN();"
 )
 OPT = json.dumps({"protocolVersion": 5, "compiler": "clang-17.0", "optim": "3", "cppVersion": "c++20"})
-OUT = json.dumps({
-    "context": {},
-    "benchmarks": [
-        {"name": "F", "iterations": 1000, "real_time": 2.0, "time_unit": "ms"},
-        {"name": "Noop", "iterations": 10, "real_time": 1.0, "time_unit": "ns"},
-    ],
-})
+OUT = json.dumps(
+    {
+        "context": {},
+        "benchmarks": [
+            {"name": "F", "iterations": 1000, "real_time": 2.0, "time_unit": "ms"},
+            {"name": "Noop", "iterations": 10, "real_time": 1.0, "time_unit": "ns"},
+        ],
+    }
+)
 
 
 def add_file(tar: tarfile.TarFile, name: str, data: bytes, mtime: int = MTIME) -> None:
@@ -94,18 +96,20 @@ def id_files(
 
 
 def standard_dump() -> bytes:
-    return make_dump([
-        ("data", None),
-        ("data/97", None),
-        *id_files(SHA_A, out=OUT.encode()),
-        *id_files(SHA_B, out=None),
-        (f"data/97/{SHA_B}.cont", b"f" * 64),
-        ("data/97/.nfs000000001", b""),
-        ("data/98", None),
-        *id_files(SHA_C, out=OUT.encode(), perf=b""),
-        (f"data/98/{SHA_D}.out", None),
-        *id_files(SHA_D, out=None),
-    ])
+    return make_dump(
+        [
+            ("data", None),
+            ("data/97", None),
+            *id_files(SHA_A, out=OUT.encode()),
+            *id_files(SHA_B, out=None),
+            (f"data/97/{SHA_B}.cont", b"f" * 64),
+            ("data/97/.nfs000000001", b""),
+            ("data/98", None),
+            *id_files(SHA_C, out=OUT.encode(), perf=b""),
+            (f"data/98/{SHA_D}.out", None),
+            *id_files(SHA_D, out=None),
+        ]
+    )
 
 
 def read_gz_json(path: Path) -> dict:
@@ -198,7 +202,10 @@ def test_build_objects_writes_core_and_perf():
         (b"", False),
         (b"-----------\n-----------\n", False),
         (b"----------- BM_Variant\n----------- BM_Primitive\n", False),
-        (b"----------- BM_x\r\n\r\n", False),
+        (b"\r\n \t\n", False),
+        # CE's JavaScript doesn't strip "\r", so to CE (and here) that's an annotation.
+        (b"----------- BM_x\r\n", True),
+        (b"\x1f\n", True),
         (b"----------- BM_x\n  12.50 \xe2\x94\x82  mov eax, 1\n", True),
         (b"perf text", True),
     ],
@@ -260,12 +267,14 @@ def test_import_to_local_directory(tmp_path):
     dest = tmp_path / "out"
     manifest = Importer(LocalWriter(dest), MIGRATED_AT, concurrency=4).run(io.BytesIO(standard_dump()), "dump.tar.xz")
 
-    assert sorted(p.name for p in dest.iterdir()) == sorted([
-        f"{SHA_A}.json.gz",
-        f"{SHA_A}.perf.gz",
-        f"{SHA_C}.json.gz",
-        "manifest.json",
-    ])
+    assert sorted(p.name for p in dest.iterdir()) == sorted(
+        [
+            f"{SHA_A}.json.gz",
+            f"{SHA_A}.perf.gz",
+            f"{SHA_C}.json.gz",
+            "manifest.json",
+        ]
+    )
     assert read_gz_json(dest / f"{SHA_A}.json.gz")["func"] == ["F", "Noop"]
     assert json.loads((dest / "manifest.json").read_text()) == manifest
     assert manifest["written"]["ids"] == 2

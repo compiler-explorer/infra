@@ -9,14 +9,14 @@ deletes the perf object, which is what the fixed importer would have written. Se
 from __future__ import annotations
 
 import gzip
+import json
 import logging
 import threading
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
-
-from botocore.exceptions import ClientError
 
 from lib.quickbench_import import perf_has_annotation
 
@@ -37,15 +37,17 @@ class CoreRewriteError(RuntimeError):
 def core_without_perf(core_gz: bytes) -> bytes | None:
     """The core object with `hasPerf` set to false, or None if it already is.
 
-    Only those bytes change, rather than the JSON being parsed and written again: inside a JSON string every quote is
-    escaped, so `"hasPerf":true` can only be the top-level key.
+    Only those bytes change, rather than the JSON being written again. Inside a JSON string every quote is escaped, so
+    `"hasPerf":true` can only be a key, but `options` or `result` could hold one of their own: hence the check that
+    there's exactly one, and the top-level value read from the parsed JSON.
     """
     core = gzip.decompress(core_gz)
-    count = core.count(_HAS_PERF_TRUE)
-    if count == 0 and core.count(_HAS_PERF_FALSE) == 1:
+    has_perf = json.loads(core).get("hasPerf")
+    if has_perf is False:
         return None
-    if count != 1:
-        raise CoreRewriteError(f"expected one hasPerf key, found {count} true")
+    count = core.count(_HAS_PERF_TRUE)
+    if has_perf is not True or count != 1:
+        raise CoreRewriteError(f"expected one hasPerf key set true, found hasPerf {has_perf} and {count} true")
     # mtime=0 and level 6, as the importer wrote them.
     return gzip.compress(core.replace(_HAS_PERF_TRUE, _HAS_PERF_FALSE), compresslevel=6, mtime=0)
 
@@ -81,40 +83,52 @@ class PerfFixer:
 
     def run(self, on_progress: Callable[[PerfFixReport], None] | None = None) -> PerfFixReport:
         report = PerfFixReport()
-        with ThreadPoolExecutor(self._concurrency) as pool:
-            futures = []
+        # A few checks queued per thread, no more: listing is far faster than checking, and queueing all ~700k would
+        # take over a gigabyte and leave nothing for Ctrl-C to cancel.
+        slots = threading.BoundedSemaphore(self._concurrency * 4)
+        pool = ThreadPoolExecutor(self._concurrency)
+        try:
             for sha1, size in self.perf_objects():
                 report.listed += 1
+                if on_progress and report.listed % 10000 == 0:
+                    on_progress(report)
                 if size > MAX_HEADER_ONLY_BYTES:
                     report.too_big += 1
                     continue
-                futures.append(pool.submit(self._check, sha1, report))
-                if on_progress and report.listed % 10000 == 0:
-                    on_progress(report)
-            for future in futures:
-                future.result()
+                slots.acquire()
+                future = pool.submit(self._check, sha1, report)
+                future.add_done_callback(partial(self._finished, slots, sha1, report))
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
+        pool.shutdown(wait=True)
         report.header_only.sort()
         report.failed.sort()
         return report
+
+    def _finished(self, slots: threading.BoundedSemaphore, sha1: str, report: PerfFixReport, future: Future) -> None:
+        slots.release()
+        if future.cancelled():
+            return
+        # Any failure, so one bad object or dropped stream can't stop the rest; each is reported by name.
+        error = future.exception()
+        if error is not None:
+            _LOGGER.error("Failed on %s: %r", sha1, error)
+            with self._lock:
+                report.failed.append(sha1)
 
     def _get(self, name: str) -> bytes:
         return self._client.get_object(Bucket=self._bucket, Key=self._prefix + name)["Body"].read()
 
     def _check(self, sha1: str, report: PerfFixReport) -> None:
-        try:
-            perf = gzip.decompress(self._get(f"{sha1}{_PERF_SUFFIX}"))
-            header_only = not perf_has_annotation(perf)
-            with self._lock:
-                report.checked += 1
-                if header_only:
-                    report.header_only.append(sha1)
-            if header_only and self._apply:
-                self._fix(sha1, report)
-        except (ClientError, OSError, EOFError, CoreRewriteError):
-            # One bad object mustn't stop the rest; each is reported by name.
-            _LOGGER.exception("Failed on %s", sha1)
-            with self._lock:
-                report.failed.append(sha1)
+        perf = gzip.decompress(self._get(f"{sha1}{_PERF_SUFFIX}"))
+        header_only = not perf_has_annotation(perf)
+        with self._lock:
+            report.checked += 1
+            if header_only:
+                report.header_only.append(sha1)
+        if header_only and self._apply:
+            self._fix(sha1, report)
 
     def _fix(self, sha1: str, report: PerfFixReport) -> None:
         # The core object first: if the delete then fails, CE still serves the header-only perf as a 404.
