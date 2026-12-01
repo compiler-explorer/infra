@@ -58,6 +58,13 @@ apt-get install -y \
     wget \
     xz-utils
 
+# perf only works with the kernel it was built for. The image boots the newest kernel installed,
+# which may be newer than the one running this bake, since setup-common.sh does a dist-upgrade.
+# Install the tools for exactly that kernel rather than the linux-tools-aws metapackage, which could
+# resolve to a newer kernel if one is published between the two apt-get updates.
+BOOT_KERNEL=$(find /boot -maxdepth 1 -name 'vmlinuz-*-aws' -printf '%f\n' | sed 's/^vmlinuz-//' | sort -V | tail -n1)
+apt-get install -y "linux-tools-${BOOT_KERNEL}"
+
 # Workaround for older Clang versions (3.5-4.0) that expect xlocale.h,
 # which was removed in newer glibc (folded into locale.h).
 # See https://github.com/compiler-explorer/compiler-explorer/issues/7515
