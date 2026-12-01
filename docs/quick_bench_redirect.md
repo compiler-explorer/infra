@@ -55,8 +55,10 @@ the nameservers changes nothing.
 2. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
    distribution takes it and the new names, and only then do the records switch to it.
 
-Fred keeps his S3 buckets until step 2, since our records point at them by bucket name, and his zone for two
-days after step 1, while resolvers still cache the old delegation.
+Fred keeps his zone and both S3 buckets for at least a week after step 1, and the buckets until after step 2
+as well, whichever is later. Resolvers can hold the old `.com` delegation for two days (and some hold it
+longer), sending traffic through his zone to his buckets; until step 2 our own records point at the buckets by
+name too.
 
 ## Going live
 
