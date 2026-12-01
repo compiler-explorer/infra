@@ -2386,6 +2386,14 @@ libraries:
         targets:
         - trunk
         type: github
+      protocol:
+        build_type: none
+        check_file: xyz/protocol.hh
+        method: nightlyclone
+        repo: jbcoe/cc-protocol
+        targets:
+        - trunk
+        type: github
       proxy:
         build_type: cmake
         check_file: README.md
