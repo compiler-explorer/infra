@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import glob
 import itertools
 import json
@@ -27,7 +28,7 @@ from lib.amazon import get_ssm_param
 from lib.amazon_properties import get_properties_compilers_and_libraries, get_specific_library_version_details
 from lib.binary_info import BinaryInfo
 from lib.installation_context import FetchFailure, PostFailure
-from lib.library_build_config import LibraryBuildConfig
+from lib.library_build_config import MAKE_BUILD_TYPE_FLAGS, LibraryBuildConfig
 from lib.library_build_history import LibraryBuildHistory
 from lib.library_platform import LibraryPlatform
 from lib.staging import StagingDir
@@ -87,6 +88,33 @@ GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
 def _quote(string: str) -> str:
     return f'"{string}"'
+
+
+@functools.cache
+def host_multiarch() -> str:
+    """The build host's Debian multiarch tuple (e.g. x86_64-linux-gnu), found the way CE's compilation-env.ts does."""
+    try:
+        return subprocess.check_output(["gcc", "-print-multiarch"], stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def multiarch_env(compiler_props: dict[str, Any], multiarch: str) -> dict[str, str]:
+    """Environment for a compiler marked `needsMulti=true`, matching what CE sets when it compiles with it.
+
+    CE treats a missing needsMulti as true, but the C and C++ properties default it to false, so only the
+    compilers that set it explicitly get this. Other languages' builders don't use this.
+
+    Some gcc builds (the gcc_ld-fix 6.3, 7.1 and 7.2) don't search the multiarch directories, so without this
+    they can't find crt1.o and the system headers, and CMake's compiler check fails.
+    """
+    if compiler_props.get("needsMulti") != "true" or not multiarch:
+        return {}
+    return {
+        "LIBRARY_PATH": f"/usr/lib/{multiarch}",
+        "C_INCLUDE_PATH": f"/usr/include/{multiarch}",
+        "CPLUS_INCLUDE_PATH": f"/usr/include/{multiarch}",
+    }
 
 
 class ConanSearchEntry(TypedDict, total=False):
@@ -932,6 +960,8 @@ class LibraryBuilder:
             f.write(self.script_env("LDFLAGS", f"{ldflags} {rpathflags}"))
             if self.platform == LibraryPlatform.Linux:
                 f.write(self.script_env("NUMCPUS", "$(nproc)"))
+                for var_name, var_value in multiarch_env(compiler_props, host_multiarch()).items():
+                    f.write(self.script_env(var_name, var_value))
 
             stdverflag = ""
             if stdver:
@@ -1039,11 +1069,25 @@ class LibraryBuilder:
                     )
                     f.write(f"{expanded_line}\n")
 
-                # Use appropriate CMAKE_*_FLAGS based on build type
-                cmake_flags_suffix = "_DEBUG" if buildtype == "Debug" else "_RELEASE"
+                # Our flags (arch, -stdlib, toolchain, the compiler's own options) apply whatever the
+                # build type, so they seed CMAKE_<LANG>_FLAGS via its _INIT variable. CMake adds its own
+                # platform defaults to that, and CMAKE_BUILD_TYPE picks the per-config flags: CMake's
+                # defaults (-g for Debug, -O3 -DNDEBUG for Release) or whatever the library's
+                # CMakeLists.txt sets. Setting CMAKE_<LANG>_FLAGS_<CONFIG> ourselves would replace
+                # those, which is how Debug packages used to lose -g. We add -g for every build type
+                # because CE needs the debug info (objdump, separating library from user code) and it
+                # doesn't change code generation.
+                # MSVC still replaces the Release flags, as it always has, until that's been tried on
+                # the Windows builders.
+                if is_msvc:
+                    cmake_flags_suffix = f"_{buildtype.upper()}"
+                    debug_info_flag = ""
+                else:
+                    cmake_flags_suffix = "_INIT"
+                    debug_info_flag = " -g"
                 cudaflagsparam = ""
                 if compilerType == "nvcc" and not self.buildconfig.cxx_compiler_wrapper:
-                    cudaflagsparam = f'"-DCMAKE_CUDA_FLAGS{cmake_flags_suffix}={cuda_flags}"'
+                    cudaflagsparam = f'"-DCMAKE_CUDA_FLAGS{cmake_flags_suffix}={cuda_flags}{debug_info_flag}"'
 
                 # clang finds the toolkit through --cuda-path, which find_package(CUDAToolkit) does
                 # not read, so name the root for it. nvcc builds don't need this: their toolkit is
@@ -1055,8 +1099,9 @@ class LibraryBuilder:
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
                     f'{targetparams} "-DCMAKE_BUILD_TYPE={buildtype}" {toolchainparam} {sysrootparam} '
                     f"{cudatoolkitparam} "
-                    f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}" "-DCMAKE_C_FLAGS{cmake_flags_suffix}={c_flags}" '
-                    f'"-DCMAKE_ASM_FLAGS{cmake_flags_suffix}={asm_flags}" {cudaflagsparam} {extracmakeargs} {sourcefolder}'
+                    f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '
+                    f'"-DCMAKE_C_FLAGS{cmake_flags_suffix}={c_flags}{debug_info_flag}" '
+                    f'"-DCMAKE_ASM_FLAGS{cmake_flags_suffix}={asm_flags}{debug_info_flag}" {cudaflagsparam} {extracmakeargs} {sourcefolder}'
                 )
                 cmakeline = self.script_run_logged(cmakecmd, "cecmakelog.txt", "cmake configure failed:")
                 self.logger.debug(cmakeline)
@@ -1128,8 +1173,9 @@ class LibraryBuilder:
                     f.write("make clean > cemakeclean.txt 2>&1 || /bin/true\n")
                 f.write("rm -f *.so*\n")
                 f.write("rm -f *.a\n")
-                f.write(self.script_env("CXXFLAGS", cxx_flags))
-                f.write(self.script_env("CFLAGS", c_flags))
+                make_flags = "" if is_msvc else MAKE_BUILD_TYPE_FLAGS.get(buildtype, "")
+                f.write(self.script_env("CXXFLAGS", f"{make_flags} {cxx_flags}".strip()))
+                f.write(self.script_env("CFLAGS", f"{make_flags} {c_flags}".strip()))
                 logdir = ""
                 if self.buildconfig.source_folder:
                     f.write("LOGDIR=$(pwd)/\n")
@@ -1866,7 +1912,7 @@ class LibraryBuilder:
         checkcompiler = ""
 
         build_supported_os = [self.platform.value]
-        build_supported_buildtype = ["Debug"]
+        build_supported_buildtype = list(self.buildconfig.build_types)
         build_supported_arch = ["x86_64", "x86"]
         build_supported_stdver = [""]
         build_supported_stdlib = ["", "libc++"]

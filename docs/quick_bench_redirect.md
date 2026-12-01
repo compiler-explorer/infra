@@ -1,0 +1,68 @@
+# quick-bench.com redirector
+
+Old Quick Bench links (`quick-bench.com/q/<id>` and friends) are answered by a CloudFront Function. The plan of
+record is compiler-explorer's `docs/QuickBenchAdoption.md` (section 5) and compiler-explorer#9730.
+
+Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redirect`. The function is
+`function.js` in that module, with tests alongside (`node --test` from the module directory; CI runs them).
+
+## What it answers
+
+| Path | Interstitial mode (`redirect_enabled = false`) | Redirect mode |
+|------|------|------|
+| `/`, `/index.html` | 200, the home page | 200, the home page, which POSTs a `#fragment` to `<site>/qb/` |
+| `/q/<id>`, `/<id>` (27-character base64url) | 503, `Retry-After`, the home page, `no-store` | 301 to `<site>/qb/<id>` |
+| `/quick...`, `/quick-env...` (QB's JSON API), any method | 410 | same |
+| anything else | 404, the home page | same |
+
+The home page is Fred's own "Quick Bench is down" notice, credited to him. It can later point at Compiler
+Explorer. Saved links get a 503 rather than a 200 so nothing indexes or caches the page as their content;
+redirects carry `max-age=86400` so a mistake doesn't stay in browser caches forever. Query strings are dropped.
+
+Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's own former button) put their code in
+`quick-bench.com/#<base64 JSON>`. The fragment never reaches the server. In redirect mode the home page carries a
+`<head>` script that, when `location.hash` is set (on load, or when only the hash of an open page changes), hides
+the page and submits a form: `POST <site>/qb/`
+with `state=<the fragment>` (`application/x-www-form-urlencoded`). The code goes in the request body, never in a URL,
+so it stays out of CloudFront, ALB and CE logs, the same reason CE's own links use `#g:`. CE converts it server-side
+(`convertQuickBenchHash`) and renders the result like `/z/`, inline, never redirecting to a URL holding the code.
+Without a hash the page just shows the notice. In interstitial mode there's no script, since CE doesn't serve
+`POST /qb/` yet, and those links stay on the notice.
+
+godbolt.org's CloudFront default behaviour already allows POST, forwards the body and never caches POSTs, so it
+needs no change. The function sets no Content-Security-Policy, so the inline script is fine.
+
+`<site>` is the `site` variable, `https://godbolt.org` by default, whichever hostname the request came in on.
+
+A leading `/<environment>` from `environments` (default `staging` and `beta`) is kept, for testing a CE
+deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<state>` POSTs to
+`<site>/staging/qb/`. The rest of the path is handled as above, so `/staging/robots.txt` is a 404.
+
+## Hostnames
+
+One distribution serves `qb.compiler-explorer.com` and, once live, `quick-bench.com` and `www.quick-bench.com`
+(`adopted_domains`). Until then it uses the shared `*.compiler-explorer.com` certificate; going live swaps in a
+certificate of its own covering all three names. Test on `curl -i https://qb.compiler-explorer.com/q/<id>`.
+
+## Bringing quick-bench.com over
+
+The domain is registered with our Route 53 Domains (transferred from Fred), still on his nameservers. Until the go-live, our
+zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
+the nameservers changes nothing.
+
+1. Apply. This creates the zone and the two records, then points the registration's nameservers at the zone
+   (`aws_route53domains_registered_domain`).
+2. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
+   distribution takes it and the new names, and only then do the records switch to it.
+
+Fred keeps his zone and both S3 buckets for at least a week after step 1, and the buckets until after step 2
+as well, whichever is later. Resolvers can hold the old `.com` delegation for two days (and some hold it
+longer), sending traffic through his zone to his buckets; until step 2 our own records point at the buckets by
+name too.
+
+## Going live
+
+`redirect_enabled` is on, so the redirects can be tested from `qb.compiler-explorer.com` before CE serves
+`GET /qb/:id` and `POST /qb/` (compiler-explorer#9729). If quick-bench.com's DNS points here before then, turn it
+off until CE is ready: browsers cache the 301s for a day. Changing it only updates the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
+settled, quick-bench.com shouldn't point here at all.

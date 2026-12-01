@@ -248,12 +248,21 @@ libraries:
       targets:
       - '20250127.0'
       - '20260107.1'
+      - '20260817.0'
+      type: github
+    aerobus:
+      check_file: README.md
+      repo: aerobus-open-source/aerobus
+      target_prefix: v
+      targets:
+      - 2.0.0
       type: github
     anyxx:
       check_file: bit_factory/anyxx.hpp
       repo: bitfactory-software/anyxx
       targets:
       - 0.7.0
+      - 0.8.0
       type: github
     async_simple:
       build_type: none
@@ -315,6 +324,20 @@ libraries:
         - name: 1.0.0
           target_prefix: ''
         - 1.1.0
+      beman_big_int:
+        build_type: cmake
+        extra_cmake_arg:
+        - -DBEMAN_BIG_INT_BUILD_TESTS=OFF
+        - -DBEMAN_BIG_INT_BUILD_EXAMPLES=OFF
+        - -DBEMAN_BIG_INT_BUILD_BENCHMARKS=OFF
+        - -DBEMAN_BIG_INT_BUILD_MODULE=OFF
+        lib_type: static
+        package_install: true
+        staticliblink:
+        - beman.big_int
+        target_prefix: v
+        targets:
+        - 0.1.1
       beman_cache_latest:
         targets:
         - 0.1.0
@@ -394,9 +417,13 @@ libraries:
       type: github
     benchmark:
       build_type: cmake
+      build_types:
+      - Debug
+      - Release
       extra_cmake_arg:
       - -DBENCHMARK_ENABLE_TESTING=off
       - -DHAVE_STD_REGEX=1
+      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       make_utility: ninja
       repo: google/benchmark
       subdir: google-benchmark
@@ -404,9 +431,30 @@ libraries:
       targets:
       - 1.2.0
       - 1.3.0
-      - 1.4.0
-      - 1.4.1
-      - 1.5.0
+      - after_stage_script:
+        # Newer compilers reject these releases: <limits> is no longer pulled in transitively (gcc 11+), and
+        # -Werror/-pedantic-errors trip on warnings added since.
+        - "sed -i '1i #include <limits>' src/benchmark_register.h"
+        - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Linux only: the Windows builders have no sed.
+        after_stage_script_pwsh: []
+        name: 1.4.0
+      - after_stage_script:
+        # Newer compilers reject these releases: <limits> is no longer pulled in transitively (gcc 11+), and
+        # -Werror/-pedantic-errors trip on warnings added since.
+        - "sed -i '1i #include <limits>' src/benchmark_register.h"
+        - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Linux only: the Windows builders have no sed.
+        after_stage_script_pwsh: []
+        name: 1.4.1
+      - after_stage_script:
+        # Newer compilers reject these releases: <limits> is no longer pulled in transitively (gcc 11+), and
+        # -Werror/-pedantic-errors trip on warnings added since.
+        - "sed -i '1i #include <limits>' src/benchmark_register.h"
+        - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Linux only: the Windows builders have no sed.
+        after_stage_script_pwsh: []
+        name: 1.5.0
       - 1.6.1
       - after_stage_script:
         - cp {{resource_dir}}/googlebenchmark_export.h include/benchmark/export.h
@@ -578,6 +626,7 @@ libraries:
       target_prefix: v
       targets:
       - '2.3'
+      - '2.5'
       type: github
     cereal:
       check_file: README.md
@@ -598,6 +647,13 @@ libraries:
       targets:
       - 5.5.2
       type: github
+    cista:
+      check_file: include/cista/aligned_alloc.h
+      repo: felixguendling/cista
+      target_prefix: v
+      targets:
+      - '0.16'
+      type: github
     cli11:
       build_type: none
       check_file: include/CLI/CLI.hpp
@@ -608,6 +664,7 @@ libraries:
       - 1.9.1
       - 2.0.0
       - 2.4.2
+      - 2.7.2
       type: github
     cnl:
       build_type: none
@@ -618,6 +675,13 @@ libraries:
       - 1.x
       - 1.0.0
       - 1.1.5
+      type: github
+    concurrentqueue:
+      check_file: README.md
+      repo: cameron314/concurrentqueue
+      target_prefix: v
+      targets:
+      - 1.0.5
       type: github
     copperspice:
       build_type: none
@@ -826,6 +890,7 @@ libraries:
       - 3.3.7
       - 3.3.9
       - 3.4.0
+      - 5.0.1
       type: gitlab
     entt:
       check_file: README.md
@@ -841,6 +906,12 @@ libraries:
       - 3.6.0
       - 3.5.2
       - 3.5.0
+      type: github
+    etl:
+      check_file: include/etl/absolute.h
+      repo: ETLCPP/etl
+      targets:
+      - 20.49.0
       type: github
     eve:
       check_file: README.md
@@ -868,12 +939,20 @@ libraries:
       targets:
       - 0.1.0
       type: github
+    fast_float:
+      check_file: include/fast_float/ascii_number.h
+      repo: fastfloat/fast_float
+      target_prefix: v
+      targets:
+      - 8.4.0
+      type: github
     fastmod:
       check_file: README.md
       repo: lemire/fastmod
       target_prefix: v
       targets:
       - 0.1.0
+      - 0.2.0
       type: github
     fastor:
       check_file: README.md
@@ -1040,6 +1119,9 @@ libraries:
       targets:
       - 1.0.0
       - 1.0.1
+      - 2.0.0
+      - 3.0.0
+      - 4.0.0
       type: github
     hfsm:
       check_file: README.md
@@ -1411,6 +1493,14 @@ libraries:
       - 22.1.6
       - 23.1.0
       type: s3tarballs
+    lyra:
+      build_type: none
+      check_file: include/lyra/lyra.hpp
+      lib_type: headeronly
+      repo: bfgroup/Lyra
+      targets:
+      - 1.8.0
+      type: github
     magic_enum:
       check_file: include/magic_enum.hpp
       repo: Neargye/magic_enum
@@ -1509,6 +1599,9 @@ libraries:
       target_prefix: v
       targets:
       - 4.3.11
+      - 4.4.0
+      - 4.5.0
+      - 4.6.0
       type: github
     nightly:
       anyxx:
@@ -1544,6 +1637,19 @@ libraries:
         type: github
       beman:
         beman_any_view:
+          targets:
+          - main
+        beman_big_int:
+          build_type: cmake
+          extra_cmake_arg:
+          - -DBEMAN_BIG_INT_BUILD_TESTS=OFF
+          - -DBEMAN_BIG_INT_BUILD_EXAMPLES=OFF
+          - -DBEMAN_BIG_INT_BUILD_BENCHMARKS=OFF
+          - -DBEMAN_BIG_INT_BUILD_MODULE=OFF
+          lib_type: static
+          package_install: true
+          staticliblink:
+          - beman.big_int
           targets:
           - main
         beman_at_most:
@@ -1652,6 +1758,9 @@ libraries:
         type: github
       benchmark:
         build_type: cmake
+        build_types:
+        - Debug
+        - Release
         check_file: README.md
         extra_cmake_arg:
         - -DBENCHMARK_ENABLE_TESTING=off
@@ -1695,6 +1804,14 @@ libraries:
         targets:
         - trunk
         type: gitlab
+      boost_prometheus:
+        build_type: none
+        check_file: include/boost/prometheus/counter.hpp
+        method: nightlyclone
+        repo: vsoulgard/boost-prometheus
+        targets:
+        - trunk
+        type: github
       brigand:
         build_type: none
         check_file: README.md
@@ -1902,7 +2019,6 @@ libraries:
         build_type: none
         check_file: README.md
         method: nightlyclone
-        path_name: libs/etl
         repo: ETLCPP/etl
         targets:
         - trunk
@@ -2192,6 +2308,14 @@ libraries:
         targets:
         - trunk
         type: github
+      nanobench:
+        build_type: none
+        check_file: README.md
+        method: nightlyclone
+        repo: martinus/nanobench
+        targets:
+        - trunk
+        type: github
       nanorange:
         build_type: none
         check_file: README.md
@@ -2254,6 +2378,22 @@ libraries:
         targets:
         - trunk
         type: github
+      polyfloat:
+        build_type: none
+        check_file: README.md
+        method: nightlyclone
+        repo: jfalcou/polyfloat
+        targets:
+        - trunk
+        type: github
+      protocol:
+        build_type: none
+        check_file: xyz/protocol.hh
+        method: nightlyclone
+        repo: jbcoe/cc-protocol
+        targets:
+        - trunk
+        type: github
       proxy:
         build_type: cmake
         check_file: README.md
@@ -2294,6 +2434,14 @@ libraries:
         targets:
         - trunk
         type: github
+      rl_option:
+        build_type: none
+        check_file: include/rl_option.hpp
+        method: nightlyclone
+        repo: valkyrieAttr/RLOption
+        targets:
+        - trunk
+        type: github
       seastar:
         build_type: none
         check_file: README.md
@@ -2331,6 +2479,14 @@ libraries:
         check_file: README.md
         method: nightlyclone
         repo: jfalcou/spy
+        targets:
+        - trunk
+        type: github
+      stb:
+        build_type: none
+        check_file: stb_image.h
+        method: nightlyclone
+        repo: nothings/stb
         targets:
         - trunk
         type: github
@@ -2553,6 +2709,7 @@ libraries:
       - 3.10.5
       - 3.11.1
       - 3.11.3
+      - 3.12.0
       type: github
     nsimd:
       check_file: x86_64/include/nsimd/nsimd.h
@@ -2780,6 +2937,7 @@ libraries:
       - v12.1.0
       - v13.0.0
       - v13.1.0
+      - v14.0.0
       type: github
     raberu:
       check_file: README.md
@@ -2849,6 +3007,17 @@ libraries:
       - if: nightly
         method: nightlybranch
         name: v2
+      type: github
+    rjk_duck:
+      build_type: cmake
+      check_file: include/rjk/duck.hpp
+      lib_type: cmake_built_headeronly
+      package_install: true
+      repo: RyanJK5/rjk-duck
+      target_prefix: v
+      targets:
+      - 0.2.3
+      - 0.3.0
       type: github
     rsl:
       build_type: none
@@ -3237,6 +3406,7 @@ libraries:
       - z
       targets:
       - 1.3.1
+      - "1.4"
       type: tarballs
       untar_dir: zlib-{{name}}
       url: https://www.zlib.net/zlib-{{name}}.tar.gz
@@ -3639,12 +3809,14 @@ libraries:
       build_type: cargo
       targets:
       - 0.8.12
+      - 0.8.15
       type: cratesio
     aho-corasick:
       build_type: cargo
       targets:
       - 0.7.18
       - 1.1.3
+      - 1.1.5
       type: cratesio
     ansi_term:
       build_type: cargo
@@ -3656,11 +3828,25 @@ libraries:
       targets:
       - 1.0.57
       - 1.0.98
+      - 1.0.105
       type: cratesio
     arrayvec:
       build_type: cargo
       targets:
       - 0.7.2
+      type: cratesio
+    arrow:
+      build_type: cargo
+      targets:
+      - 57.3.2
+      - 58.4.1
+      - 59.3.2
+      - 60.1.0
+      type: cratesio
+    atomic-time:
+      build_type: cargo
+      targets:
+      - 1.0.0
       type: cratesio
     atty:
       build_type: cargo
@@ -3672,6 +3858,7 @@ libraries:
       targets:
       - 1.1.0
       - 1.5.0
+      - 1.5.1
       type: cratesio
     backtrace:
       build_type: cargo
@@ -3683,6 +3870,7 @@ libraries:
       targets:
       - 0.13.0
       - 0.22.1
+      - 0.23.1
       type: cratesio
     bincode:
       build_type: cargo
@@ -3694,12 +3882,14 @@ libraries:
       targets:
       - 1.3.2
       - 2.9.1
+      - 2.13.2
       type: cratesio
     block-buffer:
       build_type: cargo
       targets:
       - 0.10.2
       - 0.10.4
+      - 0.12.1
       type: cratesio
     bumpalo:
       build_type: cargo
@@ -3717,18 +3907,21 @@ libraries:
       targets:
       - 1.1.0
       - 1.10.1
+      - 1.12.2
       type: cratesio
     cc:
       build_type: cargo
       targets:
       - 1.0.73
       - 1.2.27
+      - 1.11.3
       type: cratesio
     cfg-if:
       build_type: cargo
       targets:
       - 1.0.0
       - 1.0.1
+      - 1.0.5
       type: cratesio
     chrono:
       build_type: cargo
@@ -3742,11 +3935,22 @@ libraries:
       - 3.1.18
       - 4.5.20
       - 4.5.40
+      - 4.6.10
+      type: cratesio
+    clap_lex:
+      build_type: cargo
+      targets:
+      - 1.1.2
       type: cratesio
     color-eyre:
       build_type: cargo
       targets:
       - 0.6.2
+      type: cratesio
+    const_format:
+      build_type: cargo
+      targets:
+      - 0.2.37
       type: cratesio
     contracts:
       build_type: cargo
@@ -3757,6 +3961,16 @@ libraries:
       build_type: cargo
       targets:
       - 0.7.9
+      type: cratesio
+    cpufeatures:
+      build_type: cargo
+      targets:
+      - 0.3.1
+      type: cratesio
+    crc32fast:
+      build_type: cargo
+      targets:
+      - 1.5.6
       type: cratesio
     crossbeam-channel:
       build_type: cargo
@@ -3778,6 +3992,17 @@ libraries:
       targets:
       - 0.8.8
       - 0.8.21
+      - 0.8.23
+      type: cratesio
+    crypto-common:
+      build_type: cargo
+      targets:
+      - 0.2.2
+      type: cratesio
+    cuckoofilter:
+      build_type: cargo
+      targets:
+      - 0.5.0
       type: cratesio
     dashmap:
       build_type: cargo
@@ -3789,32 +4014,55 @@ libraries:
       targets:
       - 51.0.0
       type: cratesio
+    derivative:
+      build_type: cargo
+      targets:
+      - 2.2.0
+      type: cratesio
     digest:
       build_type: cargo
       targets:
       - 0.10.3
       - 0.10.7
+      - 0.11.3
       type: cratesio
     either:
       build_type: cargo
       targets:
       - 1.6.1
       - 1.15.0
+      - 1.19.0
       type: cratesio
     env_logger:
       build_type: cargo
       targets:
       - 0.9.0
       type: cratesio
+    equivalent:
+      build_type: cargo
+      targets:
+      - 1.0.3
+      type: cratesio
+    errno:
+      build_type: cargo
+      targets:
+      - 0.3.15
+      type: cratesio
     eyre:
       build_type: cargo
       targets:
       - 0.6.8
       type: cratesio
+    faer:
+      build_type: cargo
+      targets:
+      - 0.24.4
+      type: cratesio
     fastrand:
       build_type: cargo
       targets:
       - 2.3.0
+      - 2.5.0
       type: cratesio
     fnv:
       build_type: cargo
@@ -3826,52 +4074,75 @@ libraries:
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-channel:
       build_type: cargo
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-core:
       build_type: cargo
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-io:
       build_type: cargo
       targets:
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-sink:
       build_type: cargo
       targets:
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-task:
       build_type: cargo
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     futures-util:
       build_type: cargo
       targets:
       - 0.3.21
       - 0.3.31
+      - 0.3.34
       type: cratesio
     generic-array:
       build_type: cargo
       targets:
       - 0.14.5
       - 1.2.0
+      - 1.4.5
       type: cratesio
     getrandom:
       build_type: cargo
       targets:
       - 0.2.6
       - 0.3.3
+      - 0.4.3
+      type: cratesio
+    glam:
+      build_type: cargo
+      targets:
+      - 0.30.10
+      - 0.31.1
+      - 0.32.1
+      - 0.33.12
+      - 0.34.3
+      type: cratesio
+    governor:
+      build_type: cargo
+      targets:
+      - 0.10.4
       type: cratesio
     h2:
       build_type: cargo
@@ -3884,6 +4155,7 @@ libraries:
       targets:
       - 0.12.1
       - 0.15.4
+      - 0.17.2
       type: cratesio
     heck:
       build_type: cargo
@@ -3891,16 +4163,24 @@ libraries:
       - 0.4.0
       - 0.5.0
       type: cratesio
+    hipstr:
+      build_type: cargo
+      targets:
+      - 0.8.2
+      - 0.9.0
+      type: cratesio
     http:
       build_type: cargo
       targets:
       - 0.2.8
       - 1.3.1
+      - 1.5.0
       type: cratesio
     http-body:
       build_type: cargo
       targets:
       - 1.0.1
+      - 1.1.0
       type: cratesio
     httparse:
       build_type: cargo
@@ -3912,59 +4192,69 @@ libraries:
       targets:
       - 0.14.19
       - 1.6.0
+      - 1.13.0
       type: cratesio
     idna:
       build_type: cargo
       targets:
       - 0.2.3
       - 1.0.3
+      - 1.1.0
       type: cratesio
     indexmap:
       build_type: cargo
       targets:
       - 1.8.2
       - 2.10.0
+      - 2.14.2
       type: cratesio
     itertools:
       build_type: cargo
       targets:
       - 0.10.3
       - 0.14.0
+      - 0.15.0
       type: cratesio
     itoa:
       build_type: cargo
       targets:
       - 1.0.2
       - 1.0.15
+      - 1.0.19
       type: cratesio
     lazy_static:
       build_type: cargo
       targets:
       - 1.4.0
       - 1.5.0
+      - 1.5.1
       type: cratesio
     libc:
       build_type: cargo
       targets:
       - 0.2.126
       - 0.2.174
+      - 0.2.191
       type: cratesio
     linux-raw-sys:
       build_type: cargo
       targets:
       - 0.10.0
+      - 0.12.1
       type: cratesio
     lock_api:
       build_type: cargo
       targets:
       - 0.4.7
       - 0.4.13
+      - 0.5.0
       type: cratesio
     log:
       build_type: cargo
       targets:
       - 0.4.17
       - 0.4.27
+      - 0.4.35
       type: cratesio
     matches:
       build_type: cargo
@@ -3976,6 +4266,7 @@ libraries:
       targets:
       - 2.5.0
       - 2.7.5
+      - 2.8.3
       type: cratesio
     memoffset:
       build_type: cargo
@@ -3988,12 +4279,14 @@ libraries:
       targets:
       - 0.5.3
       - 0.8.9
+      - 0.9.1
       type: cratesio
     mio:
       build_type: cargo
       targets:
       - 0.8.3
       - 1.0.4
+      - 1.2.5
       type: cratesio
     ndarray:
       build_type: cargo
@@ -4005,6 +4298,11 @@ libraries:
       targets:
       - 0.28.0
       type: cratesio
+    nom:
+      build_type: cargo
+      targets:
+      - 8.0.0
+      type: cratesio
     num:
       build_type: cargo
       targets:
@@ -4015,6 +4313,17 @@ libraries:
       targets:
       - 0.1.45
       - 0.1.46
+      - 0.1.47
+      type: cratesio
+    num-modular:
+      build_type: cargo
+      targets:
+      - 0.7.0
+      type: cratesio
+    num-prime:
+      build_type: cargo
+      targets:
+      - 0.7.0
       type: cratesio
     num-traits:
       build_type: cargo
@@ -4038,6 +4347,7 @@ libraries:
       targets:
       - 1.12.0
       - 1.21.3
+      - 1.21.4
       type: cratesio
     opaque-debug:
       build_type: cargo
@@ -4049,18 +4359,31 @@ libraries:
       targets:
       - 0.12.1
       - 0.12.4
+      - 0.13.0
       type: cratesio
     parking_lot_core:
       build_type: cargo
       targets:
       - 0.9.3
       - 0.9.11
+      - 0.10.0
+      type: cratesio
+    peg:
+      build_type: cargo
+      targets:
+      - 0.8.6
       type: cratesio
     percent-encoding:
       build_type: cargo
       targets:
       - 2.1.0
       - 2.3.1
+      - 2.3.2
+      type: cratesio
+    petgraph:
+      build_type: cargo
+      targets:
+      - 0.8.3
       type: cratesio
     phf:
       build_type: cargo
@@ -4072,6 +4395,7 @@ libraries:
       targets:
       - 0.2.9
       - 0.2.16
+      - 0.2.18
       type: cratesio
     pin-utils:
       build_type: cargo
@@ -4100,30 +4424,46 @@ libraries:
       targets:
       - 1.0.39
       - 1.0.95
+      - 1.0.107
+      type: cratesio
+    pulp:
+      build_type: cargo
+      targets:
+      - 0.21.5
+      - 0.22.3
+      type: cratesio
+    quick_cache:
+      build_type: cargo
+      targets:
+      - 0.7.0
       type: cratesio
     quote:
       build_type: cargo
       targets:
       - 1.0.18
       - 1.0.40
+      - 1.0.47
       type: cratesio
     rand:
       build_type: cargo
       targets:
       - 0.8.5
       - 0.9.1
+      - 0.10.4
       type: cratesio
     rand_chacha:
       build_type: cargo
       targets:
       - 0.3.1
       - 0.9.0
+      - 0.10.0
       type: cratesio
     rand_core:
       build_type: cargo
       targets:
       - 0.6.3
       - 0.9.3
+      - 0.10.1
       type: cratesio
     rayon:
       build_type: cargo
@@ -4135,17 +4475,35 @@ libraries:
       targets:
       - 1.5.6
       - 1.11.1
+      - 1.13.2
       type: cratesio
     regex-automata:
       build_type: cargo
       targets:
       - 0.4.9
+      - 0.4.19
       type: cratesio
     regex-syntax:
       build_type: cargo
       targets:
       - 0.6.26
       - 0.8.5
+      - 0.8.12
+      type: cratesio
+    replace_with:
+      build_type: cargo
+      targets:
+      - 0.1.8
+      type: cratesio
+    rustc-hash:
+      build_type: cargo
+      targets:
+      - 2.1.3
+      type: cratesio
+    reqwest:
+      build_type: cargo
+      targets:
+      - 0.13.5
       type: cratesio
     rustc_version:
       build_type: cargo
@@ -4156,17 +4514,26 @@ libraries:
       build_type: cargo
       targets:
       - 1.0.7
+      - 1.1.6
       type: cratesio
     rustls:
       build_type: cargo
       targets:
       - 0.23.28
+      - 0.23.46
       type: cratesio
     ryu:
       build_type: cargo
       targets:
       - 1.0.10
       - 1.0.20
+      - 1.0.23
+      type: cratesio
+    safe_arch:
+      build_type: cargo
+      targets:
+      - 0.9.3
+      - 1.2.0
       type: cratesio
     scopeguard:
       build_type: cargo
@@ -4179,6 +4546,7 @@ libraries:
       targets:
       - 1.0.9
       - 1.0.26
+      - 1.0.28
       type: cratesio
     semver-parser:
       build_type: cargo
@@ -4190,41 +4558,63 @@ libraries:
       targets:
       - 1.0.137
       - 1.0.219
+      - 1.0.229
       type: cratesio
     serde_derive:
       build_type: cargo
       targets:
       - 1.0.137
       - 1.0.219
+      - 1.0.229
       type: cratesio
     serde_json:
       build_type: cargo
       targets:
       - 1.0.81
       - 1.0.140
+      - 1.0.154
       type: cratesio
     sha2:
       build_type: cargo
       targets:
       - 0.10.9
+      - 0.11.2
+      type: cratesio
+    shlex:
+      build_type: cargo
+      targets:
+      - 2.0.1
+      type: cratesio
+    simple-log:
+      build_type: cargo
+      targets:
+      - 2.4.0
       type: cratesio
     slab:
       build_type: cargo
       targets:
       - 0.4.6
       - 0.4.10
+      - 0.4.12
       type: cratesio
     smallvec:
       build_type: cargo
       targets:
       - 1.8.0
       - 1.15.1
+      - 1.16.6
       type: cratesio
     socket2:
       build_type: cargo
       targets:
       - 0.4.4
       - 0.5.10
+      - 0.6.5
+      type: cratesio
+    stats_alloc:
+      build_type: cargo
+      targets:
+      - 0.1.10
       type: cratesio
     strsim:
       build_type: cargo
@@ -4236,17 +4626,20 @@ libraries:
       build_type: cargo
       targets:
       - 2.4.1
+      - 2.6.1
       type: cratesio
     syn:
       build_type: cargo
       targets:
       - 1.0.96
       - 2.0.104
+      - 3.0.10
       type: cratesio
     tempfile:
       build_type: cargo
       targets:
       - 3.20.0
+      - 3.27.0
       type: cratesio
     termcolor:
       build_type: cargo
@@ -4263,12 +4656,14 @@ libraries:
       targets:
       - 1.0.31
       - 2.0.12
+      - 2.0.21
       type: cratesio
     thiserror-impl:
       build_type: cargo
       targets:
       - 1.0.31
       - 2.0.12
+      - 2.0.21
       type: cratesio
     thread_local:
       build_type: cargo
@@ -4280,12 +4675,26 @@ libraries:
       targets:
       - 0.3.9
       - 0.3.41
+      - 0.3.55
+      type: cratesio
+    tinyvec:
+      build_type: cargo
+      targets:
+      - 1.13.3
       type: cratesio
     tokio:
       build_type: cargo
       targets:
       - 1.19.2
       - 1.46.0
+      - 1.53.3
+      - 1.54.1
+      type: cratesio
+    tokio-stream:
+      build_type: cargo
+      targets:
+      - 0.1.18
+      - 0.1.19
       type: cratesio
     tokio-util:
       build_type: cargo
@@ -4297,22 +4706,36 @@ libraries:
       targets:
       - 0.5.9
       - 0.8.23
+      - 1.2.3+spec-1.1.0
+      type: cratesio
+    toml_datetime:
+      build_type: cargo
+      targets:
+      - 1.1.3+spec-1.1.0
+      type: cratesio
+    toml_edit:
+      build_type: cargo
+      targets:
+      - 0.25.21+spec-1.1.0
       type: cratesio
     tracing:
       build_type: cargo
       targets:
       - 0.1.41
+      - 0.1.44
       type: cratesio
     tracing-core:
       build_type: cargo
       targets:
       - 0.1.34
+      - 0.1.36
       type: cratesio
     typenum:
       build_type: cargo
       targets:
       - 1.15.0
       - 1.18.0
+      - 1.20.1
       type: cratesio
     unicode-bidi:
       build_type: cargo
@@ -4323,6 +4746,7 @@ libraries:
       build_type: cargo
       targets:
       - 1.0.18
+      - 1.0.27
       type: cratesio
     unicode-normalization:
       build_type: cargo
@@ -4350,6 +4774,12 @@ libraries:
       targets:
       - 2.2.2
       - 2.5.4
+      - 2.5.9
+      type: cratesio
+    urlencoding:
+      build_type: cargo
+      targets:
+      - 2.1.3
       type: cratesio
     uuid:
       build_type: cargo
@@ -4381,36 +4811,68 @@ libraries:
       build_type: cargo
       targets:
       - 0.60.2
+      - 0.61.2
+      type: cratesio
+    windows-targets:
+      build_type: cargo
+      targets:
+      - 0.53.5
+      type: cratesio
+    windows_aarch64_gnullvm:
+      build_type: cargo
+      targets:
+      - 0.53.1
       type: cratesio
     windows_aarch64_msvc:
       build_type: cargo
       targets:
       - 0.53.0
+      - 0.53.1
       type: cratesio
     windows_i686_gnu:
       build_type: cargo
       targets:
       - 0.53.0
+      - 0.53.1
       type: cratesio
     windows_i686_msvc:
       build_type: cargo
       targets:
       - 0.53.0
+      - 0.53.1
       type: cratesio
     windows_x86_64_gnu:
       build_type: cargo
       targets:
       - 0.53.0
+      - 0.53.1
+      type: cratesio
+    windows_x86_64_gnullvm:
+      build_type: cargo
+      targets:
+      - 0.53.1
       type: cratesio
     windows_x86_64_msvc:
       build_type: cargo
       targets:
       - 0.53.0
+      - 0.53.1
+      type: cratesio
+    winnow:
+      build_type: cargo
+      targets:
+      - 1.0.5
       type: cratesio
     zerocopy:
       build_type: cargo
       targets:
       - 0.7.32
+      - 0.8.65
+      type: cratesio
+    zeroize:
+      build_type: cargo
+      targets:
+      - 1.9.2
       type: cratesio
   solidity:
     openzeppelin:

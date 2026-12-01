@@ -173,9 +173,12 @@ compilers:
               - 14.1.0
               - 14.2.0
               - 14.3.0
+              - 14.4.0
               - 15.1.0
               - 15.2.0
+              - 15.3.0
               - 16.1.0
+              - 16.2.0
             arm-unknown:
               - check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
                 path_name: "{{subdir}}/gcc-arm-unknown-{{name}}"
@@ -190,9 +193,12 @@ compilers:
                   - 14.1.0
                   - 14.2.0
                   - 14.3.0
+                  - 14.4.0
                   - 15.1.0
                   - 15.2.0
+                  - 15.3.0
                   - 16.1.0
+                  - 16.2.0
             nightly:
               if: nightly
               type: nightly
@@ -352,9 +358,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         arm64:
           arch_prefix: aarch64-unknown-linux-gnu
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -395,9 +404,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
           nightly:
             if: nightly
             type: nightly
@@ -417,9 +429,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
           nightly:
             if: nightly
             type: nightly
@@ -456,9 +471,12 @@ compilers:
                 - 14.1.0
                 - 14.2.0
                 - 14.3.0
+                - 14.4.0
                 - 15.1.0
                 - 15.2.0
+                - 15.3.0
                 - 16.1.0
+                - 16.2.0
             mipsel:
               subdir: mipsel
               arch_prefix: "{{subdir}}-multilib-linux-gnu"
@@ -483,9 +501,12 @@ compilers:
                 - 14.1.0
                 - 14.2.0
                 - 14.3.0
+                - 14.4.0
                 - 15.1.0
                 - 15.2.0
+                - 15.3.0
                 - 16.1.0
+                - 16.2.0
             mips64:
               subdir: mips64
               targets:
@@ -506,9 +527,12 @@ compilers:
                 - 14.1.0
                 - 14.2.0
                 - 14.3.0
+                - 14.4.0
                 - 15.1.0
                 - 15.2.0
+                - 15.3.0
                 - 16.1.0
+                - 16.2.0
             mips64el:
               subdir: mips64el
               arch_prefix: "{{subdir}}-multilib-linux-uclibc"
@@ -533,10 +557,12 @@ compilers:
                 - 14.1.0
                 - 14.2.0
                 - 14.3.0
+                - 14.4.0
                 - 15.1.0
                 - 15.2.0
+                - 15.3.0
                 - 16.1.0
-
+                - 16.2.0
           - type: tarballs
             subdir: mips
             check_exe: "bin/mips-mti-elf-g++ --version"
@@ -568,9 +594,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         mrisc32:
           nightly:
             if: nightly
@@ -630,9 +659,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
           nightly:
             if: nightly
             type: nightly
@@ -676,11 +708,17 @@ compilers:
               arch_prefix: "riscv32-unknown-linux-gnu"
             - name: 14.3.0
               arch_prefix: "riscv32-unknown-linux-gnu"
+            - name: 14.4.0
+              arch_prefix: "riscv32-unknown-linux-gnu"
             - name: 15.1.0
               arch_prefix: "riscv32-unknown-linux-gnu"
             - name: 15.2.0
               arch_prefix: "riscv32-unknown-linux-gnu"
+            - name: 15.3.0
+              arch_prefix: "riscv32-unknown-linux-gnu"
             - name: 16.1.0
+              arch_prefix: "riscv32-unknown-linux-gnu"
+            - name: 16.2.0
               arch_prefix: "riscv32-unknown-linux-gnu"
           nightly:
             if: nightly
@@ -742,9 +780,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         sh:
           arch_prefix: "sh-unknown-elf"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -763,9 +804,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         c6x:
           arch_prefix: "tic6x-elf"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -782,9 +826,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         hppa:
           arch_prefix: "hppa-unknown-linux-gnu"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -792,9 +839,12 @@ compilers:
           targets:
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         sparc:
           arch_prefix: "sparc-unknown-linux-gnu"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -811,9 +861,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         sparc64:
           arch_prefix: "sparc64-multilib-linux-gnu"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -830,9 +883,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         sparc-leon:
           arch_prefix: "sparc-leon-linux-uclibc"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -849,9 +905,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         loongarch64:
           arch_prefix: "{{subdir}}-unknown-linux-gnu"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -868,9 +927,12 @@ compilers:
             - 14.1.0
             - 14.2.0
             - 14.3.0
+            - 14.4.0
             - 15.1.0
             - 15.2.0
+            - 15.3.0
             - 16.1.0
+            - 16.2.0
         powerpc:
           arch_prefix: "{{subdir}}-unknown-linux-gnu"
           check_exe: "{{arch_prefix}}/bin/{{arch_prefix}}-g++ --version"
@@ -892,9 +954,12 @@ compilers:
               - 14.1.0
               - 14.2.0
               - 14.3.0
+              - 14.4.0
               - 15.1.0
               - 15.2.0
+              - 15.3.0
               - 16.1.0
+              - 16.2.0
           powerpc64:
             subdir: powerpc64
             targets:
@@ -913,9 +978,12 @@ compilers:
               - 14.1.0
               - 14.2.0
               - 14.3.0
+              - 14.4.0
               - 15.1.0
               - 15.2.0
+              - 15.3.0
               - 16.1.0
+              - 16.2.0
             nightly:
               if: nightly
               type: nightly
@@ -943,9 +1011,12 @@ compilers:
               - 14.1.0
               - 14.2.0
               - 14.3.0
+              - 14.4.0
               - 15.1.0
               - 15.2.0
+              - 15.3.0
               - 16.1.0
+              - 16.2.0
             nightly:
               if: nightly
               type: nightly
@@ -1154,6 +1225,8 @@ compilers:
           - assertions-11.0.0
           - 11.0.1
           - assertions-11.0.1
+          - 11.1.0
+          - assertions-11.1.0
           - 12.0.0
           - assertions-12.0.0
           - 12.0.1
@@ -1164,8 +1237,12 @@ compilers:
           - assertions-13.0.1
           - 14.0.0
           - assertions-14.0.0
+          - 14.0.6
+          - assertions-14.0.6
           - 15.0.0
           - assertions-15.0.0
+          - 15.0.7
+          - assertions-15.0.7
           - 16.0.0
           - assertions-16.0.0
           - 17.0.1
@@ -1249,6 +1326,9 @@ compilers:
           - name: 5.2.0
             major: 5
             minor: 2
+          - name: 6.0.0
+            major: 6
+            minor: 0
     plugins:
       clad:
         path_name: clang-plugins/clad-{{name}}
@@ -1575,10 +1655,22 @@ compilers:
           check_exe: compiler/latest/bin/icx -V
           fetch:
             - https://registrationcenter-download.intel.com/akdlm/IRC_NAS/5adfc398-db78-488c-b98f-78461b3c5760/intel-dpcpp-cpp-compiler-{{name}}_offline.sh install.sh
+        - name: 2025.3.3.17
+          check_exe: compiler/latest/bin/icx -V
+          fetch:
+            - https://registrationcenter-download.intel.com/akdlm/IRC_NAS/7d055984-4f45-4538-96c8-58433f93fb18/intel-dpcpp-cpp-compiler-{{name}}_offline.sh install.sh
         - name: 2026.0.0.564
           check_exe: compiler/latest/bin/icx -V
           fetch:
             - https://registrationcenter-download.intel.com/akdlm/IRC_NAS/e2f4cda3-8891-4d0e-bf60-00d19c4e3e27/intel-dpcpp-cpp-compiler-{{name}}_offline.sh install.sh
+        - name: 2026.1.1.22
+          check_exe: compiler/latest/bin/icx -V
+          fetch:
+            - https://registrationcenter-download.intel.com/akdlm/IRC_NAS/e5d4469d-33c1-4d48-8b45-48de1e6fb9e9/intel-dpcpp-cpp-compiler-{{name}}_offline.sh install.sh
+        - name: 2026.2.0.612
+          check_exe: compiler/latest/bin/icx -V
+          fetch:
+            - https://registrationcenter-download.intel.com/akdlm/IRC_NAS/7f238c79-537b-428e-94ce-c42a2802709d/intel-dpcpp-cpp-compiler-{{name}}_offline.sh install.sh
 
     nvhpc-sdk:
       type: script
@@ -1666,6 +1758,7 @@ compilers:
           - p1144-trunk
           - reflection-trunk
           - contracts-base-trunk
+          - main-event-trunk
           - contracts-GNUext-trunk
           - thomas-healy-trunk
           - trivial-relocation-trunk
@@ -1676,6 +1769,7 @@ compilers:
           - p0917-trunk
           - p4307-p4345-trunk
           - dascandy-subsets-trunk
+          - dascandy-p3267-trunk
           # No longer built or installed, but still serving live compilers from an old
           # install. Listed so the S3 pruner counts their tarballs as owned;
           # 'daily-but-archived' is never passed to --enable, so they are never installed.
@@ -1716,6 +1810,7 @@ compilers:
           - p3068-trunk
           - p3309-trunk
           - p3334-trunk
+          - main-event-trunk
           - p3367-trunk
           - p3372-trunk
           - p3385-trunk

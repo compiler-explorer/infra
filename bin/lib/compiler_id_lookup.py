@@ -84,6 +84,7 @@ COMPILER_LANGUAGES = [
     "racket",
     "raku",
     "revare",
+    "roc",
     "ruby",
     "rust",
     "sail",

@@ -80,11 +80,13 @@ def ssh_target_for(instance) -> str:
     return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
 
 
-def run_remote_shell(instance, use_mosh: bool = False):
+def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None):
     logger.debug("Running remote shell on %s", instance)
-    ssh_command = shlex.join(_SSH_COMMAND)
+    identity_args = ["-i", identity_file] if identity_file else []
+    ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
-        ssh_command = f"mosh --ssh='{ssh_command}'"
+        # Quoted as a whole, as the identity file path may itself need quoting.
+        ssh_command = f"mosh --ssh={shlex.quote(ssh_command)}"
     os.system(f"{ssh_command} {ssh_target_for(instance)}")
 
 

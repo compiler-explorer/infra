@@ -25,9 +25,17 @@ def admin():
 
 @admin.command(name="login")
 @click.option("--mosh/--ssh", help="Use mosh to connect")
-def admin_login(mosh: bool):
+@click.option(
+    "-i",
+    "--identity-file",
+    envvar="CE_ADMIN_SSH_KEY",
+    show_envvar=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="Private key to log in with",
+)
+def admin_login(mosh: bool, identity_file: str | None):
     """Log in to the administrative instance."""
-    run_remote_shell(AdminInstance.instance(), use_mosh=mosh)
+    run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file)
 
 
 @admin.command(name="exec")

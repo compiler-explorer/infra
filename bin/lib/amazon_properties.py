@@ -12,6 +12,10 @@ from lib.installation_context import FetchFailure
 from lib.library_platform import LibraryPlatform
 
 
+class PropertiesNotFound(FetchFailure):
+    """The language has no properties file on CE main, e.g. its CE PR hasn't merged yet."""
+
+
 def get_specific_library_version_details(libraries, libid, library_version):
     if "versionprops" in libraries[libid]:
         for verid in libraries[libid]["versionprops"]:
@@ -40,6 +44,8 @@ def get_properties_compilers_and_libraries(language, logger, platform: LibraryPl
         raise RuntimeError("Unsupported platform")
 
     request = requests.get(url, timeout=30)
+    if request.status_code == 404:
+        raise PropertiesNotFound(f"No properties file at {url}")
     if not request.ok:
         raise FetchFailure(f"Fetch failure for {url}: {request}")
     lines = request.text.splitlines(keepends=False)

@@ -237,6 +237,8 @@ The admin instance runs fish as its default shell, so `ce` is not in its path. U
 bin/ce admin exec /home/ubuntu/infra/bin/ce conan restart
 ```
 
+Compiler installs on the admin node need sudo (`sudo ./bin/ce_install install ...`); see `docs/installing_compilers.md`.
+
 After restarting the conan proxy, wait ~10 seconds before making requests to it -- it returns 502 while starting up.
 
 ## GitHub Workflow Integration
@@ -673,6 +675,10 @@ The `ce_install` command supports a filter system to narrow down installables. F
 ## Nightly Pruning
 
 `ce_install prune-nightlies` culls old dated nightly tarballs from S3, keeping the newest few builds of each family. Which families may be culled comes from the YAML (`type: nightly` installables), not from a name pattern; families nothing claims are reported and never deleted. Dry run unless `--delete` is passed. It runs daily from `crontab.admin`. See `docs/nightly_pruning.md`.
+
+## Quick Bench Import
+
+`ce quickbench import DUMP` streams the Quick Bench dump (a single-block `.tar.xz`, so read once front to back) into per-id `<sha1>.json.gz` and `<sha1>.perf.gz` objects plus a `manifest.json`, by default under `s3://storage.godbolt.org/bench/qb/`. `--dry-run` writes nothing; `--dest DIR` writes locally. Resumable through a progress file. Writing to S3 needs Matt's go-ahead. See `docs/quickbench_import.md`.
 
 ## Library Configuration
 
