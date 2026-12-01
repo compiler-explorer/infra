@@ -41,7 +41,8 @@ Both id objects are gzip -6 with `Content-Encoding: gzip`, so CE can pass them t
 - `result` is the parsed `.out` (raw Google Benchmark JSON, before any Noop normalisation).
 - `func` is the `.func` file split into lines, when present.
 - `hasPerf` says whether a `.perf.gz` exists, so the pane needn't fetch it to find out. An empty `.perf` counts as
-  none, so `options.disassemblyOption` alone isn't a reliable guide.
+  none, and so does one holding only QB's per-function header lines (`----------- BM_name`), which it wrote even when
+  perf annotated nothing. So `options.disassemblyOption` alone isn't a reliable guide.
 - `ranAt` is the `.out` file's mtime, the closest thing QB kept to a run date (QB rewrote `.out` only on a real run).
 - `lastRequestedAt` is the `.cpp` file's mtime. QB rewrote `.cpp`, `.opt` and `.func` on every Run request, cached
   or not, so this is when someone last pressed Run. There is no creation date anywhere.
@@ -62,7 +63,7 @@ about.
 
 Tar members that aren't id files are counted under `ignored`: the `.cont`/`.cid`/`.lock` runner leftovers, NFS
 silly-rename and temp files (`junk-name`), the two ids whose `.out`/`.perf` are directories (`not-a-file`), empty
-`.perf` files, hard and symbolic links (`link`), directory entries, and anything outside `data/<xx>/`.
+`.perf` files (`empty-perf`) and header-only ones (`header-only-perf`), hard and symbolic links (`link`), directory entries, and anything outside `data/<xx>/`.
 
 ## Manifest
 
@@ -107,3 +108,16 @@ somewhere between 10 and 30 minutes, similar to the 1.76M PUTs.
   there.
 - Under `nohup`, pass `--yes` (the confirmation needs a terminal); you get one log line per bucket. In tmux you get
   the progress bar instead.
+
+## Fixing header-only perf objects
+
+The first import (2026-11-30) counted any non-empty `.perf` as an annotation, so it stored perf objects that hold
+nothing but QB's `----------- BM_name` lines, with `hasPerf: true` in their core objects. The importer no longer
+does. `ce quickbench fix-perf` brings the stored data into line: it lists every `<sha1>.perf.gz`, fetches those
+small enough to be header-only (16 KB gzipped or less; the rest are real annotations), and for each header-only one
+sets `hasPerf` to false in `<sha1>.json.gz` and deletes the perf object. Only the `"hasPerf":true` bytes of the core
+object change. The core object is rewritten first, so an interrupted run leaves an id with a stale perf object,
+which CE's `/api/qb/:id/perf` already serves as a 404. Re-running is safe.
+
+It's a dry run unless `--apply` is passed, and it writes the sha1 of every header-only object it finds to
+`--report`. `manifest.json` keeps the first import's counts.

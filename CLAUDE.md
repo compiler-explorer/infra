@@ -678,7 +678,7 @@ The `ce_install` command supports a filter system to narrow down installables. F
 
 ## Quick Bench Import
 
-`ce quickbench import DUMP` streams the Quick Bench dump (a single-block `.tar.xz`, so read once front to back) into per-id `<sha1>.json.gz` and `<sha1>.perf.gz` objects plus a `manifest.json`, by default under `s3://storage.godbolt.org/bench/qb/`. `--dry-run` writes nothing; `--dest DIR` writes locally. Resumable through a progress file. Writing to S3 needs Matt's go-ahead. See `docs/quickbench_import.md`.
+`ce quickbench import DUMP` streams the Quick Bench dump (a single-block `.tar.xz`, so read once front to back) into per-id `<sha1>.json.gz` and `<sha1>.perf.gz` objects plus a `manifest.json`, by default under `s3://storage.godbolt.org/bench/qb/`. `--dry-run` writes nothing; `--dest DIR` writes locally. Resumable through a progress file. `ce quickbench fix-perf` drops the header-only perf objects the first import stored (dry run unless `--apply`). Writing to S3 needs Matt's go-ahead. See `docs/quickbench_import.md`.
 
 ## Library Configuration
 

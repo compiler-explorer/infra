@@ -25,6 +25,7 @@ from lib.quickbench_import import (
     parse_s3_url,
     summarise,
 )
+from lib.quickbench_perf_fix import PerfFixer, PerfFixReport
 
 DEFAULT_DEST = "s3://storage.godbolt.org/bench/qb/"
 DEFAULT_PROGRESS_FILE = "quickbench-import-progress.jsonl"
@@ -139,3 +140,50 @@ def quickbench_import(
     if dry_run:
         click.echo(json.dumps(manifest, indent=2))
     click.echo(summarise(manifest))
+
+
+def _perf_fix_progress(report: PerfFixReport) -> None:
+    click.echo(f"Listed {report.listed} perf objects, checked {report.checked}...", err=True)
+
+
+@quickbench.command(name="fix-perf")
+@click.option(
+    "--dest",
+    default=DEFAULT_DEST,
+    show_default=True,
+    help="The s3://bucket/prefix/ the import wrote to.",
+)
+@click.option("--apply", is_flag=True, help="Rewrite and delete. Without it, only count what would change.")
+@click.option("--concurrency", default=32, show_default=True, type=click.IntRange(1, 256), help="Parallel requests.")
+@click.option(
+    "--report",
+    default="quickbench-header-only-perf.txt",
+    show_default=True,
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Where to list the sha1 of every header-only perf object found.",
+)
+@click.option("--yes", is_flag=True, help="Don't ask before writing to S3.")
+def quickbench_fix_perf(dest: str, apply: bool, concurrency: int, report: Path, yes: bool):
+    """Drop stored perf objects that hold only Quick Bench's per-function header lines.
+
+    For each, sets hasPerf to false in <sha1>.json.gz and deletes <sha1>.perf.gz, matching what the importer now
+    writes. A dry run unless --apply is given. See docs/quickbench_import.md.
+    """
+    bucket, prefix = parse_s3_url(dest)
+    if prefix and not prefix.endswith("/"):
+        prefix += "/"
+    if apply and not yes and not are_you_sure(f"rewrite header-only perf objects under s3://{bucket}/{prefix}"):
+        return
+    fixer = PerfFixer(_s3_client(concurrency), bucket, prefix, apply=apply, concurrency=concurrency)
+    result = fixer.run(on_progress=_perf_fix_progress)
+    report.write_text("".join(f"{sha1}\n" for sha1 in result.header_only))
+    header_only = len(result.header_only)
+    click.echo(
+        f"{result.listed} perf objects: {result.too_big} too big to be header-only, {result.checked} checked, "
+        f"{header_only} header-only (listed in {report})."
+    )
+    if apply:
+        click.echo(f"Rewrote {result.fixed} core objects ({result.already_fixed} already said hasPerf false).")
+    if result.failed:
+        failed = ", ".join(result.failed[:20])
+        raise click.ClickException(f"{len(result.failed)} failed: {failed}")
