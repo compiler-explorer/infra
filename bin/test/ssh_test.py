@@ -1,10 +1,11 @@
 """Tests for ssh helpers."""
 
+import shlex
 import subprocess
 from unittest.mock import patch
 
 import pytest
-from lib.ssh import DEFAULT_SSH_USER, exec_remote, ssh_target_for, ssh_user_for
+from lib.ssh import DEFAULT_SSH_USER, exec_remote, run_remote_shell, ssh_target_for, ssh_user_for
 
 
 class FakeInstance:
@@ -88,3 +89,25 @@ def test_exec_remote_timeout_with_ignore_errors_returns_empty(mock_popen, _targe
     mock_popen.return_value = process
     assert not exec_remote(FakeInstance(), ["Test-Path", "x"], ignore_errors=True, timeout=30)
     assert process.killed
+
+
+@pytest.mark.parametrize("use_mosh", [False, True])
+@patch("lib.ssh.os.system")
+@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
+def test_run_remote_shell_passes_identity_file(_mock_address, mock_system, use_mosh):
+    run_remote_shell(FakeInstance(), use_mosh=use_mosh, identity_file="/keys/my key")
+
+    args = shlex.split(mock_system.call_args.args[0])
+    if use_mosh:
+        assert args[0] == "mosh"
+        args = shlex.split(args[1].removeprefix("--ssh=")) + args[2:]
+    assert args[args.index("-i") + 1] == "/keys/my key"
+    assert args[-1] == "ubuntu@10.0.0.1"
+
+
+@patch("lib.ssh.os.system")
+@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
+def test_run_remote_shell_without_identity_file(_mock_address, mock_system):
+    run_remote_shell(FakeInstance())
+
+    assert "-i" not in shlex.split(mock_system.call_args.args[0])
