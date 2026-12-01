@@ -3996,11 +3996,6 @@ libraries:
       targets:
       - 0.5.0
       type: cratesio
-    curl:
-      build_type: cargo
-      targets:
-      - 0.4.51
-      type: cratesio
     dashmap:
       build_type: cargo
       targets:
