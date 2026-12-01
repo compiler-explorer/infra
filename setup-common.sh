@@ -93,6 +93,12 @@ systemctl mask --now apport.service
 echo 'kernel.core_pattern=core' >/etc/sysctl.d/99-ce-core-pattern.conf
 sysctl -p /etc/sysctl.d/99-ce-core-pattern.conf
 
+# CE's nsjail configs have no seccomp policy, so this is what stops jailed code opening
+# performance counters. 4 is Ubuntu's default; pin it so that does not rest on the distro.
+# init/start.sh checks this at start-up.
+echo 'kernel.perf_event_paranoid=4' >/etc/sysctl.d/99-ce-perf-paranoid.conf
+sysctl -p /etc/sysctl.d/99-ce-perf-paranoid.conf
+
 # This returns amd64 or arm64
 ARCH=$(dpkg --print-architecture)
 
