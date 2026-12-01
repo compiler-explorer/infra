@@ -26,8 +26,8 @@ the page and submits a form: `POST <site>/qb/`
 with `state=<the fragment>` (`application/x-www-form-urlencoded`). The code goes in the request body, never in a URL,
 so it stays out of CloudFront, ALB and CE logs, the same reason CE's own links use `#g:`. CE converts it server-side
 (`convertQuickBenchHash`) and renders the result like `/z/`, inline, never redirecting to a URL holding the code.
-Without a hash the page just shows the notice. In interstitial mode there's no script, since CE doesn't serve
-`POST /qb/` yet, and those links stay on the notice.
+Without a hash the page just shows the notice. In interstitial mode (the fallback, see "Going live") there's no
+script, and those links stay on the notice.
 
 godbolt.org's CloudFront default behaviour already allows POST, forwards the body and never caches POSTs, so it
 needs no change. The function sets no Content-Security-Policy, so the inline script is fine.
@@ -40,29 +40,28 @@ deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<s
 
 ## Hostnames
 
-One distribution serves `qb.compiler-explorer.com` and, once live, `quick-bench.com` and `www.quick-bench.com`
-(`adopted_domains`). Until then it uses the shared `*.compiler-explorer.com` certificate; going live swaps in a
-certificate of its own covering all three names. Test on `curl -i https://qb.compiler-explorer.com/q/<id>`.
+One distribution serves `qb.compiler-explorer.com`, `quick-bench.com` and `www.quick-bench.com`
+(`adopted_domains`), with a certificate of its own covering all three names. Before the go-live it used the shared
+`*.compiler-explorer.com` certificate. Test on `curl -i https://qb.compiler-explorer.com/q/<id>`.
 
 ## Bringing quick-bench.com over
 
-The domain is registered with our Route 53 Domains (transferred from Fred), still on his nameservers. Until the go-live, our
-zone's apex and `www` alias Fred's S3 website buckets (`adopted_legacy_target`), as his zone does, so moving
-the nameservers changes nothing.
+The domain is registered with our Route 53 Domains (transferred from Fred), on our own zone's nameservers. Until the
+go-live, our zone's apex and `www` aliased Fred's S3 website buckets (`adopted_legacy_target`), as his zone did, so
+moving the nameservers changed nothing. It's live now (December 2026, with Fred's agreement); these were the steps.
 
 1. Apply. This creates the zone and the two records, then points the registration's nameservers at the zone
    (`aws_route53domains_registered_domain`).
 2. Go live (see below): delete `adopted_legacy_target` and apply. The new certificate is validated, the
    distribution takes it and the new names, and only then do the records switch to it.
 
-Fred keeps his zone and both S3 buckets for at least a week after step 1, and the buckets until after step 2
-as well, whichever is later. Resolvers can hold the old `.com` delegation for two days (and some hold it
-longer), sending traffic through his zone to his buckets; until step 2 our own records point at the buckets by
-name too.
+Fred agreed to keep his zone and both S3 buckets until at least 8 December 2026, since resolvers can hold the
+old `.com` delegation for two days (some longer) and send traffic through his zone to his buckets. After that
+nothing of ours depends on them.
 
 ## Going live
 
-`redirect_enabled` is on, so the redirects can be tested from `qb.compiler-explorer.com` before CE serves
-`GET /qb/:id` and `POST /qb/` (compiler-explorer#9729). If quick-bench.com's DNS points here before then, turn it
-off until CE is ready: browsers cache the 301s for a day. Changing it only updates the function; there's no CloudFront redeploy wait. Until the privacy question in compiler-explorer#9734 is
-settled, quick-bench.com shouldn't point here at all.
+Done in December 2026, once CE served `GET /qb/:id` and `POST /qb/` (compiler-explorer#9729) and Fred agreed:
+`adopted_legacy_target` was deleted, with `redirect_enabled` on. To take quick-bench.com back off the redirector,
+set `redirect_enabled = false` (saved links then get the 503 notice; it only updates the function, with no
+CloudFront redeploy wait). Browsers keep 301s already served for a day.
