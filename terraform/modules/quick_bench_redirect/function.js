@@ -53,12 +53,22 @@ function forwardFragment(action) {
     );
 }
 
-// Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
-var PAGE_REST =
+var PAGE_HEAD =
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>Quick Bench is down</title>' +
-    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}</style>' +
-    '</head><body>' +
+    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
+    'hr{margin:2em 0}</style>';
+
+// Only true once links go to CE, so only shown then.
+var NEW_HOME =
+    '<h1>Quick Bench now lives on Compiler Explorer</h1>' +
+    '<p>Saved Quick Bench links, and "open in Quick Bench" links from other sites, now open the benchmark on ' +
+    '<a href="' +
+    SITE +
+    '/">Compiler Explorer</a>, where you can edit and run it.</p>' +
+    '<hr>';
+
+// Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
+var FRED_NOTICE =
     '<p>Quick Bench was created and run by Fred Tingaud, who has decommissioned it. His note:</p>' +
     '<blockquote>' +
     '<p>After 9 years, Quick Bench is down.</p>' +
@@ -70,8 +80,7 @@ var PAGE_REST =
     '<p>If you want to use Quick Bench locally, ' +
     '<a href="https://github.com/FredTingaud/bench-runner">you can check it here</a>. ' +
     'It should still work, although containers with the latest compilers are not available.</p>' +
-    '</blockquote>' +
-    '</body></html>\n';
+    '</blockquote>';
 
 function redirect(location) {
     return {
@@ -95,7 +104,17 @@ function gone() {
 
 // postTo, if given, is where the page POSTs a #fragment link.
 function page(statusCode, statusDescription, cacheControl, postTo) {
-    var data = PAGE_START + (postTo && REDIRECT_ENABLED ? forwardFragment(postTo) : '') + PAGE_REST;
+    var data =
+        PAGE_START +
+        (postTo && REDIRECT_ENABLED ? forwardFragment(postTo) : '') +
+        PAGE_HEAD +
+        '<title>' +
+        (REDIRECT_ENABLED ? 'Quick Bench has moved to Compiler Explorer' : 'Quick Bench is down') +
+        '</title>' +
+        '</head><body>' +
+        (REDIRECT_ENABLED ? NEW_HOME : '') +
+        FRED_NOTICE +
+        '</body></html>\n';
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
@@ -118,7 +137,7 @@ function handler(event) {
     }
     var target = base + '/qb/';
     if (API.test(uri)) return gone();
-    // Short-lived, as the page will change to point at Compiler Explorer.
+    // Short-lived, so a change to the page shows up soon.
     if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', target);
     var link = LINK.exec(uri);
     if (!link) return page(404, 'Not Found', 'public, max-age=300');
