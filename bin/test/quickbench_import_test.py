@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import lzma
+import re
 import tarfile
 import threading
 from pathlib import Path
@@ -442,7 +443,8 @@ def test_progress_log_reports_share_of_dump_read(caplog):
     dump = standard_dump()
     with caplog.at_level("INFO", logger="lib.quickbench_import"):
         Importer(DryRunWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d", dump_bytes=len(dump))
-    assert "[1/256] data/97: would write 1 ids, skipped 1 unloadable" in caplog.text
+    # Buckets finish on worker threads, so either may be counted first.
+    assert re.search(r"\[[12]/256\] data/97: would write 1 ids, skipped 1 unloadable", caplog.text)
     assert "% of dump read" in caplog.text
 
 
