@@ -13,6 +13,8 @@ var HOME = /^\/(?:index\.html)?$/;
 // A Quick Bench id is base64url(sha1(code + options)) without padding: always 27 characters.
 var LINK = /^\/(?:q\/)?([A-Za-z0-9_-]{27})\/?$/;
 var API = /^\/quick(?:-env)?(?:\/|$)/;
+// CE's own favicon. Too big to inline: function code is limited to 10KB.
+var FAVICON = 'https://static.ce-cdn.net/favicon.ico';
 
 var PAGE_START = '<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">';
 
@@ -55,6 +57,9 @@ function forwardFragment(action) {
 
 var PAGE_HEAD =
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<link rel="icon" href="' +
+    FAVICON +
+    '">' +
     '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
     'hr{margin:2em 0}</style>';
 
@@ -148,6 +153,8 @@ function handler(event) {
     }
     var target = base + '/qb/';
     if (API.test(uri)) return gone();
+    // Browsers and crawlers ask for it whatever the page says.
+    if (uri === '/favicon.ico') return redirect(FAVICON);
     // Short-lived, so a change to the page shows up soon.
     if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', target);
     var link = LINK.exec(uri);
