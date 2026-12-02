@@ -63,11 +63,6 @@ var PAGE_HEAD =
     '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
     'hr{margin:2em 0}</style>';
 
-// CE's Google Benchmark site template (its etc/config/site-templates.yaml), which its Templates menu opens as
-// <site>/#<this>. The state stays in the fragment, so out of logs, like CE's own links.
-var GOOGLE_BENCHMARK_TEMPLATE =
-    "g:!((g:!((g:!((h:codeEditor,i:(filename:'1',fontScale:14,fontUsePx:'0',j:1,lang:c%2B%2B,source:'//+std::vector+vs+std::list:+summing+N+ints.%0A//+Edit+the+code+and+the+chart+re-runs.%0A%23include+%3Cbenchmark/benchmark.h%3E%0A%0A%23include+%3Clist%3E%0A%23include+%3Cvector%3E%0A%0Atemplate+%3Ctypename+Container%3E%0Astatic+void+Sum(benchmark::State%26+state)+%7B%0A++Container+c(state.range(0),+1)%3B%0A++for+(auto+_+:+state)+%7B%0A++++int+sum+%3D+0%3B%0A++++for+(int+x+:+c)+sum+%2B%3D+x%3B%0A++++benchmark::DoNotOptimize(sum)%3B%0A++%7D%0A%7D%0ABENCHMARK(Sum%3Cstd::vector%3Cint%3E%3E)%0A++++-%3ERange(64,+4096)%3B%0ABENCHMARK(Sum%3Cstd::list%3Cint%3E%3E)%0A++++-%3ERange(64,+4096)%3B%0A%0ABENCHMARK_MAIN()%3B%0A'),l:'5',n:'0',t:'0')),k:45,l:'4'),(g:!((h:benchmark,i:(compilationPanelShown:'0',compiler:g162,compilerOutShown:'0',fontScale:14,fontUsePx:'0',lang:c%2B%2B,libs:!((name:benchmark,ver:'162')),options:'-O2',source:1),l:'5',n:'0',t:'0')),k:55,l:'4')),l:'2')),version:4";
-
 // Only true once links go to CE, so only shown then.
 var NEW_HOME =
     '<h1>Quick Bench now lives on Compiler Explorer</h1>' +
@@ -78,8 +73,7 @@ var NEW_HOME =
     '<p><strong>Start a new benchmark:</strong> in Compiler Explorer, choose <strong>Templates \u2192 Google ' +
     'Benchmark</strong>. <a href="' +
     SITE +
-    '/#' +
-    GOOGLE_BENCHMARK_TEMPLATE +
+    '/template/Google-Benchmark' +
     '">Try it now \u2192</a></p>' +
     '<hr>';
 
