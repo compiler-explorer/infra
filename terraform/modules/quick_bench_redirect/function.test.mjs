@@ -72,6 +72,10 @@ describe('redirect mode', () => {
         assert.match(html, /<title>Quick Bench has moved to Compiler Explorer<\/title>/);
         assert.ok(html.indexOf('<a href="https://godbolt.org/">Compiler Explorer</a>') < html.indexOf('<blockquote>'));
     });
+    it('links to the Google Benchmark template, keeping its state in the fragment', () => {
+        const html = handle('/').body.data;
+        assert.match(html, /<a href="https:\/\/godbolt\.org\/#g:[^"<>\s]+">Try it now \u2192<\/a>/);
+    });
     it('only forwards from the home page', () => {
         assert.doesNotMatch(handle('/robots.txt').body.data, /<script/);
     });
