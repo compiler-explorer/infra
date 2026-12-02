@@ -228,14 +228,26 @@ locals {
     compiles_per_min_by_language_not_c = "sum by (language) (${local.public_counter_sums.compiles_rate_not_c}) * 60"
     executions_per_min_by_language     = "sum by (language) (${local.public_counter_sums.executions_rate}) * 60"
     router_cache_hit_rate              = "sum(rate(ce_router_compilation_cache_total{env=~\"${local.public_envs}\", result=\"hit\"}[$__rate_interval])) / sum(rate(ce_router_compilation_cache_total{env=~\"${local.public_envs}\", result=~\"hit|miss|error\"}[$__rate_interval]))"
+    qb_archive_links_per_hour          = "sum(rate(ce_quick_bench_link_hits_total{env=~\"${local.public_envs}\"}[$__rate_interval])) * 3600"
+    qb_state_links_per_hour            = "sum(rate(ce_quick_bench_fragment_opens_total{env=~\"${local.public_envs}\"}[$__rate_interval])) * 3600"
+    qb_not_found_per_hour              = "sum(rate({__name__=~\"${local.public_qb_not_found}\", env=~\"${local.public_envs}\"}[$__rate_interval])) * 3600"
+    qb_links_last_week                 = "sum(increase({__name__=~\"${local.public_qb_opened}\", env=~\"${local.public_envs}\"}[1w]))"
+    benchmarks_per_hour_by_language    = "sum by (language) (rate(ce_benchmark_runs_total{env=~\"${local.public_envs}\"}[$__rate_interval])) * 3600"
+    benchmarks_last_week               = "sum(increase(ce_benchmark_runs_total{env=~\"${local.public_envs}\"}[1w]))"
   }
+  # Old Quick Bench links come as /q/<id> (looked up in the archive) or #<state> (code in the link), counted apart.
+  public_qb_opened    = "ce_quick_bench_link_hits_total|ce_quick_bench_fragment_opens_total"
+  public_qb_not_found = "ce_quick_bench_link_misses_total|ce_quick_bench_fragment_failures_total"
+  # The quick-bench.com redirector (../modules/quick_bench_redirect), which lives in the AWS root's state.
+  quick_bench_distribution_id = "EOQQZ44UH2EEH"
 }
 
 # Public stats page; stats.compiler-explorer.com redirects to its public share (../alb.tf).
 resource "grafana_dashboard" "public" {
   config_json = templatefile("${path.module}/dashboards/public.json.tftpl", {
-    expr  = local.public_exprs
-    about = file("${path.module}/dashboards/public-about.html")
+    expr                        = local.public_exprs
+    about                       = file("${path.module}/dashboards/public-about.html")
+    quick_bench_distribution_id = local.quick_bench_distribution_id
   })
 }
 
