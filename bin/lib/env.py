@@ -14,6 +14,8 @@ BLUE_GREEN_ENABLED_ENVIRONMENTS = [
     "winprod",
     "aarch64staging",
     "aarch64prod",
+    "profilestaging",
+    "profileprod",
 ]
 
 
@@ -30,6 +32,8 @@ class Environment(Enum):
     WINRUNNER = "winrunner"
     AARCH64PROD = "aarch64prod"
     AARCH64STAGING = "aarch64staging"
+    PROFILEPROD = "profileprod"
+    PROFILESTAGING = "profilestaging"
 
     @property
     def keep_builds(self):
@@ -43,6 +47,18 @@ class Environment(Enum):
             Environment.WINTEST,
             Environment.AARCH64PROD,
             Environment.AARCH64STAGING,
+            Environment.PROFILEPROD,
+            Environment.PROFILESTAGING,
+        )
+
+    @property
+    def is_execution_only(self) -> bool:
+        """Execution workers for other environments: they have no compilers and serve no users."""
+        return self in (
+            Environment.AARCH64PROD,
+            Environment.AARCH64STAGING,
+            Environment.PROFILEPROD,
+            Environment.PROFILESTAGING,
         )
 
     @property
@@ -77,16 +93,22 @@ class Environment(Enum):
         """Whether deploys here should insist a discovery has been run for the version.
 
         Runners produce discovery rather than consume it, and nothing produces one for wintest,
-        which serves its own compiler set from the windows-docker properties. The aarch64
-        environments are execution-only, with no compilers to discover.
+        which serves its own compiler set from the windows-docker properties. Execution-only
+        environments have no compilers to discover.
         """
-        if self.is_runner:
+        if self.is_runner or self.is_execution_only:
             return False
-        return self not in (Environment.WINTEST, Environment.AARCH64PROD, Environment.AARCH64STAGING)
+        return self != Environment.WINTEST
 
     @property
     def is_prod(self):
-        return self in (Environment.PROD, Environment.GPU, Environment.WINPROD, Environment.AARCH64PROD)
+        return self in (
+            Environment.PROD,
+            Environment.GPU,
+            Environment.WINPROD,
+            Environment.AARCH64PROD,
+            Environment.PROFILEPROD,
+        )
 
     @property
     def branch_name(self) -> str:
@@ -111,6 +133,10 @@ class Environment(Enum):
     @property
     def min_instances(self) -> int:
         """Get the minimum number of instances for this environment."""
+        if self == Environment.PROFILEPROD:
+            # One host takes one benchmark at a time and the queue scales out from there. The
+            # ASG's on_demand_base_capacity keeps the first host on demand.
+            return 1
         if self.is_prod:
             return 2
         return 0

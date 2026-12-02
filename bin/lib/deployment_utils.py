@@ -14,6 +14,7 @@ from botocore.exceptions import ClientError
 from lib.amazon import as_client, elb_client
 from lib.aws_utils import get_asg_info, get_instance_private_ip
 from lib.ce_utils import is_running_on_admin_node, print_elapsed_minutes, print_elapsed_time
+from lib.env import Environment
 
 LOGGER = logging.getLogger(__name__)
 
@@ -288,6 +289,9 @@ def check_instance_compiler_registration(
             api_path = f"/{environment}/api/compilers"
 
         url = f"http://{private_ip}{api_path}?fields=id"
+        # Consider registration complete if we have at least some compilers. Execution-only
+        # environments have none.
+        min_expected_compilers = 0 if Environment(environment).is_execution_only else 5
 
         try:
             response = requests.get(url, timeout=10, headers={"Accept": "application/json"})
@@ -295,11 +299,6 @@ def check_instance_compiler_registration(
                 try:
                     compilers = response.json()
                     compiler_count = len(compilers) if isinstance(compilers, list) else 0
-
-                    # Consider registration complete if we have at least some compilers
-                    # This threshold can be adjusted based on expected minimum compiler count
-                    # Exception: aarch64 environments are allowed to have 0 compilers
-                    min_expected_compilers = 0 if environment.startswith("aarch64") else 5
 
                     if compiler_count >= min_expected_compilers:
                         return {

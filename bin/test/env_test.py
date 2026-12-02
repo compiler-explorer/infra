@@ -22,10 +22,40 @@ def test_discovery_is_not_required_for_wintest():
     assert not Environment.WINTEST.discovery_required
 
 
-@pytest.mark.parametrize("env", [Environment.AARCH64PROD, Environment.AARCH64STAGING])
+EXECUTION_ONLY = [
+    Environment.AARCH64PROD,
+    Environment.AARCH64STAGING,
+    Environment.PROFILEPROD,
+    Environment.PROFILESTAGING,
+]
+
+
+@pytest.mark.parametrize("env", EXECUTION_ONLY)
 def test_discovery_is_not_required_for_execution_only_environments(env):
-    """The aarch64 environments only run executables sent from other environments."""
+    """The aarch64 and profile environments only run executables sent from other environments."""
+    assert env.is_execution_only
     assert not env.discovery_required
+
+
+@pytest.mark.parametrize("env", [env for env in Environment if env not in EXECUTION_ONLY])
+def test_other_environments_are_not_execution_only(env):
+    assert not env.is_execution_only
+
+
+def test_profileprod_keeps_one_host():
+    """One host runs one benchmark at a time; the queue scales out beyond it."""
+    assert Environment.PROFILEPROD.is_prod
+    assert Environment.PROFILEPROD.min_instances == 1
+
+
+def test_profilestaging_can_scale_to_zero():
+    assert Environment.PROFILESTAGING.min_instances == 0
+
+
+@pytest.mark.parametrize("env", [Environment.PROFILEPROD, Environment.PROFILESTAGING])
+def test_profile_environments_deploy_blue_green_from_their_own_branch(env):
+    assert env.supports_blue_green
+    assert env.version_key == f"version/{env.value}"
 
 
 @pytest.mark.parametrize("env", [Environment.RUNNER, Environment.GPU_RUNNER, Environment.WINRUNNER])

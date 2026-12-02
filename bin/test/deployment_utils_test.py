@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import requests
 from botocore.exceptions import ClientError
-from lib.deployment_utils import clear_router_cache
+from lib.deployment_utils import check_instance_compiler_registration, clear_router_cache
 
 
 def _response(status_code: int, text: str = "") -> MagicMock:
@@ -282,6 +282,36 @@ class TestClearRouterCache(unittest.TestCase):
         self.assertEqual(result.required, 1)
         self.assertEqual(mock_post.call_count, 2)
         mock_post.assert_any_call("http://10.0.1.51/admin/clear-cache", timeout=15)
+
+
+def _compilers_response(count: int) -> MagicMock:
+    response = MagicMock()
+    response.status_code = 200
+    response.json.return_value = [{"id": f"c{i}"} for i in range(count)]
+    response.elapsed.total_seconds.return_value = 0.01
+    return response
+
+
+@patch("lib.deployment_utils.get_instance_private_ip", return_value="10.0.0.1")
+@patch("lib.deployment_utils.requests.get")
+class TestCheckInstanceCompilerRegistration(unittest.TestCase):
+    def test_execution_only_environments_register_with_no_compilers(self, mock_get, _mock_ip):
+        mock_get.return_value = _compilers_response(0)
+        for environment in ("aarch64prod", "aarch64staging", "profileprod", "profilestaging"):
+            result = check_instance_compiler_registration("i-1", environment, True)
+            self.assertEqual(result["status"], "registered", environment)
+
+    def test_compiler_environment_with_no_compilers_is_partial(self, mock_get, _mock_ip):
+        mock_get.return_value = _compilers_response(0)
+        result = check_instance_compiler_registration("i-1", "staging", True)
+        self.assertEqual(result["status"], "partial")
+
+    def test_compiler_environment_with_compilers_is_registered(self, mock_get, _mock_ip):
+        mock_get.return_value = _compilers_response(5)
+        result = check_instance_compiler_registration("i-1", "prod", True)
+        self.assertEqual(result["status"], "registered")
+        mock_get.assert_called_once()
+        self.assertEqual(mock_get.call_args[0][0], "http://10.0.0.1/api/compilers?fields=id")
 
 
 if __name__ == "__main__":

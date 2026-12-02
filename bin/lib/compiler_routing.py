@@ -12,9 +12,11 @@ import requests
 from botocore.exceptions import ClientError
 
 from lib.amazon import dynamodb_client
+from lib.env import Environment
 
 LOGGER = logging.getLogger(__name__)
 COMPILER_ROUTING_TABLE = "CompilerRouting"
+EXECUTION_ONLY_ENVIRONMENTS = frozenset(env.value for env in Environment if env.is_execution_only)
 
 # Environment routing configuration
 # Determines whether each environment uses SQS queues or direct URL forwarding
@@ -28,6 +30,8 @@ ENVIRONMENT_ROUTING_CONFIG = {
     "wintest": "url",
     "aarch64prod": "url",
     "aarch64staging": "url",
+    "profileprod": "url",
+    "profilestaging": "url",
     "runner": "url",
 }
 
@@ -169,9 +173,9 @@ def fetch_discovery_compilers(environment: str, version: str | None = None) -> d
     Raises:
         CompilerRoutingError: If API cannot be fetched or parsed
     """
-    # aarch64 environments are execution-only and don't have their own compilers
-    # They receive work from other environments, so skip compiler fetch
-    if environment in ["aarch64prod", "aarch64staging"]:
+    # Execution-only environments don't have their own compilers. They receive work from other
+    # environments, so skip compiler fetch
+    if environment in EXECUTION_ONLY_ENVIRONMENTS:
         LOGGER.info(f"Skipping compiler fetch for {environment} - execution-only environment without compilers")
         return {}
 

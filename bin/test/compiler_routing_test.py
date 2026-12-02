@@ -127,6 +127,13 @@ class TestCompilerRouting(unittest.TestCase):
         )
 
     @patch("lib.compiler_routing.requests")
+    def test_fetch_discovery_compilers_skips_execution_only_environments(self, mock_requests):
+        """Execution-only environments have no compilers of their own to route to."""
+        for environment in ("aarch64prod", "aarch64staging", "profileprod", "profilestaging"):
+            self.assertEqual(fetch_discovery_compilers(environment), {})
+        mock_requests.get.assert_not_called()
+
+    @patch("lib.compiler_routing.requests")
     def test_fetch_discovery_compilers_not_found(self, mock_requests):
         """Test API not found."""
         mock_requests.get.side_effect = HTTPError("404 Not Found")

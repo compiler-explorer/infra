@@ -388,6 +388,15 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       aws_sqs_queue.staging-execqueue-aarch64-linux-cpu.arn,
     ]
   }
+  # CE hosts only hand benchmarks to the profile hosts; only those hosts take them off the queue.
+  statement {
+    sid     = "CeSqsPushProfile"
+    actions = ["sqs:SendMessage"]
+    resources = [
+      aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
+      aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,
+    ]
+  }
   statement {
     sid = "CompilationQueueAccess"
     actions = [
