@@ -52,16 +52,18 @@ Unset the property and nothing is routed.
 
 ## Deploying
 
-Deploying prod does not deploy profileprod, and `release.yml` can deploy neither. Deploy
-profileprod **first**, by hand on admin, with the same build:
+profileprod only needs a new build when a change affects how executions run (the execution worker,
+nsjail, the execution properties), not with every release. Deploying prod does not deploy
+profileprod, and `release.yml` can deploy neither. When it does need one, deploy profileprod
+**first**, by hand on admin:
 
 ```bash
 ce --env profileprod blue-green deploy gh-xxxx
 ```
 
-then deploy prod and beta as usual. Prod and beta send benchmarks to profileprod as soon as they run
-a build with `benchmark_specialty=profile`, and if no profileprod host is running each benchmark
-times out after about 23s.
+then deploy prod and beta as usual. Prod and beta send benchmarks to profileprod whenever they run a
+build with `benchmark_specialty=profile`, and if no profileprod host is running each benchmark
+times out after about 23s, so it must always have one.
 
 Both colours poll the same queue, so the old colour keeps running benchmarks (on the old build)
 until it is emptied. Once prod is out:
