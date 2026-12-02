@@ -1081,14 +1081,11 @@ class LibraryBuilder:
                 # those, which is how Debug packages used to lose -g. We add -g for every build type
                 # because CE needs the debug info (objdump, separating library from user code) and it
                 # doesn't change code generation.
-                # MSVC still replaces the Release flags, as it always has, until that's been tried on
-                # the Windows builders.
-                if is_msvc:
-                    cmake_flags_suffix = f"_{buildtype.upper()}"
-                    debug_info_flag = ""
-                else:
-                    cmake_flags_suffix = "_INIT"
-                    debug_info_flag = " -g"
+                # MSVC gets the same treatment, so Release keeps CMake's /MD /O2 /Ob2 /DNDEBUG. Replacing
+                # them left Release packages unoptimised and without NDEBUG, so Google Benchmark
+                # warned that it was built as DEBUG. cl has no -g, and /Z7 is not needed here.
+                cmake_flags_suffix = "_INIT"
+                debug_info_flag = "" if is_msvc else " -g"
                 cudaflagsparam = ""
                 if compilerType == "nvcc" and not self.buildconfig.cxx_compiler_wrapper:
                     cudaflagsparam = f'"-DCMAKE_CUDA_FLAGS{cmake_flags_suffix}={cuda_flags}{debug_info_flag}"'
