@@ -711,13 +711,6 @@ data "aws_iam_policy_document" "CeBuilderStorageAccess" {
     ]
   }
   statement {
-    # Without ListBucket, HeadObject on a missing key returns 403 rather than 404, which breaks
-    # `ce builds check_hashes` (run by compiler-explorer CI) for every newly-named static file.
-    sid       = "CdnList"
-    actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.ce-cdn-net.arn]
-  }
-  statement {
     sid = "BuildTableAccess"
     actions = [
       "dynamodb:PutItem",
