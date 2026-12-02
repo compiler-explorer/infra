@@ -479,7 +479,7 @@ libraries:
         # -pedantic-errors and -Werror trip on warnings newer compilers added (clang 22 flags __COUNTER__ as
         # a C2y extension, used by every BENCHMARK macro).
         - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
-        # The Windows builders have no sed, and MSVC never sees those flags.
+        # The Windows builders have no sed, so they only copy the header.
         after_stage_script_pwsh:
         - cp {{resource_dir}}/googlebenchmark_export.h include/benchmark/export.h
         name: 1.6.2
