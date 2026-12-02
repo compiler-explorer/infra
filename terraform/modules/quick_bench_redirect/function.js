@@ -53,12 +53,33 @@ function forwardFragment(action) {
     );
 }
 
-// Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
-var PAGE_REST =
+var PAGE_HEAD =
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>Quick Bench is down</title>' +
-    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}</style>' +
-    '</head><body>' +
+    '<style>body{font-family:system-ui,sans-serif;max-width:40em;margin:3em auto;padding:0 1em;line-height:1.5}' +
+    'hr{margin:2em 0}</style>';
+
+// CE's Google Benchmark site template (its etc/config/site-templates.yaml), which its Templates menu opens as
+// <site>/#<this>. The state stays in the fragment, so out of logs, like CE's own links.
+var GOOGLE_BENCHMARK_TEMPLATE =
+    "g:!((g:!((g:!((h:codeEditor,i:(filename:'1',fontScale:14,fontUsePx:'0',j:1,lang:c%2B%2B,source:'//+std::vector+vs+std::list:+summing+N+ints.%0A//+Edit+the+code+and+the+chart+re-runs.%0A%23include+%3Cbenchmark/benchmark.h%3E%0A%0A%23include+%3Clist%3E%0A%23include+%3Cvector%3E%0A%0Atemplate+%3Ctypename+Container%3E%0Astatic+void+Sum(benchmark::State%26+state)+%7B%0A++Container+c(state.range(0),+1)%3B%0A++for+(auto+_+:+state)+%7B%0A++++int+sum+%3D+0%3B%0A++++for+(int+x+:+c)+sum+%2B%3D+x%3B%0A++++benchmark::DoNotOptimize(sum)%3B%0A++%7D%0A%7D%0ABENCHMARK(Sum%3Cstd::vector%3Cint%3E%3E)%0A++++-%3ERange(64,+4096)%3B%0ABENCHMARK(Sum%3Cstd::list%3Cint%3E%3E)%0A++++-%3ERange(64,+4096)%3B%0A%0ABENCHMARK_MAIN()%3B%0A'),l:'5',n:'0',t:'0')),k:45,l:'4'),(g:!((h:benchmark,i:(compilationPanelShown:'0',compiler:g162,compilerOutShown:'0',fontScale:14,fontUsePx:'0',lang:c%2B%2B,libs:!((name:benchmark,ver:'162')),options:'-O2',source:1),l:'5',n:'0',t:'0')),k:55,l:'4')),l:'2')),version:4";
+
+// Only true once links go to CE, so only shown then.
+var NEW_HOME =
+    '<h1>Quick Bench now lives on Compiler Explorer</h1>' +
+    '<p>Saved Quick Bench links, and "open in Quick Bench" links from other sites, now open the benchmark on ' +
+    '<a href="' +
+    SITE +
+    '/">Compiler Explorer</a>, where you can edit and run it.</p>' +
+    '<p><strong>Start a new benchmark:</strong> in Compiler Explorer, choose <strong>Templates \u2192 Google ' +
+    'Benchmark</strong>. <a href="' +
+    SITE +
+    '/#' +
+    GOOGLE_BENCHMARK_TEMPLATE +
+    '">Try it now \u2192</a></p>' +
+    '<hr>';
+
+// Fred's own "Quick Bench is down" notice, which he served here once he'd shut it down.
+var FRED_NOTICE =
     '<p>Quick Bench was created and run by Fred Tingaud, who has decommissioned it. His note:</p>' +
     '<blockquote>' +
     '<p>After 9 years, Quick Bench is down.</p>' +
@@ -70,8 +91,7 @@ var PAGE_REST =
     '<p>If you want to use Quick Bench locally, ' +
     '<a href="https://github.com/FredTingaud/bench-runner">you can check it here</a>. ' +
     'It should still work, although containers with the latest compilers are not available.</p>' +
-    '</blockquote>' +
-    '</body></html>\n';
+    '</blockquote>';
 
 function redirect(location) {
     return {
@@ -95,7 +115,17 @@ function gone() {
 
 // postTo, if given, is where the page POSTs a #fragment link.
 function page(statusCode, statusDescription, cacheControl, postTo) {
-    var data = PAGE_START + (postTo && REDIRECT_ENABLED ? forwardFragment(postTo) : '') + PAGE_REST;
+    var data =
+        PAGE_START +
+        (postTo && REDIRECT_ENABLED ? forwardFragment(postTo) : '') +
+        PAGE_HEAD +
+        '<title>' +
+        (REDIRECT_ENABLED ? 'Quick Bench has moved to Compiler Explorer' : 'Quick Bench is down') +
+        '</title>' +
+        '</head><body>' +
+        (REDIRECT_ENABLED ? NEW_HOME : '') +
+        FRED_NOTICE +
+        '</body></html>\n';
     return {
         statusCode: statusCode,
         statusDescription: statusDescription,
@@ -118,7 +148,7 @@ function handler(event) {
     }
     var target = base + '/qb/';
     if (API.test(uri)) return gone();
-    // Short-lived, as the page will change to point at Compiler Explorer.
+    // Short-lived, so a change to the page shows up soon.
     if (HOME.test(uri)) return page(200, 'OK', 'public, max-age=300', target);
     var link = LINK.exec(uri);
     if (!link) return page(404, 'Not Found', 'public, max-age=300');

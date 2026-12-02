@@ -67,6 +67,15 @@ describe('redirect mode', () => {
             assert.ok(html.indexOf(FORWARD) > 0 && html.indexOf(FORWARD) < html.indexOf('</head>'));
         });
     }
+    it('says Compiler Explorer is the new home, ahead of Fred\'s notice', () => {
+        const html = handle('/').body.data;
+        assert.match(html, /<title>Quick Bench has moved to Compiler Explorer<\/title>/);
+        assert.ok(html.indexOf('<a href="https://godbolt.org/">Compiler Explorer</a>') < html.indexOf('<blockquote>'));
+    });
+    it('links to the Google Benchmark template, keeping its state in the fragment', () => {
+        const html = handle('/').body.data;
+        assert.match(html, /<a href="https:\/\/godbolt\.org\/#g:[^"<>\s]+">Try it now \u2192<\/a>/);
+    });
     it('only forwards from the home page', () => {
         assert.doesNotMatch(handle('/robots.txt').body.data, /<script/);
     });
@@ -82,6 +91,11 @@ describe('redirect mode', () => {
 
 describe('interstitial mode', () => {
     const handle = load(false);
+    it('only shows Fred\'s notice', () => {
+        const html = handle('/').body.data;
+        assert.match(html, /<title>Quick Bench is down<\/title>/);
+        assert.doesNotMatch(html, /Compiler Explorer/);
+    });
     it('does not forward #fragment links from the home page yet', () => {
         assert.doesNotMatch(handle('/').body.data, /<script/);
     });
