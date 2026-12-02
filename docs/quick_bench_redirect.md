@@ -16,10 +16,10 @@ Terraform: `terraform/quick_bench.tf`, using `terraform/modules/quick_bench_redi
 | anything else | 404, the home page | same |
 
 The home page is Fred's own "Quick Bench is down" notice, credited to him. In redirect mode a separate section above
-it says Quick Bench now lives on Compiler Explorer, linking to `<site>`, and links to CE's Google Benchmark
-site template (`<site>/#<its state>`, copied from CE's `etc/config/site-templates.yaml`). Saved links get a 503 rather than a 200 so
-nothing indexes or caches the page as their content; redirects carry `max-age=86400` so a mistake doesn't stay in
-browser caches forever. Query strings are dropped.
+it says Quick Bench now lives on Compiler Explorer, linking to `<site>`, and links to CE's Google Benchmark site
+template (`<site>/#<its state>`, copied from CE's `etc/config/site-templates.yaml`). Saved links get a 503 rather
+than a 200 so nothing indexes or caches the page as their content; redirects carry `max-age=86400` so a mistake
+doesn't stay in browser caches forever. Query strings are dropped.
 
 Old "open in Quick Bench" links (from C++ Insights, Build Bench and CE's own former button) put their code in
 `quick-bench.com/#<base64 JSON>`. The fragment never reaches the server. In redirect mode the home page carries a
