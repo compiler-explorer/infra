@@ -138,6 +138,18 @@ ce --env aarch64staging blue-green deploy gh-xxxx
 ce --env aarch64prod blue-green deploy gh-xxxx
 ```
 
+### Profile (benchmarks)
+
+The profile environments run benchmarks for prod, beta and staging. The prod release does not
+deploy profileprod, so deploy it with the same build **before** prod and beta, or benchmarks fail
+until it is:
+
+```bash
+ce --env profileprod blue-green deploy gh-xxxx
+```
+
+See `profile_execution.md`.
+
 ### GPU
 
 GPU has no staging environment. Deploy directly to prod, then run compiler discovery
