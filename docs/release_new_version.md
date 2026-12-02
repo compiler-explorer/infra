@@ -140,12 +140,14 @@ ce --env aarch64prod blue-green deploy gh-xxxx
 
 ### Profile (benchmarks)
 
-The profile environments run benchmarks for prod, beta and staging. The prod release does not
-deploy profileprod, so deploy it with the same build **before** prod and beta, or benchmarks fail
-until it is:
+The profile environments run benchmarks for prod, beta and staging. Deploying prod does not
+deploy profileprod, so deploy it by hand with the same build **before** prod and beta. With no
+profileprod host running, every benchmark times out. Clean up its old colour once prod is out:
 
 ```bash
 ce --env profileprod blue-green deploy gh-xxxx
+# deploy prod and beta, then:
+ce --env profileprod blue-green cleanup
 ```
 
 See `profile_execution.md`.
