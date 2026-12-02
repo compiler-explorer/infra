@@ -2,7 +2,7 @@
 # Sourced when running in profilestaging mode
 export BRANCH=profilestaging
 export NODE_ENV=production
-export CE_PROP_ENV="${CE_PROP_ENV} --env ${BRANCH} --debug"
+export CE_PROP_ENV="${CE_PROP_ENV} --env ${BRANCH}"
 
 # Profile hosts run perf with CAP_PERFMON outside nsjail, so kernel.perf_event_paranoid stays at 4 and
 # nothing inside the jail can open a counter. CAP_PERFMON lets whatever runs as CE_USER watch every
