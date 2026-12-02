@@ -263,6 +263,7 @@ libraries:
       targets:
       - 0.7.0
       - 0.8.0
+      - 0.8.1
       type: github
     async_simple:
       build_type: none
