@@ -64,6 +64,16 @@ resource "aws_cloudfront_distribution" "redirect" {
     }
   }
 
+  // Paths only ever hold Quick Bench ids: old links' code is in the #fragment, which never reaches CloudFront.
+  dynamic "logging_config" {
+    for_each = var.log_bucket == null ? [] : [var.log_bucket]
+    content {
+      include_cookies = false
+      bucket          = logging_config.value
+      prefix          = var.log_prefix
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"

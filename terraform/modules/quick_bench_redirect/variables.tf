@@ -59,3 +59,15 @@ variable "adopted_legacy_target" {
   })
   default = null
 }
+
+variable "log_bucket" {
+  description = "S3 bucket domain (<bucket>.s3.amazonaws.com) for CloudFront standard access logs, or null for none"
+  type        = string
+  default     = null
+}
+
+variable "log_prefix" {
+  description = "Key prefix for the access logs"
+  type        = string
+  default     = "cloudfront-quick-bench/"
+}

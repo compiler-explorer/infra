@@ -40,6 +40,10 @@ A leading `/<environment>` from `environments` (default `staging` and `beta`) is
 deployment: `/staging/q/<id>` goes to `<site>/staging/qb/<id>`, and `/staging#<state>` POSTs to
 `<site>/staging/qb/`. The rest of the path is handled as above, so `/staging/robots.txt` is a 404.
 
+Access logs go to `s3://compiler-explorer-logs/cloudfront-quick-bench/` (`log_bucket`, `log_prefix`), kept for a
+month like the other logs there. They only ever hold ids, since fragments never reach the server. They're kept out of
+`cloudfront/`, so the Athena `cloudfront_logs` table and its saved queries don't count quick-bench.com traffic.
+
 ## Hostnames
 
 One distribution serves `qb.compiler-explorer.com`, `quick-bench.com` and `www.quick-bench.com`
