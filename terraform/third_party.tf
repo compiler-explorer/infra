@@ -90,3 +90,52 @@ resource "aws_iam_role_policy" "ce_explain" {
   role   = module.oidc_repo_explain.role.name
   policy = data.aws_iam_policy_document.ce_explain.json
 }
+
+# compiler-explorer's post_deploy_check runs `ce builds check_hashes` on a GitHub-hosted runner. It gets this
+# short-lived, read-only role rather than the long-lived `github` user keys, as it runs infra main and unpinned
+# Python dependencies. Any branch push in the repo deploys, so any branch may assume it; pull requests may not.
+module "oidc_repo_ce_post_deploy_check" {
+  source = "github.com/philips-labs/terraform-aws-github-oidc?ref=v0.8.1"
+
+  openid_connect_provider_arn = module.oidc_provider.openid_connect_provider.arn
+  repo                        = "compiler-explorer/compiler-explorer"
+  role_name                   = "ce-post-deploy-check"
+
+  default_conditions = ["deny_pull_request"]
+  conditions = [{
+    test     = "StringLike"
+    variable = "token.actions.githubusercontent.com:sub"
+    values   = ["repo:compiler-explorer/compiler-explorer:ref:refs/heads/*"]
+  }]
+}
+
+data "aws_iam_policy_document" "ce_post_deploy_check" {
+  statement {
+    sid       = "ListReleases"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.compiler-explorer.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["dist/*"]
+    }
+  }
+  statement {
+    sid       = "ReadReleases"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.compiler-explorer.arn}/dist/*"]
+  }
+  # Without ListBucket, HeadObject on a missing key returns 403 rather than 404, and check_hashes only treats 404
+  # as "not uploaded yet", so every newly named static file would fail the check.
+  statement {
+    sid       = "ReadCdn"
+    actions   = ["s3:ListBucket", "s3:GetObject"]
+    resources = [aws_s3_bucket.ce-cdn-net.arn, "${aws_s3_bucket.ce-cdn-net.arn}/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "ce_post_deploy_check" {
+  name   = "s3-read"
+  role   = module.oidc_repo_ce_post_deploy_check.role.name
+  policy = data.aws_iam_policy_document.ce_post_deploy_check.json
+}
