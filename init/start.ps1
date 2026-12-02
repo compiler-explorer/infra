@@ -1,3 +1,11 @@
+# ConfigureFirewall pins the allowlisted hostnames in the hosts file to whatever they resolve to,
+# and the hosts file survives a reboot. On an instance that is stopped and started rather than
+# replaced (the Windows runner) every later boot would otherwise reuse the first boot's
+# addresses, s3.amazonaws.com included, and the ping below never finishes once S3 retires that
+# address. Start from an empty file so each boot resolves afresh.
+Set-Content -Path "C:\Windows\System32\drivers\etc\hosts" -Value "# Rewritten at every boot by init/start.ps1" -Encoding ascii
+Clear-DnsClientCache
+
 do {
   $ping = test-connection -comp "s3.amazonaws.com" -count 1 -Quiet
 } until ($ping)
