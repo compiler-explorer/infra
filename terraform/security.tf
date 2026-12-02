@@ -526,6 +526,32 @@ resource "aws_iam_policy" "AccessCeParams" {
   policy      = data.aws_iam_policy_document.AccessCeParams.json
 }
 
+// Attached to the ce-ci runner roles (compiler-explorer/ce-ci data-infra-policies.tf)
+data "aws_iam_policy_document" "CeCiRunnerParameterAccess" {
+  statement {
+    sid     = "OnlyRunnerParameters"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter*"]
+    not_resources = [
+      "arn:aws:ssm:us-east-1:052730242331:parameter/github-action-runners/ce-ci/*/runners/*",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/conanpwd",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/smbserverProd",
+    ]
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "CeCiRunnerParameterAccess" {
+  name        = "CeCiRunnerParameterAccess"
+  description = "Limits CI runners to the parameters they use"
+  policy      = data.aws_iam_policy_document.CeCiRunnerParameterAccess.json
+}
+
 data "aws_iam_policy_document" "ReadS3Minimal" {
   statement {
     actions = ["s3:Get*"]
