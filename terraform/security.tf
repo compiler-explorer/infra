@@ -526,6 +526,34 @@ resource "aws_iam_policy" "AccessCeParams" {
   policy      = data.aws_iam_policy_document.AccessCeParams.json
 }
 
+// Attached to the ce-ci runner roles (compiler-explorer/ce-ci data-infra-policies.tf)
+data "aws_iam_policy_document" "DenyAdminParams" {
+  statement {
+    sid     = "NoAdminParameters"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter*"]
+    resources = [
+      "arn:aws:ssm:us-east-1:052730242331:parameter/admin",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/admin/*",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/ce",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/ce/*",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/ce-hub-bot-priv-key",
+    ]
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "DenyAdminParams" {
+  name        = "DenyAdminParams"
+  description = "Stops a role reading admin parameters and secrets"
+  policy      = data.aws_iam_policy_document.DenyAdminParams.json
+}
+
 data "aws_iam_policy_document" "ReadS3Minimal" {
   statement {
     actions = ["s3:Get*"]
