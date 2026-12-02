@@ -790,7 +790,7 @@ def test_writebuildscript_release_uses_cmake_release_plus_g(tmp_path, requests_m
     assert builder.current_buildparameters_obj["buildtype"] == "Release"
 
 
-def test_writebuildscript_msvc_release_keeps_the_per_config_flags(tmp_path, requests_mock):
+def test_writebuildscript_msvc_release_keeps_cmakes_release_flags(tmp_path, requests_mock):
     _, script = _write_buildscript_for(
         tmp_path,
         requests_mock,
@@ -803,8 +803,10 @@ def test_writebuildscript_msvc_release_keeps_the_per_config_flags(tmp_path, requ
         compiler_props={"libPath": "C:/msvc/lib/x64", "includePath": "C:/msvc/include"},
     )
     assert "-DCMAKE_BUILD_TYPE=Release" in script
-    assert "-DCMAKE_CXX_FLAGS_RELEASE=" in script
-    assert "-DCMAKE_C_FLAGS_RELEASE=" in script
+    assert "CMAKE_CXX_FLAGS_RELEASE" not in script
+    assert "CMAKE_C_FLAGS_RELEASE" not in script
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert "-g" not in cxx_flags
 
 
 def test_writebuildscript_release_make_library_gets_release_flags(tmp_path, requests_mock):
