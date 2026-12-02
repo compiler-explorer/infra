@@ -105,7 +105,6 @@ COMPILER_LANGUAGES = [
     "vb",
     "vyper",
     "wasm",
-    "ylc",
     "yul",
     "zig",
 ]

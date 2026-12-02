@@ -113,7 +113,6 @@ class NightlyVersions:
     vb: dict[str, dict[str, Any]] = defaultdict(lambda: {})
     vyper: dict[str, dict[str, Any]] = defaultdict(lambda: {})
     wasm: dict[str, dict[str, Any]] = defaultdict(lambda: {})
-    ylc: dict[str, dict[str, Any]] = defaultdict(lambda: {})
     yul: dict[str, dict[str, Any]] = defaultdict(lambda: {})
     zig: dict[str, dict[str, Any]] = defaultdict(lambda: {})
 
@@ -214,7 +213,6 @@ class NightlyVersions:
             [self.vb, _] = compilers_and_libraries_or_empty("vb", self.logger, platform, False)
             [self.vyper, _] = compilers_and_libraries_or_empty("vyper", self.logger, platform, False)
             [self.wasm, _] = compilers_and_libraries_or_empty("wasm", self.logger, platform, False)
-            [self.ylc, _] = compilers_and_libraries_or_empty("ylc", self.logger, platform, False)
             [self.yul, _] = compilers_and_libraries_or_empty("yul", self.logger, platform, False)
             [self.zig, _] = compilers_and_libraries_or_empty("zig", self.logger, platform, False)
 
@@ -350,7 +348,6 @@ class NightlyVersions:
         self.collect_compiler_ids_for(ids, exe, self.vb)
         self.collect_compiler_ids_for(ids, exe, self.vyper)
         self.collect_compiler_ids_for(ids, exe, self.wasm)
-        self.collect_compiler_ids_for(ids, exe, self.ylc)
         self.collect_compiler_ids_for(ids, exe, self.yul)
         self.collect_compiler_ids_for(ids, exe, self.zig)
 
