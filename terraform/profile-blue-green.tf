@@ -166,6 +166,12 @@ locals {
     profileprod    = "CeProfileProdRole"
     profilestaging = "CeProfileStagingRole"
   }
+  # Only the parameters init/start.sh and the server read at start-up, not every CE secret.
+  profile_startup_parameters = [
+    "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/logDestHost",
+    "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/logDestPort",
+    "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/sentryDsn",
+  ]
 }
 
 resource "aws_iam_role" "CeProfile" {
@@ -199,15 +205,25 @@ data "aws_iam_policy_document" "CeProfileWorker" {
     actions   = ["s3:PutObject"]
     resources = ["arn:aws:s3:::storage.godbolt.org/cache/temp/*"]
   }
-  # Only the parameters init/start.sh and the server read at start-up, not every CE secret.
   statement {
-    sid     = "ReadStartupParameters"
-    actions = ["ssm:GetParameter", "ssm:GetParameters"]
-    resources = [
-      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/logDestHost",
-      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/logDestPort",
-      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/sentryDsn",
-    ]
+    sid       = "ReadStartupParameters"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters"]
+    resources = local.profile_startup_parameters
+  }
+  # AmazonSSMManagedInstanceCore (attached below for Run Command) and our CloudWatchAgentServerPolicy
+  # both allow ssm:GetParameter on "*", which would hand root on the box every CE parameter,
+  # secrets included.
+  statement {
+    sid           = "NoOtherParameters"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter*"]
+    not_resources = local.profile_startup_parameters
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
   }
 }
 
@@ -234,6 +250,13 @@ resource "aws_iam_role_policy_attachment" "CeProfile_attach_CloudWatchAgentServe
   for_each   = local.profile_worker_queues
   role       = aws_iam_role.CeProfile[each.key].name
   policy_arn = data.aws_iam_policy.CloudWatchAgentServerPolicy.arn
+}
+
+# Run Command and Session Manager, for looking at a host without SSH.
+resource "aws_iam_role_policy_attachment" "CeProfile_attach_AmazonSSMManagedInstanceCore" {
+  for_each   = local.profile_worker_queues
+  role       = aws_iam_role.CeProfile[each.key].name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
 # Profile hosts are not in the shared CompilerExplorer group: they only answer the ALB and the
