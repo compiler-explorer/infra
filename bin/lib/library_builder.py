@@ -86,6 +86,21 @@ _compiler_support_output: dict[str, Any] = defaultdict(lambda: [])
 GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
 
+def x86_32_arch_flag(compiler_type: str | None) -> str:
+    """Flags selecting a 32-bit x86 target for a library build.
+
+    gcc is pinned to i586 rather than its i386 default: i386 has no inline atomics, so every std::atomic access
+    becomes a call to libatomic (__atomic_fetch_add_4 and friends). A static library built that way cannot be
+    linked without an extra -latomic, which users linking against the package do not pass. i586 is the oldest
+    target with inline 4 and 8 byte atomics (cmpxchg8b).
+    """
+    if compiler_type in ("clang", "win32-mingw-clang"):
+        return "-m32"
+    if not compiler_type or compiler_type in ("gcc", "win32-mingw-gcc"):
+        return "-march=i586 -m32"
+    return ""
+
+
 def _quote(string: str) -> str:
     return f'"{string}"'
 
@@ -895,10 +910,7 @@ class LibraryBuilder:
                     if os.path.exists(f"{toolchain}/lib32"):
                         libparampaths.append(f"{toolchain}/lib32")
 
-                    if compilerType == "clang" or compilerType == "win32-mingw-clang":
-                        archflag = "-m32"
-                    elif not compilerType or compilerType == "gcc" or compilerType == "win32-mingw-gcc":
-                        archflag = "-march=i386 -m32"
+                    archflag = x86_32_arch_flag(compilerType)
 
             rpathflags = ""
             ldflags = ""
