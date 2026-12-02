@@ -13,3 +13,6 @@ export CE_PROP_ENV="${CE_PROP_ENV} --env ${BRANCH} --debug"
 install -d -o root -g "${CE_USER}" -m 0750 /var/lib/ce-perf
 install -o root -g "${CE_USER}" -m 0750 "/usr/lib/linux-tools/$(uname -r)/perf" /var/lib/ce-perf/perf
 setcap cap_perfmon+ep /var/lib/ce-perf/perf
+# So an admin logged in as ubuntu can run it as the server would. ubuntu already has passwordless sudo,
+# so this grants nothing new.
+usermod -aG "${CE_USER}" ubuntu
