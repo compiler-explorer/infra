@@ -1015,6 +1015,10 @@ class LibraryBuilder:
                 ]
 
                 if self.platform == LibraryPlatform.Windows:
+                    # PowerShell splits an unquoted argument that starts with "-" at its first ".", so
+                    # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 reaches CMake as "...=3" and ".5". Quote every
+                    # word; an entry may hold several arguments separated by spaces.
+                    expanded_cmake_args = [" ".join(f'"{word}"' for word in arg.split()) for arg in expanded_cmake_args]
                     if compilerexecc:
                         expanded_cmake_args = expanded_cmake_args + ["-D", f'"CMAKE_C_COMPILER={compilerexecc}"']
                     expanded_cmake_args = expanded_cmake_args + ["-D", f'"CMAKE_CXX_COMPILER={compilerexe}"']

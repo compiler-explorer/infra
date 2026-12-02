@@ -559,7 +559,7 @@ def test_writebuildscript_without_needs_multi_leaves_paths_alone(_mock_multiarch
     assert "INCLUDE_PATH" not in script
 
 
-def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files):
+def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files, extra_cmake_arg=()):
     source = tmp_path / "src"
     for name in source_files:
         (source / name).parent.mkdir(parents=True, exist_ok=True)
@@ -570,6 +570,7 @@ def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_file
     build_config = create_test_build_config()
     build_config.lib_type = lib_type
     build_config.staticliblink = [] if lib_type == "headeronly" else ["testlib"]
+    build_config.extra_cmake_arg = list(extra_cmake_arg)
     builder = LibraryBuilder(
         mock.Mock(spec_set=Logger),
         "cpp",
@@ -625,6 +626,20 @@ def test_windows_compiled_library_cmake_steps_unchanged(tmp_path, requests_mock)
     assert "Copy-Item" not in script
     assert "Get-Content -Tail 200 cecmakelog.txt; exit 1 }" in script
     assert "Get-Content -Tail 200 ceinstall_0.txt; exit 1 }" in script
+
+
+def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
+    """Unquoted, PowerShell would pass -DCMAKE_POLICY_VERSION_MINIMUM=3.5 to CMake as "...=3" and ".5"."""
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+    )
+    assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
+    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
+    assert " -DCMAKE_POLICY_VERSION_MINIMUM" not in script
 
 
 def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
