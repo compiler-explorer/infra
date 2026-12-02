@@ -110,6 +110,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "compiler-explorer-logs" {
     # Keep only one month of these logs (See the privacy policy in the compiler explorer project)
     for_each = {
       cloudfront     = "cloudfront"
+      quick-bench    = "cloudfront-quick-bench"
       elb            = "elb"
       elb-internal   = "elb-internal"
       athena-results = "athena-results"

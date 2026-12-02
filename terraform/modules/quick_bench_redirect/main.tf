@@ -64,6 +64,17 @@ resource "aws_cloudfront_distribution" "redirect" {
     }
   }
 
+  // Logs hold the path and query string. No Quick Bench link carries anything in the query (old links' code is in
+  // the #fragment, which never reaches CloudFront), and godbolt.org's own logs already record query strings.
+  dynamic "logging_config" {
+    for_each = var.log_bucket == null ? [] : [var.log_bucket]
+    content {
+      include_cookies = false
+      bucket          = logging_config.value
+      prefix          = var.log_prefix
+    }
+  }
+
   restrictions {
     geo_restriction {
       restriction_type = "none"

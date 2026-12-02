@@ -8,4 +8,8 @@ module "quick-bench-redirect" {
   redirect_enabled = true
 
   adopted_domains = ["quick-bench.com", "www.quick-bench.com"]
+
+  // Kept apart from cloudfront/, so the Athena cloudfront_logs queries stay godbolt.org's; s3.tf gives them the same
+  // one-month retention.
+  log_bucket = "compiler-explorer-logs.s3.amazonaws.com"
 }
