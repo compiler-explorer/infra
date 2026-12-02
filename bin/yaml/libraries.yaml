@@ -425,6 +425,10 @@ libraries:
       - -DBENCHMARK_ENABLE_TESTING=off
       - -DHAVE_STD_REGEX=1
       - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+      # From 1.4.1 the project installs benchmark_main too. Windows builds always run cmake --install, which
+      # fails unless every installed target has been built, not just benchmark.
+      make_targets:
+      - all
       make_utility: ninja
       repo: google/benchmark
       subdir: google-benchmark
