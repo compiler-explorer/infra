@@ -5,7 +5,6 @@ locals {
   gpu_image_id            = "ami-04e575ca7b2688e2b"
   aarch64prod_image_id    = "ami-09883176bff915b16"
   aarch64staging_image_id = "ami-09883176bff915b16"
-  # Needs an image baked with infra#2702 (the profile site files and CAP_PERFMON perf).
   profileprod_image_id    = "ami-0f01bf0bb729c79a1"
   profilestaging_image_id = "ami-0f01bf0bb729c79a1"
   winprod_image_id        = "ami-0b0826bc65a0426b3"
@@ -42,34 +41,42 @@ locals {
     # Dedicated benchmarking hosts: one thread per core, so a benchmark never shares its core
     # with another hyperthread (that cost 40-65% when the sibling was busy).
     profileprod = {
-      image_id      = local.profileprod_image_id
-      instance_type = "c8i.xlarge"
-      cpu_options   = { core_count = 2, threads_per_core = 1 }
+      image_id         = local.profileprod_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = aws_iam_instance_profile.CeProfile["profileprod"].arn
+      security_group   = aws_security_group.ProfileWorker.id
     }
     profilestaging = {
-      image_id      = local.profilestaging_image_id
-      instance_type = "c8i.xlarge"
-      cpu_options   = { core_count = 2, threads_per_core = 1 }
+      image_id         = local.profilestaging_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = aws_iam_instance_profile.CeProfile["profilestaging"].arn
+      security_group   = aws_security_group.ProfileWorker.id
     }
 
-    // Windows machines - ensure the key starts with "win"
+    // Windows machines
     wintest = {
-      image_id      = local.wintest_image_id
-      instance_type = "c5ad.large"
+      image_id         = local.wintest_image_id
+      instance_type    = "c5ad.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
     winstaging = {
-      image_id      = local.winstaging_image_id
-      instance_type = "m6i.large"
+      image_id         = local.winstaging_image_id
+      instance_type    = "m6i.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
     winprod = {
-      image_id      = local.winprod_image_id
-      instance_type = "m6i.large"
+      image_id         = local.winprod_image_id
+      instance_type    = "m6i.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
 
     // CE Router instances for compilation routing
     router = {
-      image_id      = local.ce_router_image_id
-      instance_type = "t4g.medium"
+      image_id         = local.ce_router_image_id
+      instance_type    = "t4g.medium"
+      instance_profile = aws_iam_instance_profile.CeRouterRole.arn
     }
   }
 }
@@ -82,12 +89,7 @@ resource "aws_launch_template" "ce" {
   ebs_optimized = true
 
   iam_instance_profile {
-    arn = (
-      startswith(each.key, "win") ? aws_iam_instance_profile.CompilerExplorerWindowsRole.arn :
-      each.key == "router" ? aws_iam_instance_profile.CeRouterRole.arn :
-      contains(keys(aws_iam_instance_profile.CeProfile), each.key) ? aws_iam_instance_profile.CeProfile[each.key].arn :
-      aws_iam_instance_profile.CompilerExplorerRole.arn
-    )
+    arn = lookup(each.value, "instance_profile", aws_iam_instance_profile.CompilerExplorerRole.arn)
   }
 
   dynamic "cpu_options" {
@@ -98,12 +100,10 @@ resource "aws_launch_template" "ce" {
     }
   }
 
-  image_id = each.value.image_id
-  key_name = "mattgodbolt"
-  vpc_security_group_ids = [
-    contains(keys(local.profile_worker_queues), each.key) ? aws_security_group.ProfileWorker.id : aws_security_group.CompilerExplorer.id
-  ]
-  instance_type = each.value.instance_type
+  image_id               = each.value.image_id
+  key_name               = "mattgodbolt"
+  vpc_security_group_ids = [lookup(each.value, "security_group", aws_security_group.CompilerExplorer.id)]
+  instance_type          = each.value.instance_type
   metadata_options {
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
