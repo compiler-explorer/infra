@@ -54,6 +54,16 @@ for (const redirectEnabled of [false, true]) {
         for (const uri of ['/quick', `/quick/${ID}`, '/quick-env', '/quick-env/']) {
             it(`answers the old API path ${uri} with 410`, () => assert.equal(handle(uri).statusCode, 410));
         }
+        it('sends /favicon.ico to CE\'s favicon', () => {
+            const response = handle('/favicon.ico');
+            assert.equal(response.statusCode, 301);
+            assert.equal(response.headers.location.value, 'https://static.ce-cdn.net/favicon.ico');
+        });
+        it('names CE\'s favicon in the page head', () => {
+            const html = handle('/').body.data;
+            const link = html.indexOf('<link rel="icon" href="https://static.ce-cdn.net/favicon.ico">');
+            assert.ok(link > 0 && link < html.indexOf('</head>'));
+        });
     });
 }
 
