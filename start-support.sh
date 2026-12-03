@@ -222,7 +222,9 @@ check_sandbox_preconditions() {
 # namespace, so it doesn't reach the sandboxes, which each get a fresh one. Containers usually start with it at 0
 # already, and may not allow changing it, so only lower it when it is above 80.
 allow_unprivileged_http_port() {
-    if (($(sysctl -n net.ipv4.ip_unprivileged_port_start) > 80)); then
+    local current
+    current=$(sysctl -n net.ipv4.ip_unprivileged_port_start)
+    if ((current > 80)); then
         sysctl -w net.ipv4.ip_unprivileged_port_start=80
     fi
 }

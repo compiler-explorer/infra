@@ -629,8 +629,8 @@ function BlockSmbExceptServer {
 function DisableNginx {
     if (Get-Service -Name "nginx" -ErrorAction SilentlyContinue) {
         Write-Host "Stopping and disabling nginx"
-        Stop-Service -Name "nginx" -Force
-        Set-Service -Name "nginx" -StartupType Disabled
+        Stop-Service -Name "nginx" -Force -ErrorAction Stop
+        Set-Service -Name "nginx" -StartupType Disabled -ErrorAction Stop
     }
 }
 
