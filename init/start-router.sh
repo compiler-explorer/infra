@@ -9,7 +9,7 @@ LOG_DEST_HOST=$(get_conf /compiler-explorer/logDestHostRouter)
 LOG_DEST_PORT=$(get_conf /compiler-explorer/logDestPortRouter)
 
 install_ce_router
-redirect_http_port 10240
+allow_unprivileged_http_port
 cd /infra/.deploy
 
 # shellcheck disable=SC2086
@@ -20,5 +20,6 @@ exec sudo -u ${CE_USER} -H --preserve-env=NODE_ENV -- \
     /opt/node/bin/node \
     -- index.js \
     --env "${ENV}" \
+    --port 80 \
     --logHost "${LOG_DEST_HOST}" \
     --logPort "${LOG_DEST_PORT}"

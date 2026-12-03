@@ -22,7 +22,6 @@ apt-get install -y \
     gawk \
     gcc \
     gnat \
-    iptables \
     jq \
     libapparmor-dev \
     libdatetime-perl \

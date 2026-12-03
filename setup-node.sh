@@ -26,7 +26,6 @@ apt-get install -y \
     gawk \
     gcc \
     gnat \
-    iptables \
     jq \
     libapparmor-dev \
     libcap2-bin \

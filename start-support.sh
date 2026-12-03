@@ -217,15 +217,14 @@ check_sandbox_preconditions() {
 }
 
 # The load balancer, its health checks and our own scripts reach the app on port 80, but the app runs as an
-# unprivileged user on a higher port. Redirect port 80 to it, both for traffic arriving from the network and for
-# requests made on the instance itself. Checking for each rule first means running this again on a restart doesn't
-# add duplicates.
-redirect_http_port() {
-    local port="$1"
-    iptables -t nat -C PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports "${port}" 2>/dev/null \
-        || iptables -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports "${port}"
-    iptables -t nat -C OUTPUT -o lo -p tcp --dport 80 -j REDIRECT --to-ports "${port}" 2>/dev/null \
-        || iptables -t nat -A OUTPUT -o lo -p tcp --dport 80 -j REDIRECT --to-ports "${port}"
+# unprivileged user. Let unprivileged processes bind ports from 80 up, so the app can listen on port 80 itself
+# without a proxy or NAT in front of it. Ports below 80, such as SSH, stay privileged. The setting is per network
+# namespace, so it doesn't reach the sandboxes, which each get a fresh one. Containers usually start with it at 0
+# already, and may not allow changing it, so only lower it when it is above 80.
+allow_unprivileged_http_port() {
+    if (($(sysctl -n net.ipv4.ip_unprivileged_port_start) > 80)); then
+        sysctl -w net.ipv4.ip_unprivileged_port_start=80
+    fi
 }
 
 install_ce_router() {

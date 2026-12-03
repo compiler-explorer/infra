@@ -271,7 +271,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 #### CE Router Components
 - **CE Router ASGs**: Dedicated Auto Scaling Groups per environment (prod, beta, staging)
 - **Instance Types**: t4g.medium, m7g.medium (ARM-based for efficiency)
-- **Technology Stack**: Node.js application, on port 80 through an iptables redirect
+- **Technology Stack**: Node.js application listening on port 80 directly
 - **Scaling**: CPU-based auto-scaling (1-20 instances for prod, 1-10 for beta/staging)
 
 #### Hybrid Routing Strategy

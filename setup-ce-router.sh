@@ -13,14 +13,13 @@ export LOG_DEST_HOST_PARAM="/compiler-explorer/logDestHostRouter"
 export LOG_DEST_PORT_PARAM="/compiler-explorer/logDestPortRouter"
 
 export APP_JOB=ce_router
-export APP_PORT=10240
+export APP_PORT=80
 
 "${DIR}/setup-common.sh"
 
 apt-get -y update
 apt-get -y install \
     curl \
-    iptables \
     jq
 
 # Install Node.js (arm64 build matches the Lambda runtime major)

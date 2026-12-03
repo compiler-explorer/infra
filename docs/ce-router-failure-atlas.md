@@ -28,7 +28,7 @@ Findings are marked by confidence:
 flowchart TD
     U[Browser / API client] -->|POST .../compile| CF[CloudFront<br/>origin_read_timeout 60s]
     CF -->|default_cache_behavior<br/>POST not cached| ALB[ALB :443<br/>idle_timeout 60s]
-    ALB -->|listener rule<br/>path-pattern match| R[ce-router :80, redirected to :10240<br/>timeoutSeconds 60<br/>body limit 16MB]
+    ALB -->|listener rule<br/>path-pattern match| R[ce-router :80<br/>timeoutSeconds 60<br/>body limit 16MB]
     ALB -.->|rule disabled<br/>killswitch| INST[Env instance TG<br/>legacy direct path]
 
     R -->|1. generate guid| R
