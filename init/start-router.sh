@@ -9,6 +9,7 @@ LOG_DEST_HOST=$(get_conf /compiler-explorer/logDestHostRouter)
 LOG_DEST_PORT=$(get_conf /compiler-explorer/logDestPortRouter)
 
 install_ce_router
+redirect_http_port 10240
 cd /infra/.deploy
 
 # shellcheck disable=SC2086

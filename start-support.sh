@@ -216,6 +216,18 @@ check_sandbox_preconditions() {
     return "${failed}"
 }
 
+# The load balancer, its health checks and our own scripts reach the app on port 80, but the app runs as an
+# unprivileged user on a higher port. Redirect port 80 to it, both for traffic arriving from the network and for
+# requests made on the instance itself. Checking for each rule first means running this again on a restart doesn't
+# add duplicates.
+redirect_http_port() {
+    local port="$1"
+    iptables -t nat -C PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports "${port}" 2>/dev/null \
+        || iptables -t nat -A PREROUTING -p tcp --dport 80 -j REDIRECT --to-ports "${port}"
+    iptables -t nat -C OUTPUT -o lo -p tcp --dport 80 -j REDIRECT --to-ports "${port}" 2>/dev/null \
+        || iptables -t nat -A OUTPUT -o lo -p tcp --dport 80 -j REDIRECT --to-ports "${port}"
+}
+
 install_ce_router() {
     local latest_version
 

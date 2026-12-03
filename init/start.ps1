@@ -623,11 +623,21 @@ function BlockSmbExceptServer {
     netsh advfirewall firewall add rule name="Block SMB out except $SmbServer" dir=out protocol=TCP remoteport=139,445 remoteip="$except" action=block enable=yes
 }
 
+# Images built before nginx was removed still start it as a service on port 80, which is where Compiler Explorer
+# listens now. Startup.ps1 runs this script from the latest infra on every boot, so stop nginx here rather than
+# wait for every image to be rebuilt.
+function DisableNginx {
+    if (Get-Service -Name "nginx" -ErrorAction SilentlyContinue) {
+        Write-Host "Stopping and disabling nginx"
+        Stop-Service -Name "nginx" -Force
+        Set-Service -Name "nginx" -StartupType Disabled
+    }
+}
+
 function ConfigureFirewall {
     netsh advfirewall firewall add rule name="TCP Port 80" dir=in action=allow protocol=TCP localport=80 enable=yes
     netsh advfirewall firewall add rule name="TCP Port 80" dir=out action=allow protocol=TCP localport=80 enable=yes
 
-    netsh advfirewall firewall add rule name="allow nginx all" dir=out program="c:\nginx\nginx.exe" action=allow enable=yes
     netsh advfirewall firewall add rule name="allow node all" dir=in program="C:\Program Files\nodejs\node.exe" action=allow enable=yes
 
     netsh advfirewall firewall add rule name="agent-windows all out" dir=out program="C:\Program Files\Grafana Agent\agent-windows-amd64.exe" action=allow enable=yes
@@ -693,6 +703,7 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/compiler-explorer/wind
 $loghost = GetLogHost
 $logport = GetLogPort
 
+DisableNginx
 ConfigureFirewall
 
 if ($CE_ENV -eq "winrunner") {

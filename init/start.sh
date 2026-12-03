@@ -22,6 +22,7 @@ else
     INSTANCE_COLOR_ARG=""
 fi
 
+redirect_http_port 10240
 setup_cgroups
 mount_opt
 mount_nosym
