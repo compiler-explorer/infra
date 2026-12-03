@@ -27,6 +27,7 @@ from lib.library_builder import (
     match_conan_settings,
     match_failed_build,
     multiarch_env,
+    x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
 
@@ -1636,3 +1637,21 @@ def test_is_already_uploaded_returns_false_when_hash_missing_from_bulk(requests_
     requests_mock.get(SEARCH_URL, json={"hash1": {"settings": _matched_settings_dict()}})
     requests_mock.get(_ANNOTATIONS_BULK_URL, json=[])
     assert builder.is_already_uploaded("/tmp/buildfolder") is False
+
+
+@pytest.mark.parametrize("compiler_type", [None, "", "gcc", "win32-mingw-gcc"])
+def test_x86_32_arch_flag_gcc_has_inline_atomics(compiler_type):
+    """i386 has no inline atomics, which leaves undefined __atomic_* references in the static library."""
+    flag = x86_32_arch_flag(compiler_type)
+    assert "-m32" in flag
+    assert "-march=i386" not in flag
+    assert "-march=i586" in flag
+
+
+@pytest.mark.parametrize("compiler_type", ["clang", "win32-mingw-clang"])
+def test_x86_32_arch_flag_clang_uses_its_default_arch(compiler_type):
+    assert x86_32_arch_flag(compiler_type) == "-m32"
+
+
+def test_x86_32_arch_flag_other_compilers_get_no_flag():
+    assert not x86_32_arch_flag("nvcc")
