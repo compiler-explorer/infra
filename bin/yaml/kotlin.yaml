@@ -53,6 +53,7 @@ compilers:
       - 2.4.10
       - 2.4.20
       - 2.4.21
+      - 2.5.0
 
 tools:
   kotlin-maven:
