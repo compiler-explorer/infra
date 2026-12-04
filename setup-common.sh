@@ -176,45 +176,6 @@ if \$programname == 'rsyslogd' and (\$msg contains 'write error' or \$msg contai
 *.*          @${LOG_DEST_HOST}:${LOG_DEST_PORT}
 RSYSLOG_EOF
 service rsyslog restart
-pushd /tmp
-
-if [ "$ARCH" == 'amd64' ]; then
-  curl -sL 'https://github.com/papertrail/remote_syslog2/releases/download/v0.21/remote_syslog_linux_amd64.tar.gz' | tar zxf -
-else
-  curl -sL 'https://github.com/papertrail/remote_syslog2/releases/download/v0.21/remote_syslog_linux_arm64.tar.gz' | tar zxf -
-fi
-
-cp remote_syslog/remote_syslog /usr/local/bin/
-popd
-
-cat >/etc/log_files.yml <<EOF
-files:
-    - /var/log/nginx/*.err
-exclude_patterns:
-    - smbd_calculate_access_mask_fsp
-destination:
-    host: ${LOG_DEST_HOST}
-    port: ${LOG_DEST_PORT}
-    protocol: tls
-EOF
-
-cat >/lib/systemd/system/remote-syslog.service <<EOF
-[Unit]
-Description=remote_syslog2
-Documentation=https://github.com/papertrail/remote_syslog2
-After=network-online.target
-
-[Service]
-ExecStartPre=/usr/bin/test -e /etc/log_files.yml
-ExecStart=/usr/local/bin/remote_syslog -D
-Restart=always
-User=root
-Group=root
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl enable remote-syslog
 
 cp /infra/init/log-instance-id.service /lib/systemd/system/log-instance-id.service
 systemctl enable log-instance-id
