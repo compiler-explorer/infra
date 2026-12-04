@@ -67,6 +67,18 @@ function ConfigureConan {
     conan user ce -p -r=ceserver
 }
 
+# Runners are not ephemeral, so a later job can land on an instance that has already run one. A temporary library
+# install is removed with a best-effort rmtree, which cannot delete the read-only files in a git checkout on
+# Windows. That leaves a partial tree behind, and the next job's `git clone` from it fails with "not a git
+# repository", aborting the whole build.
+function ResetBuildState {
+    Remove-Item -Path "C:\tmp\staging" -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -Path "C:\tmp\staging") {
+        Write-Error "Could not clear C:\tmp\staging"
+        exit 1
+    }
+}
+
 function GetConf {
     Param(
         $Name,
@@ -107,6 +119,8 @@ function MountZ {
 }
 
 MountZ
+
+ResetBuildState
 
 FetchInfra
 
