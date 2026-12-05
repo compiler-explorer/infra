@@ -143,4 +143,4 @@ if ($Library -ne "all") {
   $LIBRARYPARAM = "libraries/c++/$Library"
 }
 
-pwsh .\ce_install.ps1 --staging-dir "C:/tmp/staging" --dest "C:/tmp/staging" --enable windows build --temp-install "$FORCECOMPILERPARAM" "$LIBRARYPARAM"
+pwsh .\ce_install.ps1 --staging-dir "C:/tmp/staging" --dest "C:/tmp/staging" --enable windows --enable nightly build --temp-install "$FORCECOMPILERPARAM" "$LIBRARYPARAM"
