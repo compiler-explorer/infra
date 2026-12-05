@@ -17,7 +17,7 @@ from collections import defaultdict
 from collections.abc import Callable, Generator
 from enum import Enum, unique
 from logging import Logger
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any, TextIO, TypedDict
 
 import botocore
@@ -99,6 +99,16 @@ def x86_32_arch_flag(compiler_type: str | None) -> str:
     if not compiler_type or compiler_type in ("gcc", "win32-mingw-gcc"):
         return "-march=i586 -m32"
     return ""
+
+
+def mingw_gcc_exec_prefix(compiler_exe: str) -> str:
+    """GCC_EXEC_PREFIX for a MinGW gcc, on the same drive letter as its exe.
+
+    From gcc 13, MinGW gcc resolves a mapped network drive to its UNC path and passes //server/share/... paths to
+    ld. The binutils 2.40 shipped with gcc 13.1 cannot open UNC paths, so every link fails. gcc builds all its
+    startfile, library and program paths from this prefix instead.
+    """
+    return PureWindowsPath(compiler_exe).parent.parent.joinpath("lib", "gcc").as_posix() + "/"
 
 
 def _quote(string: str) -> str:
@@ -890,6 +900,9 @@ class LibraryBuilder:
                 if compilerexecc:
                     f.write(self.script_env("CC", compilerexecc))
                 f.write(self.script_env("CXX", compilerexe))
+
+            if self.platform == LibraryPlatform.Windows and compilerType == "win32-mingw-gcc":
+                f.write(self.script_env("GCC_EXEC_PREFIX", mingw_gcc_exec_prefix(compilerexe)))
 
             is_msvc = compilerType == "win32-vc"
 

@@ -560,7 +560,16 @@ def test_writebuildscript_without_needs_multi_leaves_paths_alone(_mock_multiarch
     assert "INCLUDE_PATH" not in script
 
 
-def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files, extra_cmake_arg=()):
+def _write_windows_buildscript(
+    tmp_path,
+    requests_mock,
+    *,
+    lib_type,
+    source_files,
+    extra_cmake_arg=(),
+    exe="C:/mingw/bin/g++.exe",
+    compiler_type="",
+):
     source = tmp_path / "src"
     for name in source_files:
         (source / name).parent.mkdir(parents=True, exist_ok=True)
@@ -589,8 +598,8 @@ def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_file
         str(source),
         "mingw64_ucrt_gcc_1220",
         "",
-        "C:/mingw/bin/g++.exe",
-        "",
+        exe,
+        compiler_type,
         "C:/mingw",
         "Windows",
         "Debug",
@@ -641,6 +650,37 @@ def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
     assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
     assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
     assert " -DCMAKE_POLICY_VERSION_MINIMUM" not in script
+
+
+@pytest.mark.parametrize(
+    "exe",
+    [
+        "Z:/compilers/mingw-w64-13.1.0-16.0.2-11.0.0-ucrt-r1/bin/g++.exe",
+        "Z:\\compilers\\mingw-w64-13.1.0-16.0.2-11.0.0-ucrt-r1\\bin\\g++.exe",
+    ],
+)
+def test_windows_mingw_gcc_sets_exec_prefix_on_its_drive(tmp_path, requests_mock, exe):
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        exe=exe,
+        compiler_type="win32-mingw-gcc",
+    )
+    assert '$env:GCC_EXEC_PREFIX="Z:/compilers/mingw-w64-13.1.0-16.0.2-11.0.0-ucrt-r1/lib/gcc/"' in script
+
+
+def test_windows_mingw_clang_leaves_exec_prefix_alone(tmp_path, requests_mock):
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        exe="Z:/compilers/mingw-w64-13.1.0-16.0.2-11.0.0-ucrt-r1/bin/clang++.exe",
+        compiler_type="win32-mingw-clang",
+    )
+    assert "GCC_EXEC_PREFIX" not in script
 
 
 def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
