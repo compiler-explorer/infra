@@ -7,7 +7,7 @@ locals {
   aarch64staging_image_id = "ami-0076b7a38bb610dfb"
   profileprod_image_id    = local.prod_image_id
   profilestaging_image_id = local.staging_image_id
-  winprod_image_id        = "ami-0b0826bc65a0426b3"
+  winprod_image_id        = "ami-097d27b7157bf04ef"
   winstaging_image_id     = "ami-097d27b7157bf04ef"
   wintest_image_id        = local.winstaging_image_id
   ce_router_image_id      = "ami-00b9df6950de465b1"
