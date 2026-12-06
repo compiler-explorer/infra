@@ -756,7 +756,9 @@ resource "aws_wafv2_ip_set" "banned-ipv4" {
   description        = "Banned ipv4"
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
-  addresses          = []
+  addresses = [
+    "104.32.46.240/28" // Anomalous behaviour; flood of long-running executions on 2026/12/05
+  ]
 }
 
 resource "aws_wafv2_ip_set" "banned-ipv6" {
