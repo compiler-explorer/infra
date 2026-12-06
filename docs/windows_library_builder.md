@@ -16,5 +16,8 @@ Note: do not do any of this unless you know what you're doing. It does not refle
 
 ## Testing On WinBuilder
 
+Builder instances are reused between jobs, so `init/start-builder.ps1` deletes `C:\tmp\staging` before building. If you run only
+the `ce_install.ps1` line below, clear that directory yourself first when an earlier run used it.
+
 * Execute contents of`init/start-builder.ps1` (outside of the GIT clone if its there)
 * `pwsh .\ce_install.ps1 --staging-dir "C:/tmp/staging" --dest "C:/tmp/staging" --enable windows build --temp-install --buildfor vcpp_v19_40_VS17_10_x64 'fmt 11.0.0'`
