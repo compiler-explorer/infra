@@ -144,6 +144,8 @@ libraries:
         - '2.40'
         - '2.41'
         - '2.42'
+        - '2.43'
+        - '2.44'
         triple: x86_64-linux-gnu
   c++:
     abseil:
