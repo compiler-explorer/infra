@@ -388,42 +388,86 @@ resource "aws_autoscaling_policy" "prod_green_arrival_rate_scaling" {
   }
 }
 
-# CPU safety net alongside the queue policies: they count messages, not how long each one runs.
-resource "aws_autoscaling_policy" "prod_blue_cpu_safety_net" {
+# Adds capacity when compiles wait too long, which message counts alone miss when each one is slow.
+resource "aws_autoscaling_policy" "prod_blue_queue_age_scaling" {
   count = var.prod_queue_scaling ? 1 : 0
   lifecycle {
     create_before_destroy = true
   }
 
   autoscaling_group_name    = module.prod_blue_green.blue_asg_name
-  name                      = "prod-cpu-safety-net-blue"
-  policy_type               = "TargetTrackingScaling"
+  name                      = "prod-queue-age-step-blue"
+  policy_type               = "StepScaling"
+  adjustment_type           = "ChangeInCapacity"
   estimated_instance_warmup = local.grace_period + 30
 
-  target_tracking_configuration {
-    predefined_metric_specification {
-      predefined_metric_type = "ASGAverageCPUUtilization"
-    }
-    target_value = 50
+  step_adjustment {
+    metric_interval_lower_bound = 0
+    metric_interval_upper_bound = 20
+    scaling_adjustment          = 2
+  }
+  step_adjustment {
+    metric_interval_lower_bound = 20
+    scaling_adjustment          = 4
   }
 }
 
-# CPU safety net alongside the queue policies: they count messages, not how long each one runs.
-resource "aws_autoscaling_policy" "prod_green_cpu_safety_net" {
+resource "aws_cloudwatch_metric_alarm" "prod_blue_queue_age_high" {
+  count               = var.prod_queue_scaling ? 1 : 0
+  alarm_name          = "prod-blue-compilation-queue-age-high"
+  alarm_description   = "Compilations waiting over 20s on prod-blue's queue; scales it out"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  namespace           = "AWS/SQS"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 20
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    QueueName = module.prod_blue_green.sqs_queue_blue_name
+  }
+  alarm_actions = [aws_autoscaling_policy.prod_blue_queue_age_scaling[0].arn]
+}
+
+# Adds capacity when compiles wait too long, which message counts alone miss when each one is slow.
+resource "aws_autoscaling_policy" "prod_green_queue_age_scaling" {
   count = var.prod_queue_scaling ? 1 : 0
   lifecycle {
     create_before_destroy = true
   }
 
   autoscaling_group_name    = module.prod_blue_green.green_asg_name
-  name                      = "prod-cpu-safety-net-green"
-  policy_type               = "TargetTrackingScaling"
+  name                      = "prod-queue-age-step-green"
+  policy_type               = "StepScaling"
+  adjustment_type           = "ChangeInCapacity"
   estimated_instance_warmup = local.grace_period + 30
 
-  target_tracking_configuration {
-    predefined_metric_specification {
-      predefined_metric_type = "ASGAverageCPUUtilization"
-    }
-    target_value = 50
+  step_adjustment {
+    metric_interval_lower_bound = 0
+    metric_interval_upper_bound = 20
+    scaling_adjustment          = 2
   }
+  step_adjustment {
+    metric_interval_lower_bound = 20
+    scaling_adjustment          = 4
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "prod_green_queue_age_high" {
+  count               = var.prod_queue_scaling ? 1 : 0
+  alarm_name          = "prod-green-compilation-queue-age-high"
+  alarm_description   = "Compilations waiting over 20s on prod-green's queue; scales it out"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 2
+  metric_name         = "ApproximateAgeOfOldestMessage"
+  namespace           = "AWS/SQS"
+  period              = 60
+  statistic           = "Maximum"
+  threshold           = 20
+  treat_missing_data  = "notBreaching"
+  dimensions = {
+    QueueName = module.prod_blue_green.sqs_queue_green_name
+  }
+  alarm_actions = [aws_autoscaling_policy.prod_green_queue_age_scaling[0].arn]
 }
