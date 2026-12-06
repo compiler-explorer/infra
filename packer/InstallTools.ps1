@@ -2,6 +2,8 @@
 $ErrorActionPreference = 'Stop'
 
 New-Item /tmp -ItemType Directory -Force
+# nssm services log here and fail to start if the directory is missing.
+New-Item /tmp/log -ItemType Directory -Force
 Set-Location -Path /tmp
 
 
