@@ -387,3 +387,43 @@ resource "aws_autoscaling_policy" "prod_green_arrival_rate_scaling" {
     }
   }
 }
+
+# CPU safety net alongside the queue policies: they count messages, not how long each one runs.
+resource "aws_autoscaling_policy" "prod_blue_cpu_safety_net" {
+  count = var.prod_queue_scaling ? 1 : 0
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  autoscaling_group_name    = module.prod_blue_green.blue_asg_name
+  name                      = "prod-cpu-safety-net-blue"
+  policy_type               = "TargetTrackingScaling"
+  estimated_instance_warmup = local.grace_period + 30
+
+  target_tracking_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ASGAverageCPUUtilization"
+    }
+    target_value = 50
+  }
+}
+
+# CPU safety net alongside the queue policies: they count messages, not how long each one runs.
+resource "aws_autoscaling_policy" "prod_green_cpu_safety_net" {
+  count = var.prod_queue_scaling ? 1 : 0
+  lifecycle {
+    create_before_destroy = true
+  }
+
+  autoscaling_group_name    = module.prod_blue_green.green_asg_name
+  name                      = "prod-cpu-safety-net-green"
+  policy_type               = "TargetTrackingScaling"
+  estimated_instance_warmup = local.grace_period + 30
+
+  target_tracking_configuration {
+    predefined_metric_specification {
+      predefined_metric_type = "ASGAverageCPUUtilization"
+    }
+    target_value = 50
+  }
+}
