@@ -784,8 +784,8 @@ libraries:
       use_compiler: clang1400
     cyan:
       build_type: none
-      check_file: README.md
-      method: clone_branch
+      check_file: source/single-header/cyan.hpp
+      method: nightlybranch
       type: github
       repo: salonsoro/cyan
       targets:
