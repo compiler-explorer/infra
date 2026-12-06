@@ -1886,14 +1886,6 @@ libraries:
         targets:
         - latest
         type: github
-      cyan:
-        build_type: none
-        check_file: source/single-header/cyan.hpp
-        method: nightlybranch
-        repo: salonsoro/cyan
-        targets:
-        - main
-        type: github
       cmcstl2:
         build_type: none
         check_file: README.md
@@ -1978,6 +1970,14 @@ libraries:
         - dfa
         - v2
         - ecma-unicode
+        type: github
+      cyan:
+        build_type: none
+        check_file: source/single-header/cyan.hpp
+        method: nightlybranch
+        repo: salonsoro/cyan
+        targets:
+        - main
         type: github
       dataframe:
         build_type: cmake
