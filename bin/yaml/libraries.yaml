@@ -782,6 +782,14 @@ libraries:
       untar_dir: curl-{{name}}
       url: https://curl.se/download/curl-{{name}}.tar.xz
       use_compiler: clang1400
+    cyan:
+      build_type: none
+      check_file: README.md
+      method: clone_branch
+      type: github
+      repo: salonsoro/cyan
+      targets:
+      - main
     dataframe:
       build_type: cmake
       check_file: README.md
