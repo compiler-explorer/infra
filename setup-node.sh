@@ -35,7 +35,6 @@ apt-get install -y \
     libelf-dev \
     libffi-dev \
     libgmp3-dev \
-    libnginx-mod-http-brotli-filter \
     libnl-route-3-dev \
     libpciaccess0 \
     libprotobuf-dev \
@@ -44,7 +43,6 @@ apt-get install -y \
     linux-libc-dev \
     make \
     nfs-common \
-    nginx \
     patch \
     pkg-config \
     protobuf-compiler \
@@ -104,9 +102,6 @@ TARGET_NODE_VERSION="v$(cat "${DIR}/node-version")"
 echo "Installing node ${TARGET_NODE_VERSION}"
 curl -sL "https://nodejs.org/dist/${TARGET_NODE_VERSION}/node-${TARGET_NODE_VERSION}-linux-x64.tar.xz" | tar --no-same-owner -xJf - && mv "node-${TARGET_NODE_VERSION}-linux-x64" node
 popd
-
-cp nginx/nginx.conf /etc/nginx/nginx.conf
-systemctl restart nginx
 
 cp /infra/init/compiler-explorer.service /lib/systemd/system/compiler-explorer.service
 systemctl daemon-reload
