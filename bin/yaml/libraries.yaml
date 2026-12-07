@@ -1318,6 +1318,8 @@ libraries:
       - 5.1.1
       - 5.2.0
       - 5.2.1
+      - 5.3.0
+      - 5.3.1
       type: github
     kumi:
       check_file: README.md
@@ -3505,6 +3507,8 @@ libraries:
       - 5.1.1
       - 5.2.0
       - 5.2.1
+      - 5.3.0
+      - 5.3.1
       type: github
     matx:
       check_file: README.md
