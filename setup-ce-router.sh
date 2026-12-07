@@ -13,15 +13,14 @@ export LOG_DEST_HOST_PARAM="/compiler-explorer/logDestHostRouter"
 export LOG_DEST_PORT_PARAM="/compiler-explorer/logDestPortRouter"
 
 export APP_JOB=ce_router
-export APP_PORT=10240
+export APP_PORT=80
 
 "${DIR}/setup-common.sh"
 
 apt-get -y update
 apt-get -y install \
     curl \
-    jq \
-    nginx
+    jq
 
 # Install Node.js (arm64 build matches the Lambda runtime major)
 pushd /opt
@@ -30,10 +29,6 @@ echo "Installing node ${TARGET_NODE_VERSION}"
 curl -sL "https://nodejs.org/dist/${TARGET_NODE_VERSION}/node-${TARGET_NODE_VERSION}-linux-arm64.tar.xz" | tar xJf - && mv "node-${TARGET_NODE_VERSION}-linux-arm64" node
 popd
 
-
-# Configure nginx for health checks
-cp /infra/nginx/ce-router.conf /etc/nginx/nginx.conf
-systemctl restart nginx
 
 # Install systemd service
 cp /infra/init/ce-router.service /lib/systemd/system/ce-router.service

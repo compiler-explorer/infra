@@ -27,11 +27,11 @@ If you want to test out CE running on the in-progress packer image, once the ins
 log in with something like:
 
 ```bash
-git:mg/gpu $ ssh -i ec2_jammy.pem ubuntu@44.202.28.62 -L10240:127.0.0.1:10240
+git:mg/gpu $ ssh -i ec2_jammy.pem ubuntu@44.202.28.62 -L10240:127.0.0.1:80
 44.202.28.62: $ sudo service compiler-explorer start
 ```
 
-that is, forward local port 10240 to the remote port, and then start the service. You can then play around with the
+that is, forward local port 10240 to the remote port 80, and then start the service. You can then play around with the
 remote CE on localhost:10240
 
 To make it run in a different environment, you'll need to hack the `/infra/start-support.sh` to override the ENV it

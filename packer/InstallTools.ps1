@@ -2,9 +2,10 @@
 $ErrorActionPreference = 'Stop'
 
 New-Item /tmp -ItemType Directory -Force
+# nssm services log here and fail to start if the directory is missing.
+New-Item /tmp/log -ItemType Directory -Force
 Set-Location -Path /tmp
 
-$nginx_path = "/nginx"
 
 function InstallAwsTools {
     Write-Host "Downloading AWS cli"
@@ -105,22 +106,6 @@ function InstallNssm {
     Remove-Item -Force -Path "/tmp/nssm.zip"
 }
 
-function InstallNginx {
-    # should be moved to ../packer/InstallTools.ps1
-    Write-Host "Downloading nginx"
-    Invoke-WebRequest -Uri "https://nginx.org/download/nginx-1.23.3.zip" -OutFile "/tmp/nginx.zip"
-    Write-Host "Installing nginx"
-
-    # Remove-Item -Path $nginx_path -Force -Recurse
-    Expand-Archive -Path "/tmp/nginx.zip" -DestinationPath "/tmp"
-    Move-Item -Path "/tmp/nginx-1.23.3" -Destination $nginx_path
-
-    Write-Host "Deleting tmp files"
-    Remove-Item -Force "/tmp/nginx.zip"
-
-    New-Item -Path "/tmp/log/nginx" -Force -ItemType Directory
-}
-
 function InstallAsService {
     param(
         [string] $Name,
@@ -149,19 +134,6 @@ function InstallAsService {
     }
     Write-Host "nssm.exe set $Name AppExit Default Exit"
     /nssm/win64/nssm.exe set $Name AppExit Default Exit
-}
-
-function ConfigureNginx {
-    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/compiler-explorer/infra/main/nginx/nginx-win.conf" -OutFile "/tmp/nginx-win.conf"
-    Copy-Item -Path "/tmp/nginx-win.conf" -Destination "$nginx_path/conf/nginx.conf" -Force
-
-    InstallAsService -Name "nginx" -Exe "$nginx_path/nginx.exe" -WorkingDirectory $nginx_path -NetUser $true
-}
-
-function InstallAndConfigureNginx {
-    InstallNginx
-
-    ConfigureNginx
 }
 
 function InstallCEStartup {
@@ -275,5 +247,4 @@ InstallNodeJS
 InstallGrafana
 InstallExporter
 InstallNssm
-InstallAndConfigureNginx
 InstallCEStartup

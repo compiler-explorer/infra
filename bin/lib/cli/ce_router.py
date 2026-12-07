@@ -510,7 +510,7 @@ def exec_all(cfg: Config, remote_cmd: Sequence[str]):
     Examples:
         ce ce-router exec_all uptime
         ce ce-router exec_all sudo systemctl status ce-router
-        ce ce-router exec_all curl -f http://localhost:10240/healthcheck
+        ce ce-router exec_all curl -f http://localhost/healthcheck
     """
     instances = _get_ce_router_instances(cfg)
 
