@@ -321,6 +321,44 @@ def test_failed_write_aborts_without_recording_the_bucket(tmp_path):
     assert "manifest.json" not in writer.objects
 
 
+class HeldWriter(RecordingWriter):
+    """Holds SHA_A's writes until the importer has seen SHA_C's write fail."""
+
+    def __init__(self) -> None:
+        super().__init__(fail_on=SHA_C)
+        self.failure_seen = threading.Event()
+
+    def put(self, obj: StoredObject) -> None:
+        if obj.name.startswith(SHA_A):
+            assert self.failure_seen.wait(timeout=30)
+        super().put(obj)
+
+
+class FailureSignallingImporter(Importer):
+    def __init__(self, writer: HeldWriter, *args, **kwargs) -> None:
+        super().__init__(writer, *args, **kwargs)
+        self._held_writer = writer
+
+    def _on_imported(self, job, future) -> None:
+        super()._on_imported(job, future)
+        if not future.cancelled() and future.exception() is not None:
+            self._held_writer.failure_seen.set()
+
+
+def test_bucket_finishing_after_another_bucket_fails_is_still_recorded(tmp_path):
+    # data/97's last write lands only after data/98's write has failed. All of data/97 was written, so it must be
+    # recorded, or a resume rewrites it.
+    progress = Progress(tmp_path / "progress.jsonl", {"dump": "d"}, MIGRATED_AT)
+    writer = HeldWriter()
+    with pytest.raises(QuickBenchImportError, match="a write failed"):
+        FailureSignallingImporter(writer, MIGRATED_AT, progress=progress, concurrency=4).run(
+            io.BytesIO(standard_dump()), "d"
+        )
+    assert f"{SHA_A}.json.gz" in writer.objects
+    assert set(progress.done) == {"data/97"}
+    assert set(Progress(tmp_path / "progress.jsonl", {"dump": "d"}, MIGRATED_AT).done) == {"data/97"}
+
+
 def test_resume_skips_finished_buckets_and_totals_match(tmp_path):
     dump = standard_dump()
     full = Importer(RecordingWriter(), MIGRATED_AT).run(io.BytesIO(dump), "d")

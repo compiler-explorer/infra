@@ -614,8 +614,9 @@ class Importer:
                 return
             job.stats.merge(future.result())
             job.remaining -= 1
-            finished = job.remaining == 0 and self._pending.error is None
-            if finished:
+            # Every id in the bucket was written, so it is finished even if another bucket has already failed; it
+            # is recorded on the abort path, and isn't redone on resume.
+            if job.remaining == 0:
                 # Recorded on the main thread: concurrent.futures only logs a done-callback's exceptions.
                 self._pending.finished.append(job)
 
