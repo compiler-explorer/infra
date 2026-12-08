@@ -774,7 +774,6 @@ ce ce-router enable -e prod --skip-confirmation
 
 # Check current ALB routing status (not Terraform config)
 ce ce-router status        # Shows all environments
-ce ce-router status beta   # Shows specific environment
 ```
 
 ### Emergency Operation

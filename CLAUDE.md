@@ -353,14 +353,13 @@ controls for the CE Router system:
   - Use `--skip-confirmation` to skip confirmation prompt
   - Example: `ce ce-router enable -e beta`
 
-- **`ce ce-router status [ENVIRONMENT]`** - Show current status of CE Router ALB routing
+- **`ce ce-router status`** - Show current status of CE Router ALB routing for every environment
   - Shows actual ALB listener rule state (not Terraform configuration)
   - Status indicators:
     - 🟢 ENABLED: CE Router routing active
     - 🚨 KILLSWITCH ACTIVE: Using instance routing
     - 🔴 NOT_FOUND: No ALB rule exists
-  - Without environment argument, shows status for all environments
-  - Example: `ce ce-router status` or `ce ce-router status prod`
+  - Example: `ce ce-router status`
 
 ### Version Management
 
