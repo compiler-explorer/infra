@@ -207,7 +207,8 @@ def compilation_path_patterns(env: str) -> list[str]:
         f"{prefix}/api/compiler/*/compile",
         f"{prefix}/api/compiler/*/cmake",
         f"{prefix}/api/compiler/*/build/*",
-        # Polls for requests the router answered asynchronously. Only routers know these jobs.
+        # Polls for asynchronous requests. Their jobs are stored where only the routers can read them, so the
+        # polls must go to a router too.
         f"{prefix}/api/job/*",
     ]
 
