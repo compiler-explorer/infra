@@ -765,16 +765,15 @@ The system includes emergency functionality to immediately disable CE Router rou
 
 ```bash
 # Disable CE Router ALB routing for an environment
-ce ce-router disable beta
-ce ce-router disable prod --skip-confirmation
+ce ce-router disable -e beta
+ce ce-router disable -e prod --skip-confirmation
 
 # Re-enable CE Router ALB routing after emergency
-ce ce-router enable beta
-ce ce-router enable prod --skip-confirmation
+ce ce-router enable -e beta
+ce ce-router enable -e prod --skip-confirmation
 
 # Check current ALB routing status (not Terraform config)
 ce ce-router status        # Shows all environments
-ce ce-router status beta   # Shows specific environment
 ```
 
 ### Emergency Operation
@@ -793,12 +792,12 @@ The disable command modifies ALB listener rules directly (bypassing Terraform) f
 ```bash
 # 1. Detect CE Router compilation issues
 # 2. Disable CE Router for affected environment
-ce ce-router disable prod
+ce ce-router disable -e prod
 
 # 3. Traffic immediately falls back to instance routing
 # 4. Investigate and fix CE Router issues
 # 5. Re-enable when resolved
-ce ce-router enable prod
+ce ce-router enable -e prod
 
 # 6. Verify status
 ce ce-router status
