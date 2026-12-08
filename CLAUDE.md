@@ -340,18 +340,18 @@ controls for the CE Router system:
   - Example: `ce --env prod ce-router refresh`
   - Example: `ce --env prod ce-router refresh --min-healthy-percent 90`
 
-- **`ce ce-router disable ENVIRONMENT`** - Disable CE Router ALB routing for an environment
+- **`ce ce-router disable -e ENVIRONMENT`** - Disable CE Router ALB routing for an environment
   - Immediately stops routing compilation requests through CE Router
   - Falls back to legacy instance-based routing within seconds
   - Environments: beta, staging, prod
   - Use `--skip-confirmation` to skip confirmation prompt
-  - Example: `ce ce-router disable beta`
+  - Example: `ce ce-router disable -e beta`
 
-- **`ce ce-router enable ENVIRONMENT`** - Re-enable CE Router ALB routing for an environment
+- **`ce ce-router enable -e ENVIRONMENT`** - Re-enable CE Router ALB routing for an environment
   - Restores routing of compilation requests through CE Router
   - Takes effect immediately after ALB rule modification
   - Use `--skip-confirmation` to skip confirmation prompt
-  - Example: `ce ce-router enable beta`
+  - Example: `ce ce-router enable -e beta`
 
 - **`ce ce-router status [ENVIRONMENT]`** - Show current status of CE Router ALB routing
   - Shows actual ALB listener rule state (not Terraform configuration)
@@ -388,13 +388,13 @@ This performs a rolling update, launching new instances with the latest CE Route
 **Emergency Response**: Use killswitch when Lambda compilation system is experiencing issues:
 ```bash
 # Disable CE Router routing for production
-ce ce-router disable prod
+ce ce-router disable -e prod
 
 # Check status across all environments
 ce ce-router status
 
 # Re-enable when issues are resolved
-ce ce-router enable prod
+ce ce-router enable -e prod
 ```
 
 ### Technical Details
