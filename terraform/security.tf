@@ -389,9 +389,10 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
     ]
   }
   # CE hosts only hand benchmarks to the profile hosts; only those hosts take them off the queue.
+  # The hosts read the queue's depth to turn benchmarks away while it is full (benchmarkMaxQueued).
   statement {
     sid     = "CeSqsPushProfile"
-    actions = ["sqs:SendMessage"]
+    actions = ["sqs:SendMessage", "sqs:GetQueueAttributes"]
     resources = [
       aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
       aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,

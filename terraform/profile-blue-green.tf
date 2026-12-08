@@ -52,21 +52,22 @@ module "profilestaging_blue_green" {
   enable_autoscaling_policy = false
 }
 
-# A benchmark nobody is waiting for any more is worth nothing: the caller gives up after its
-# execution timeout. Keep messages for as short a time as SQS allows; workers also drop any older
-# than the caller's wait.
+# A benchmark nobody is waiting for any more is worth nothing. The caller waits for its queue
+# allowance plus its run limit (benchmarkQueueWaitMs + benchmarkExecTimeoutMs, 2 + 2 minutes in
+# prod), and workers drop any message older than that, so keeping one longer than this only lets
+# SQS drop what a worker would drop anyway.
 resource "aws_sqs_queue" "prod-execqueue-amd64-linux-profile" {
   name                        = "prod-execqueue-amd64-linux-profile.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  message_retention_seconds   = 60
+  message_retention_seconds   = 300
 }
 
 resource "aws_sqs_queue" "staging-execqueue-amd64-linux-profile" {
   name                        = "staging-execqueue-amd64-linux-profile.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  message_retention_seconds   = 60
+  message_retention_seconds   = 300
 }
 
 # Advertises the triple to the environments that push to these queues. Remove a row to stop them

@@ -36,9 +36,10 @@ test('update gives the subscription a ttl so it cannot leak', async t => {
     const before = Math.floor(Date.now() / 1000);
     await EventsConnections.update('conn-ttl', 'guid-ttl');
     const ttl = Number(calls[0].input.Item.ttl.N);
-    // Comfortably past the router's 60s deadline, so it can never expire a subscription still being waited on.
-    assert.ok(ttl >= before + 300, `ttl ${ttl} should be at least 300s ahead of ${before}`);
-    assert.ok(ttl <= Math.floor(Date.now() / 1000) + 300);
+    // Comfortably past the router's longest wait (6 minutes, for an asynchronous request), so it can never expire a
+    // subscription still being waited on.
+    assert.ok(ttl >= before + 900, `ttl ${ttl} should be at least 900s ahead of ${before}`);
+    assert.ok(ttl <= Math.floor(Date.now() / 1000) + 900);
 });
 
 test('unsubscribe deletes the composite-key item', async t => {
