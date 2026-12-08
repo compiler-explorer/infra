@@ -47,6 +47,26 @@ resource "aws_cloudfront_cache_policy" "ce-app" {
   }
 }
 
+# What reaches the ALB on top of the cache key's own headers. Prefer (RFC 7240) asks for an asynchronous answer to a
+# compile; it changes how the request is answered, not what's in the response, so it stays out of the cache key.
+resource "aws_cloudfront_origin_request_policy" "ce-app" {
+  name    = "CompilerExplorerAppOriginRequestPolicy"
+  comment = "Default CE app behavior: forward Prefer to the origin"
+
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      items = ["Prefer"]
+    }
+  }
+  query_strings_config {
+    query_string_behavior = "none"
+  }
+}
+
 resource "aws_cloudfront_distribution" "ce-godbolt-org" {
   comment = "CE on godbolt.org"
   origin {
@@ -161,10 +181,11 @@ resource "aws_cloudfront_distribution" "ce-godbolt-org" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {
@@ -292,10 +313,11 @@ resource "aws_cloudfront_distribution" "compiler-explorer-com" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {
@@ -421,10 +443,11 @@ resource "aws_cloudfront_distribution" "godbo-lt" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {

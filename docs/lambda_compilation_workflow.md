@@ -782,7 +782,7 @@ ce ce-router status beta   # Shows specific environment
 The disable command modifies ALB listener rules directly (bypassing Terraform) for immediate effect:
 
 1. **Disable**: Changes path pattern to `/killswitch-disabled-*` (never matches)
-2. **Enable**: Restores original path patterns (`/api/compiler/*/compile`, `/api/compiler/*/cmake`, `/api/compiler/*/build/*`)
+2. **Enable**: Restores original path patterns (`/api/compiler/*/compile`, `/api/compiler/*/cmake`, `/api/compiler/*/build/*`, `/api/job/*`). Run it again after the patterns change in code: it updates an enabled rule whose patterns are out of date
 3. **Status**: Shows actual ALB rule state with indicators:
    - 🟢 ENABLED: CE Router routing active
    - 🚨 DISABLED: Using instance routing

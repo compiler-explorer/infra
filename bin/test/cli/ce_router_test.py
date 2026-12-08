@@ -121,19 +121,26 @@ class TestCompilationPathPatterns(unittest.TestCase):
     def test_prod_patterns_are_unprefixed(self):
         self.assertEqual(
             compilation_path_patterns("prod"),
-            ["/api/compiler/*/compile", "/api/compiler/*/cmake", "/api/compiler/*/build/*"],
+            ["/api/compiler/*/compile", "/api/compiler/*/cmake", "/api/compiler/*/build/*", "/api/job/*"],
         )
 
     def test_non_prod_patterns_are_prefixed(self):
         self.assertEqual(
             compilation_path_patterns("beta"),
-            ["/beta/api/compiler/*/compile", "/beta/api/compiler/*/cmake", "/beta/api/compiler/*/build/*"],
+            [
+                "/beta/api/compiler/*/compile",
+                "/beta/api/compiler/*/cmake",
+                "/beta/api/compiler/*/build/*",
+                "/beta/api/job/*",
+            ],
         )
 
     def test_patterns_fit_alb_limits(self):
         for env in ("prod", "staging", "beta"):
             patterns = compilation_path_patterns(env)
             self.assertLessEqual(len(patterns), 5, f"{env} exceeds the ALB match evaluations per rule limit")
+            wildcards = sum(pattern.count("*") for pattern in patterns)
+            self.assertLessEqual(wildcards, 5, f"{env} exceeds the ALB wildcards per rule limit")
             for pattern in patterns:
                 self.assertLessEqual(len(pattern), 128, f"{pattern} exceeds the ALB path pattern length limit")
 
@@ -178,7 +185,12 @@ class TestCERouterEnable(unittest.TestCase):
             Conditions=[
                 {
                     "Field": "path-pattern",
-                    "Values": ["/api/compiler/*/compile", "/api/compiler/*/cmake", "/api/compiler/*/build/*"],
+                    "Values": [
+                        "/api/compiler/*/compile",
+                        "/api/compiler/*/cmake",
+                        "/api/compiler/*/build/*",
+                        "/api/job/*",
+                    ],
                 }
             ],
         )
