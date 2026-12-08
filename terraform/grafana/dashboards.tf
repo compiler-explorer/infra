@@ -262,3 +262,8 @@ resource "grafana_dashboard_public" "public" {
   time_selection_enabled = false
   annotations_enabled    = false
 }
+
+# Adopted from the UI (uid 8QNHEclVk). The JSON is the dashboard as exported, plus the SQS depth/age row.
+resource "grafana_dashboard" "queue_latencies" {
+  config_json = file("${path.module}/dashboards/queue-latencies.json")
+}

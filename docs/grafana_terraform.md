@@ -18,6 +18,9 @@ Dashboard **Queue Scaling** (`dashboards.tf`, uid `ce-queue-scaling`) graphs the
 arrival-rate scaling metric for prod and beta, computed the way the ASG policies
 do, against each environment's target; keep its targets in step with
 `target_value` in `../prod-blue-green.tf` and `../beta-blue-green.tf`.
+Dashboard **Queue Latencies** (uid `8QNHEclVk`, `dashboards/queue-latencies.json`) shows
+queue-wait heatmaps from Prometheus plus a CloudWatch row with per-queue SQS depth and
+oldest-message age for prod. Edit the JSON, not the UI.
 Dashboard **Compiler Explorer Public Dashboard** (uid `sf2UXlzVk`) and its public
 share are managed here too (`dashboards.tf`). The share's access token
 is the one `stats.compiler-explorer.com` redirects to (`../alb.tf`), so don't
