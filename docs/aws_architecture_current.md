@@ -33,6 +33,7 @@ graph TB
             CompileRule["'/*/api/compiler/*/compile*' - CE Router TGs"]
             CMakeRule["'/*/api/compiler/*/cmake*' - CE Router TGs"]
             BuildRule["'/*/api/compiler/*/build/*' - CE Router TGs"]
+            JobRule["'/*/api/job/*' - CE Router TGs"]
         end
     end
 
@@ -225,6 +226,7 @@ graph TB
 | 10       | `/api/compiler/*/compile*` | CE Router | All envs | **Smart routing via CE Router** |
 | 11       | `/api/compiler/*/cmake*`   | CE Router | All envs | **Smart routing via CE Router** |
 | 11       | `/api/compiler/*/build/*`  | CE Router | All envs | **Generic build-system endpoint (same rule as cmake)** |
+| 11       | `/api/job/*`  | CE Router | All envs | **Polls for requests answered asynchronously (same rule)** |
 | 12       | `/beta/api/compiler/*/compile*` | CE Router Beta | Beta | **Beta-specific routing** |
 | 13       | `/staging/api/compiler/*/compile*` | CE Router Staging | Staging | **Staging-specific routing** |
 | **General Routing** | | | | |
@@ -266,7 +268,7 @@ is meant to be running.
 
 ### CE Router Architecture (Compilation Endpoints)
 
-The CE Router provides intelligent routing for compilation endpoints (`/api/compiler/*/compile`, `/api/compiler/*/cmake` and `/api/compiler/*/build/*`) across all environments:
+The CE Router provides intelligent routing for compilation endpoints (`/api/compiler/*/compile`, `/api/compiler/*/cmake` and `/api/compiler/*/build/*`) across all environments. It also answers `/api/job/*`: a compile sent with `Prefer: respond-async` that isn't done within its wait gets a 202 and a job, kept in `temp-storage.godbolt.org` under `jobs/<env>/` so any router can answer the polls. CloudFront forwards `Prefer` through the `ce-app` origin request policy, outside the cache key.
 
 #### CE Router Components
 - **CE Router ASGs**: Dedicated Auto Scaling Groups per environment (prod, beta, staging)

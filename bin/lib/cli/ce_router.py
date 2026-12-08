@@ -201,12 +201,13 @@ def _find_or_create_ce_router_rules(alb_client, listener_arn: str, target_groups
 
 
 def compilation_path_patterns(env: str) -> list[str]:
-    """Path patterns for the compilation endpoints CE Router overrides."""
+    """Path patterns for the compilation endpoints CE Router overrides, and its job polls."""
     prefix = "" if env == "prod" else f"/{env}"
     return [
         f"{prefix}/api/compiler/*/compile",
         f"{prefix}/api/compiler/*/cmake",
         f"{prefix}/api/compiler/*/build/*",
+        f"{prefix}/api/job/*",
     ]
 
 

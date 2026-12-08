@@ -187,6 +187,29 @@ resource "aws_iam_role_policy_attachment" "compiler_explorer_windows_temp_storag
 }
 
 
+# Jobs for compile requests ce-router answers asynchronously, written by whichever router took the request and read by
+# whichever one a poll reaches. Without ListBucket, reading a missing job is access denied rather than no such key. It
+# can't be limited with an s3:prefix condition, because a GetObject carries no prefix, so the condition never matches.
+data "aws_iam_policy_document" "temp_storage_ce_router_jobs" {
+  statement {
+    sid       = "JobsReadWrite"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${aws_s3_bucket.temp_storage.arn}/jobs/*"]
+  }
+
+  statement {
+    sid       = "JobsList"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.temp_storage.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ce_router_temp_storage_jobs" {
+  name   = "temp-storage-jobs"
+  role   = aws_iam_role.CeRouterRole.id
+  policy = data.aws_iam_policy_document.temp_storage_ce_router_jobs.json
+}
+
 output "temp_storage_bucket_name" {
   value       = aws_s3_bucket.temp_storage.id
   description = "Name of the temp storage S3 bucket"
