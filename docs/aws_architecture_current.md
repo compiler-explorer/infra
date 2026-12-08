@@ -84,7 +84,7 @@ graph TB
         EC2AArch[EC2 Instances<br/>ARM/Graviton]
         ConanNode[Conan Node<br/>Static Instance]
 
-        EC2CERouter[CE Router Instances<br/>Node.js + Nginx<br/>t4g/m7g instances]
+        EC2CERouter[CE Router Instances<br/>Node.js<br/>t4g/m7g instances]
     end
 
     subgraph "Storage & Messaging"
@@ -271,7 +271,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 #### CE Router Components
 - **CE Router ASGs**: Dedicated Auto Scaling Groups per environment (prod, beta, staging)
 - **Instance Types**: t4g.medium, m7g.medium (ARM-based for efficiency)
-- **Technology Stack**: Node.js application with Nginx reverse proxy
+- **Technology Stack**: Node.js application
 - **Scaling**: CPU-based auto-scaling (1-20 instances for prod, 1-10 for beta/staging)
 
 #### Hybrid Routing Strategy

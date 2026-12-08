@@ -15,13 +15,13 @@ Tick through this; do not read it as background.
       on your machine — this is the rollback lever.)
 - [ ] Run `ce ce-router disable -e beta` once, before enabling anything, so the rollback
       path is known-good rather than assumed.
-- [ ] Decide fix-or-accept on the **four-way 60s timeout stack** — CloudFront
-      `origin_read_timeout`, ALB `idle_timeout`, nginx `proxy_read_timeout`, router
+- [ ] Decide fix-or-accept on the **three-way 60s timeout stack** — CloudFront
+      `origin_read_timeout`, ALB `idle_timeout` and router
       `timeoutSeconds` are all exactly 60, as is compilation queue `message_retention_seconds`.
       **Measured, not theoretical:** under the beta ramp below, every one of 203 overrun
       requests came back as `HTTP 504`, not the router's `408`. The gateway wins the race,
       so the user gets an opaque gateway page and the router never gets to say what went
-      wrong. Stagger outward — router shortest, then nginx, ALB, CloudFront — so the
+      wrong. Stagger outward — router shortest, then ALB, CloudFront — so the
       innermost layer owns the error.
 
 Already fixed, deployed and confirmed by a beta smoke run: the `ce ce-router` group

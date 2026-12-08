@@ -216,6 +216,19 @@ check_sandbox_preconditions() {
     return "${failed}"
 }
 
+# The load balancer, its health checks and our own scripts reach the app on port 80, but the app runs as an
+# unprivileged user. Let unprivileged processes bind ports from 80 up, so the app can listen on port 80 itself
+# without a proxy or NAT in front of it. Ports below 80, such as SSH, stay privileged. The setting is per network
+# namespace, so it doesn't reach the sandboxes, which each get a fresh one. Containers usually start with it at 0
+# already, and may not allow changing it, so only lower it when it is above 80.
+allow_unprivileged_http_port() {
+    local current
+    current=$(sysctl -n net.ipv4.ip_unprivileged_port_start)
+    if ((current > 80)); then
+        sysctl -w net.ipv4.ip_unprivileged_port_start=80
+    fi
+}
+
 install_ce_router() {
     local latest_version
 

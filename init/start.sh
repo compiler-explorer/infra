@@ -22,6 +22,7 @@ else
     INSTANCE_COLOR_ARG=""
 fi
 
+allow_unprivileged_http_port
 setup_cgroups
 mount_opt
 mount_nosym
@@ -72,7 +73,7 @@ exec sudo -u ${CE_USER} -H --preserve-env=NODE_ENV,UV_USE_IO_URING,UV_THREADPOOL
     --log-host "${LOG_DEST_HOST}" \
     --log-port "${LOG_DEST_PORT}" \
     ${CE_PROP_ENV} \
-    --port 10240 \
+    --port 80 \
     --metrics-port 10241 \
     --loki "http://127.0.0.1:3500" \
     --dist \

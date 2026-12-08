@@ -105,7 +105,7 @@ Using a service that runs under the user `NETWORK-SERVICE`
      first, so an instance that fails later is still reachable
    - Sets up Grafana Agent
    - Downloads the CE built code, and its discovery json if one exists
-   - Sets up firewall to disallow most things except for allowed hosts, nginx and node
+   - Sets up firewall to disallow most things except for allowed hosts and node
    - Creates a new user `ce` with a randomly generated password
    - Adds new service to run `init/run.ps1` (manually once right now) under the `ce` user
 3. Runs `init/run.ps1`
