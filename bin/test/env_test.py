@@ -48,6 +48,15 @@ def test_profileprod_keeps_one_host():
     assert Environment.PROFILEPROD.min_instances == 1
 
 
+def test_prod_keeps_three_hosts():
+    assert Environment.PROD.min_instances == 3
+
+
+@pytest.mark.parametrize("env", [Environment.GPU, Environment.WINPROD, Environment.AARCH64PROD])
+def test_other_prod_environments_keep_two_hosts(env):
+    assert env.min_instances == 2
+
+
 def test_profilestaging_can_scale_to_zero():
     assert Environment.PROFILESTAGING.min_instances == 0
 

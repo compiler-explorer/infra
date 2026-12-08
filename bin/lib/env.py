@@ -137,6 +137,9 @@ class Environment(Enum):
             # One host takes one benchmark at a time and the queue scales out from there. The
             # ASG's on_demand_base_capacity keeps the first host on demand.
             return 1
+        if self == Environment.PROD:
+            # The busiest minute measured needed about 3.5 hosts' worth of slots, ahead of any scale-out.
+            return 3
         if self.is_prod:
             return 2
         return 0
