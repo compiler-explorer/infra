@@ -241,7 +241,7 @@ resource "aws_autoscaling_policy" "prod_blue_slot_utilisation_scaling" {
 
   target_tracking_configuration {
     # Percentage of this colour's compile slots in use.
-    target_value = 40
+    target_value = 30
 
     customized_metric_specification {
       metrics {
@@ -315,7 +315,7 @@ resource "aws_autoscaling_policy" "prod_green_slot_utilisation_scaling" {
 
   target_tracking_configuration {
     # Percentage of this colour's compile slots in use.
-    target_value = 40
+    target_value = 30
 
     customized_metric_specification {
       metrics {
