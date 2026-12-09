@@ -25,6 +25,10 @@ const guidSenderCache = new Map();
 
 const GSI_RETRY_DELAYS_MS = [50, 150];
 
+// A subscription belongs to one in-flight compilation, not to the connection, so it expires rather than leaking when
+// the unsubscribe never arrives. It must outlast ce-router's longest wait for a result (ASYNC_TIMEOUT_SECONDS).
+export const SUBSCRIPTION_TTL_SECONDS = 900;
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export class EventsConnections {
@@ -127,11 +131,7 @@ export class EventsConnections {
             Item: {
                 connectionId: {S: `${id}#${subscription}`},
                 subscription: {S: subscription},
-                // A subscription belongs to one in-flight compilation, not to the connection: the router gives up
-                // after at most 6 minutes (an asynchronous request), and re-subscribes under a new connectionId if
-                // it reconnects. 15 minutes is well clear of that, and stops rows leaking when the unsubscribe never
-                // arrives.
-                ttl: {N: String(Math.floor(Date.now() / 1000) + 900)},
+                ttl: {N: String(Math.floor(Date.now() / 1000) + SUBSCRIPTION_TTL_SECONDS)},
             },
         });
 
