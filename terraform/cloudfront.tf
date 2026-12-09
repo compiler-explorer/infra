@@ -706,7 +706,9 @@ resource "aws_wafv2_web_acl" "compiler-explorer" {
     }
   }
 
-  # Burst limit for unrecognised non-browser clients, keyed by TLS fingerprint rather than IP.
+  # Burst limit for unrecognised non-browser clients, keyed by TLS fingerprint rather than IP. Polls of asynchronous
+  # jobs don't count: we tell clients to poll every second, so a few jobs at once would otherwise use up the limit, and
+  # a poll is only an S3 read (compiler-explorer/ce-router#31).
   rule {
     name     = "rate-limit-non-browser"
     priority = 11
@@ -746,6 +748,22 @@ resource "aws_wafv2_web_acl" "compiler-explorer" {
                   label_match_statement {
                     scope = "LABEL"
                     key   = "awswaf:managed:aws:bot-control:bot:category:http_library"
+                  }
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  regex_match_statement {
+                    regex_string = "^(/beta|/staging)?/api/job/[0-9a-f-]+$"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
                   }
                 }
               }
