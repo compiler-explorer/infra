@@ -178,6 +178,7 @@ check_sandbox_preconditions() {
     fi
 
     for path in /usr/local/bin/nsjail /opt/node "${DEPLOY_DIR}" "${PWD}/init" "${PWD}/start-support.sh" "${PWD}/site-${ENV}.sh" \
+        "${PWD}/site-profile-common.sh" \
         /etc/auto.master.d/cefs.autofs /etc/auto.cefs /etc/auto.cefs.sub; do
         if [[ ! -e "${path}" ]]; then
             echo "Sandbox precondition failed: ${path} is missing"
