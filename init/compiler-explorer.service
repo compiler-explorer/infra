@@ -26,8 +26,8 @@ StandardError=journal
 # discovery. start.sh is safe to re-run.
 Restart=on-failure
 RestartSec=5
-# On stop, queue workers finish what they have started, for up to gracefulShutdownTimeoutMs (5 minutes
-# in prod), so systemd's default 90 s would kill them part way through. Only the main process gets the
+# On stop, queue workers finish what they have started, for up to gracefulShutdownTimeoutMs, so this
+# must be longer than that. Only the main process gets the
 # SIGTERM, as the default would also send it to the compilers and nsjails those workers are waiting on.
 TimeoutStopSec=330
 KillMode=mixed

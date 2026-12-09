@@ -47,7 +47,7 @@ resource "aws_autoscaling_group" "ce_router" {
 }
 
 # A router finishes the asynchronous jobs it has accepted before it goes, which can take up to
-# ASYNC_TIMEOUT_SECONDS (360s), but scale-in and instance refresh would terminate it with them still
+# ASYNC_TIMEOUT_SECONDS (the heartbeat must be longer), but scale-in and instance refresh would terminate it with them still
 # running. Nothing completes the hook: the router just keeps running, already out of the target group,
 # until the timeout lets the termination go ahead.
 resource "aws_autoscaling_lifecycle_hook" "ce_router_drain" {
@@ -64,7 +64,7 @@ resource "aws_alb_target_group" "ce_router" {
   port     = 80
   protocol = "HTTP"
   vpc_id   = var.vpc_id
-  # Long enough for a synchronous request (60s) to finish. Asynchronous jobs hold no connection, so the
+  # Long enough for a synchronous request (TIMEOUT_SECONDS) to finish. Asynchronous jobs hold no connection, so the
   # lifecycle hook above covers them instead.
   deregistration_delay = 70
 
