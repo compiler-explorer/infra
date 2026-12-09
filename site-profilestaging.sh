@@ -14,15 +14,22 @@ install -d -o root -g "${CE_USER}" -m 0750 /var/lib/ce-perf
 install -o root -g "${CE_USER}" -m 0750 "/usr/lib/linux-tools/$(uname -r)/perf" /var/lib/ce-perf/perf
 setcap cap_perfmon+ep /var/lib/ce-perf/perf
 # CE's hardware counters (perfCounters) count the syscalls:sys_enter_clock_gettime tracepoint to tell
-# Google Benchmark's timing loops apart, and perf can only open it if CE_USER can read the event's id and
-# format and tracefs's two header files, which are all root-only. Give the group just those files, and make
-# the directories on the way traversable and listable. Don't change the group of a directory: tracefs then
-# shows every file under it, the trace buffer included, as that group.
+# Google Benchmark's timing loops apart. perf reads the event's id and format, tracefs's two header files and
+# a few more root-only files (printk_formats, which holds kernel addresses, among them), and stores them in its
+# data file. Rather than open tracefs up to the ce user, copy just the files perf needs into a tree of their
+# own, which CE's perfTracefsPath property points perf at. perf records nothing for the files the copy leaves
+# out, and needs only those it keeps to read the data back. The copy is made at every boot, so the event's id
+# is always the running kernel's.
 TRACEFS=/sys/kernel/tracing
-CLOCK_EVENT="${TRACEFS}/events/syscalls/sys_enter_clock_gettime"
-chmod o+rx "${TRACEFS}" "${TRACEFS}/events" "${TRACEFS}/events/syscalls" "${CLOCK_EVENT}"
-chgrp "${CE_USER}" "${TRACEFS}/events/header_page" "${TRACEFS}/events/header_event" "${CLOCK_EVENT}/id" "${CLOCK_EVENT}/format"
-chmod g+r "${TRACEFS}/events/header_page" "${TRACEFS}/events/header_event" "${CLOCK_EVENT}/id" "${CLOCK_EVENT}/format"
+CLOCK_EVENT=events/syscalls/sys_enter_clock_gettime
+PERF_TRACEFS=/var/lib/ce-perf/tracefs
+rm -rf "${PERF_TRACEFS}"
+install -d -o root -g "${CE_USER}" -m 0750 "${PERF_TRACEFS}"
+install -d -m 0755 "${PERF_TRACEFS}/events/ftrace" "${PERF_TRACEFS}/${CLOCK_EVENT}"
+for file in events/header_page events/header_event "${CLOCK_EVENT}/id" "${CLOCK_EVENT}/format"; do
+    install -m 0644 /dev/null "${PERF_TRACEFS}/${file}"
+    cat "${TRACEFS}/${file}" >"${PERF_TRACEFS}/${file}"
+done
 # So an admin logged in as ubuntu can run it as the server would. ubuntu already has passwordless sudo,
 # so this grants nothing new.
 usermod -aG "${CE_USER}" ubuntu
