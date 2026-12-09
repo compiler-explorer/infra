@@ -46,8 +46,9 @@ Unset the property and nothing is routed.
   pop its own queue, read executables from the cache, write the temp cache, read only its three
   startup SSM parameters, plus Session Manager, the CloudWatch agent and the usual boot-time S3
   reads. Hosts use their own `profile-worker-sg` security group, with SSH only from admin.
-- `site-profileprod.sh` / `site-profilestaging.sh` copy `perf` to `/var/lib/ce-perf` with
-  `cap_perfmon`, group `ce`, for later perf support, and add `ubuntu` to that group. `perf_event_paranoid` stays at 4.
+- `site-profileprod.sh` / `site-profilestaging.sh` source `site-profile-common.sh`, which copies `perf`
+  to `/var/lib/ce-perf` with `cap_perfmon`, group `ce`, copies the tracefs files perf needs, and adds
+  `ubuntu` to that group. `perf_event_paranoid` stays at 4.
 - SQS message retention covers the caller's whole wait (see below). A worker also drops
   a message whose requester has stopped waiting, so a host that falls behind doesn't spend its time on
   abandoned benchmarks.
