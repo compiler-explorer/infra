@@ -1,6 +1,6 @@
 locals {
-  prod_image_id           = "ami-007dc7c130e4b2056"
-  staging_image_id        = "ami-007dc7c130e4b2056"
+  prod_image_id           = "ami-0a6b64e101b8c75b4"
+  staging_image_id        = "ami-0a6b64e101b8c75b4"
   beta_image_id           = local.staging_image_id
   gpu_image_id            = "ami-0ea97f90d246cd55c"
   aarch64prod_image_id    = "ami-0076b7a38bb610dfb"
@@ -10,7 +10,7 @@ locals {
   winprod_image_id        = "ami-097d27b7157bf04ef"
   winstaging_image_id     = "ami-097d27b7157bf04ef"
   wintest_image_id        = local.winstaging_image_id
-  ce_router_image_id      = "ami-00b9df6950de465b1"
+  ce_router_image_id      = "ami-08b2577033ad9e522"
 
   launch_templates = {
     prod = {
