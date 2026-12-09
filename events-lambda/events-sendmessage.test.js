@@ -21,6 +21,51 @@ test('a subscribe message stores the subscription and returns 200', async t => {
     assert.ok(calls.some(c => c.input?.Item?.connectionId?.S === 'sender-conn#guid-sub'));
 });
 
+test('a plain subscribe message gets no reply', async t => {
+    t.mock.method(DynamoDBClient.prototype, 'send', async () => ({}));
+    const posted = [];
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async cmd => {
+        posted.push(cmd);
+        return {};
+    });
+    const res = await handler(event('subscribe: guid-quiet'));
+    assert.equal(res.statusCode, 200);
+    assert.equal(posted.length, 0);
+});
+
+test('a subscribe-with-ack message stores the subscription, then acknowledges it', async t => {
+    const order = [];
+    t.mock.method(DynamoDBClient.prototype, 'send', async cmd => {
+        if (cmd.input?.Item?.connectionId?.S === 'sender-conn#guid-ack') order.push('stored');
+        return {};
+    });
+    const posted = [];
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async cmd => {
+        order.push('acked');
+        posted.push(cmd);
+        return {};
+    });
+    const res = await handler(event('subscribe-with-ack: guid-ack'));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(order, ['stored', 'acked']);
+    assert.equal(posted[0].input.ConnectionId, 'sender-conn');
+    assert.equal(posted[0].input.Data, 'subscribed: guid-ack');
+});
+
+test('a subscribe-with-ack message is not acknowledged when the subscription cannot be stored', async t => {
+    t.mock.method(DynamoDBClient.prototype, 'send', async () => {
+        throw new Error('dynamo down');
+    });
+    const posted = [];
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async cmd => {
+        posted.push(cmd);
+        return {};
+    });
+    const res = await handler(event('subscribe-with-ack: guid-fail'));
+    assert.equal(res.statusCode, 501);
+    assert.equal(posted.length, 0);
+});
+
 test('an object message relays to subscribers and returns 200', async t => {
     t.mock.method(DynamoDBClient.prototype, 'send', async cmd => {
         if (cmd instanceof QueryCommand) {

@@ -81,21 +81,31 @@ async function handle_ack_message(apiGwClient, connectionId, guid) {
     }
 }
 
+async function subscribe(connectionId, subscription) {
+    // eslint-disable-next-line no-console
+    console.info(`Processing subscription for ${subscription} on connection ${connectionId}`);
+
+    try {
+        await EventsConnections.update(connectionId, subscription);
+        // eslint-disable-next-line no-console
+        console.info(`Successfully subscribed ${connectionId} to ${subscription}`);
+    } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error(`Failed to subscribe ${connectionId} to ${subscription}:`, error);
+        throw error;
+    }
+}
+
 async function handle_text_message(apiGwClient, connectionId, message) {
     if (message.startsWith('subscribe: ')) {
-        const subscription = message.substring(11);
-        // eslint-disable-next-line no-console
-        console.info(`Processing subscription for ${subscription} on connection ${connectionId}`);
-
-        try {
-            await EventsConnections.update(connectionId, subscription);
-            // eslint-disable-next-line no-console
-            console.info(`Successfully subscribed ${connectionId} to ${subscription}`);
-        } catch (error) {
-            // eslint-disable-next-line no-console
-            console.error(`Failed to subscribe ${connectionId} to ${subscription}:`, error);
-            throw error;
-        }
+        await subscribe(connectionId, message.substring(11));
+    } else if (message.startsWith('subscribe-with-ack: ')) {
+        // A requester that asks for the acknowledgement waits for it before queueing its job, so the subscription
+        // is stored before the worker can answer. Plain "subscribe: " gets no reply, because older requesters take
+        // any frame they receive to be their result.
+        const subscription = message.substring(20);
+        await subscribe(connectionId, subscription);
+        await send_message(apiGwClient, connectionId, `subscribed: ${subscription}`);
     } else if (message.startsWith('unsubscribe: ')) {
         const subscription = message.substring(13); // Currently unused, kept for future use
         await EventsConnections.unsubscribe(connectionId, subscription);
