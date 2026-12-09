@@ -27,8 +27,7 @@ rm -rf "${PERF_TRACEFS}"
 install -d -o root -g "${CE_USER}" -m 0750 "${PERF_TRACEFS}"
 install -d -m 0755 "${PERF_TRACEFS}/events/ftrace" "${PERF_TRACEFS}/${CLOCK_EVENT}"
 for file in events/header_page events/header_event "${CLOCK_EVENT}/id" "${CLOCK_EVENT}/format"; do
-    install -m 0644 /dev/null "${PERF_TRACEFS}/${file}"
-    cat "${TRACEFS}/${file}" >"${PERF_TRACEFS}/${file}"
+    install -m 0644 "${TRACEFS}/${file}" "${PERF_TRACEFS}/${file}"
 done
 # So an admin logged in as ubuntu can run it as the server would. ubuntu already has passwordless sudo,
 # so this grants nothing new.
