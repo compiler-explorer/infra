@@ -26,7 +26,8 @@ back to running locally:
 - If the triple is missing from the environment's remote execution archs table (read once, when the
   compile host starts), the user gets "No execution available".
 - Terraform always creates that row, so the usual failure is different: if no profile host is
-  running, the benchmark sits on the queue, the caller waits about 23s and the user gets a timeout.
+  running, the benchmark sits on the queue, the caller waits out its whole wait (see below) and the user gets a
+  timeout.
 
 Unset the property and nothing is routed.
 
@@ -47,8 +48,10 @@ Unset the property and nothing is routed.
   reads. Hosts use their own `profile-worker-sg` security group, with SSH only from admin.
 - `site-profileprod.sh` / `site-profilestaging.sh` copy `perf` to `/var/lib/ce-perf` with
   `cap_perfmon`, group `ce`, for later perf support, and add `ubuntu` to that group. `perf_event_paranoid` stays at 4.
-- SQS message retention is 60s. A worker also drops a message whose requester has stopped
-  waiting, so a host that falls behind doesn't spend its time on abandoned benchmarks.
+- SQS message retention covers the caller's whole wait (see below). A worker also drops
+  a message whose requester has stopped waiting, so a host that falls behind doesn't spend its time on
+  abandoned benchmarks.
+- CE hosts may read the queue's depth, and turn benchmarks away while `benchmarkMaxQueued` are waiting.
 
 ## Deploying
 
@@ -63,7 +66,7 @@ ce --env profileprod blue-green deploy gh-xxxx
 
 then deploy prod and beta as usual. Prod and beta send benchmarks to profileprod whenever they run a
 build with `benchmark_specialty=profile`, and if no profileprod host is running each benchmark
-times out after about 23s, so it must always have one.
+times out after its whole wait, so it must always have one.
 
 Both colours poll the same queue, so the old colour keeps running benchmarks (on the old build)
 until it is emptied. Once prod is out:
@@ -77,7 +80,7 @@ staging.
 
 ## Known limits
 
-- A remote execution waits `binaryExecTimeoutMs + 2500` ms in total (22.5s on amazon), queueing
-  and download included.
-- The compile thread that asked for a benchmark is held until the result arrives.
+- A benchmark waits `benchmarkQueueWaitMs + benchmarkExecTimeoutMs + 2500` ms in total, measured from when it was queued. The message carries both values, and the worker trims a
+  run that was picked up late to the time left, so a benchmark picked up within its queue allowance
+  gets its whole run.
 - Scale-up takes a few minutes (three one-minute alarm periods, then boot).

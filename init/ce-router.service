@@ -24,6 +24,9 @@ StandardError=journal
 # replaces the instance. start-router.sh is safe to re-run.
 Restart=on-failure
 RestartSec=5
+# On stop the router finishes the asynchronous jobs it has accepted, which can wait up to
+# ASYNC_TIMEOUT_SECONDS, so this must be longer than that plus a little to store the results.
+TimeoutStopSec=390
 # Keep CPU controller enabled during daemon-reload to prevent cgroup setup race - see #1761
 CPUAccounting=yes
 CPUQuota=100%

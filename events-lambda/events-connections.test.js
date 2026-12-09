@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DeleteItemCommand, DynamoDBClient, PutItemCommand, QueryCommand, ScanCommand} from '@aws-sdk/client-dynamodb';
-import {EventsConnections} from './events-connections.js';
+import {EventsConnections, SUBSCRIPTION_TTL_SECONDS} from './events-connections.js';
 
 // Intercept the module-level DynamoDB client's send() and record every command.
 // `responder` returns the canned response for a given command.
@@ -36,9 +36,8 @@ test('update gives the subscription a ttl so it cannot leak', async t => {
     const before = Math.floor(Date.now() / 1000);
     await EventsConnections.update('conn-ttl', 'guid-ttl');
     const ttl = Number(calls[0].input.Item.ttl.N);
-    // Comfortably past the router's 60s deadline, so it can never expire a subscription still being waited on.
-    assert.ok(ttl >= before + 300, `ttl ${ttl} should be at least 300s ahead of ${before}`);
-    assert.ok(ttl <= Math.floor(Date.now() / 1000) + 300);
+    assert.ok(ttl >= before + SUBSCRIPTION_TTL_SECONDS);
+    assert.ok(ttl <= Math.floor(Date.now() / 1000) + SUBSCRIPTION_TTL_SECONDS);
 });
 
 test('unsubscribe deletes the composite-key item', async t => {
