@@ -26,6 +26,11 @@ StandardError=journal
 # discovery. start.sh is safe to re-run.
 Restart=on-failure
 RestartSec=5
+# On stop, queue workers finish what they have started, for up to gracefulShutdownTimeoutMs, so this
+# must be longer than that. Only the main process gets the
+# SIGTERM, as the default would also send it to the compilers and nsjails those workers are waiting on.
+TimeoutStopSec=330
+KillMode=mixed
 # Keep CPU controller enabled during daemon-reload to prevent cgroup setup race - see #1761
 CPUAccounting=yes
 CPUQuota=100%
