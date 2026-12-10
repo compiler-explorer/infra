@@ -238,7 +238,7 @@ flowchart TD
 |---|---|---|
 | S6.1 | **Ack gate on pickup** | `isReadyForNewMessages()` (`events-websocket.ts:114`) requires `pendingAcks.size === 0`. Both worker threads share **one** `PersistentEventsSender`, so a single unacked result idles the whole instance. **[read]** |
 | S6.2 | **Delete-before-compile** | The `finally` deletes the message as soon as it is parsed. Any failure after that point — S3 fetch, parse, compiler crash, process death — loses the request outright. No redelivery. The user waits the full 60s. **[read]** |
-| S6.3 | Retention vs. timeout | Queue retention is 60s (`modules/blue_green/main.tf`), matching the router's deadline, so a message that can no longer be answered is dropped rather than compiled for nobody. A message picked up just under the deadline still produces a late result. See §5.2. **[read]** |
+| S6.3 | Retention vs. timeout | Queue retention is 360s (`modules/blue_green/main.tf`), the router's asynchronous wait. Each message carries its router's wait (`resultWaitMs`), and workers drop one with too little of it left (`compilequeue.min_time_left_ms`), so a synchronous request is not compiled for nobody. A message picked up just before that cutoff can still produce a late result. See §5.2. **[read]** |
 
 ### S7 — Compile
 
@@ -480,11 +480,11 @@ retries, and burns its full budget — about 12s — during which `isReadyForNew
 is false. Both worker threads share one `PersistentEventsSender`, so that idles the whole
 instance, not one thread. Each orphan therefore costs a wasted compile *plus* a stall.
 
-Queue retention is 60s, matching the router's own deadline, so a message that can no
-longer be answered is dropped by SQS rather than compiled for nobody. That bounds the
-window to compile time rather than the 240s it used to be — it does not close it, since a
-message picked up just under the deadline still produces a late result, and 60s is the
-SQS minimum.
+Each message carries its router's wait (`resultWaitMs`), and a worker drops one with less
+than `compilequeue.min_time_left_ms` of it left rather than compile it for nobody. Queue
+retention (360s) only has to cover the longest wait, an asynchronous request's. A message
+picked up just before the cutoff can still produce a late result, and a worker no longer
+sends or retries a result past its deadline.
 
 It does nothing until the queue is deeper than 60s. Once it is, the trigger is global
 rather than per-instance, so workers stall together and recovery takes longer than the
@@ -611,8 +611,8 @@ multi-minute failure window after any step change.
 
 Two details make it worse than the numbers suggest:
 
-- **The backlog signal saturates.** Compilation queue retention is 60s, so messages older
-  than that are dropped. The observed backlog plateaued at 199 and could not grow further
+- **The backlog signal saturates.** Compilation queue retention was 60s at the time, so
+  messages older than that were dropped. The observed backlog plateaued at 199 and could not grow further
   however much demand arrived, which means queue depth understates a large spike.
 - **A colour at zero instances cannot scale itself up.** The policy expression is
   `IF(m3 > 0 OR m2 > 0, IF(m2 > 0, (m1 + 1) / m2, m1 + 1), 0)`, where `m3` is
