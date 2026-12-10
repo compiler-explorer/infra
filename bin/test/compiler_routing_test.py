@@ -407,6 +407,29 @@ class TestCompilerRouting(unittest.TestCase):
         # Should not update gcc-trunk (unchanged)
         self.assertEqual(len(items_to_update), 0)
 
+    def test_calculate_routing_changes_moves_an_old_remote_row_to_its_queue(self):
+        current_compilers = {
+            "nvcc-12": {
+                "id": "nvcc-12",
+                "exe": "/dev/null",
+                "remote": {"target": "https://godbolt.org", "path": "/gpu/api/compiler/nvcc-12/compile"},
+            },
+        }
+        existing_table = {
+            "nvcc-12": {
+                "queueName": "",
+                "environment": "prod",
+                "routingType": "url",
+                "targetUrl": "https://godbolt.org/gpu/api/compiler/nvcc-12/compile",
+            },
+        }
+
+        _, _, items_to_update = calculate_routing_changes(current_compilers, existing_table, "prod")
+
+        self.assertEqual(items_to_update["nvcc-12"]["queueName"], "gpu-compilation-queue")
+        self.assertEqual(items_to_update["nvcc-12"]["queueEnvironment"], "gpu")
+        self.assertEqual(items_to_update["nvcc-12"]["routingType"], "queue")
+
     @patch("lib.compiler_routing.dynamodb_client")
     def test_batch_write_items_success(self, mock_dynamodb_client):
         """Test successful batch write operation."""

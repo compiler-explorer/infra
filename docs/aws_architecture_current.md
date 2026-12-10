@@ -277,12 +277,12 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 - **Scaling**: CPU-based auto-scaling (1-20 instances for prod, 1-10 for beta/staging)
 
 #### Hybrid Routing Strategy
-1. **Queue-Based Routing** (prod, staging, beta):
+1. **Queue-Based Routing** (prod, staging, beta, winprod, winstaging, wintest, gpu):
    - CE Router → DynamoDB lookup → SQS queue → WebSocket response
    - Uses environment-specific FIFO queues for reliable message delivery
    - Instances consume from queues and respond via WebSocket
 
-2. **Direct URL Forwarding** (winprod, gpu, etc.):
+2. **Direct URL Forwarding** (aarch64prod, profileprod, etc.):
    - CE Router → DynamoDB lookup → Direct HTTP forward to environment URL
    - No queues/WebSocket needed for specialized environments
 
