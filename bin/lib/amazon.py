@@ -4,7 +4,7 @@ import json
 import logging
 import threading
 from collections.abc import Iterator, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from operator import attrgetter
 
 from lib.env import Config, Environment
@@ -312,7 +312,7 @@ def delete_short_link(item):
 
 
 def log_new_build(cfg: Config, new_version):
-    current_time = datetime.utcnow().isoformat()
+    current_time = datetime.now(UTC).isoformat()
     new_item = {"buildId": {"S": new_version}, "timestamp": {"S": current_time}, "env": {"S": cfg.env.value}}
     dynamodb_client.put_item(TableName=VERSIONS_LOGGING_TABLE, Item=new_item)
 

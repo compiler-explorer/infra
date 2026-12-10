@@ -133,4 +133,4 @@ def installers_for(install_context, nodes, enabled, validate_only=False):
         try:
             yield installer_type(install_context, target)
         except RuntimeError as e:
-            _LOGGER.warn(f"{e}, skipping.")
+            _LOGGER.warning(f"{e}, skipping.")

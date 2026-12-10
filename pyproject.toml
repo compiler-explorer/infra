@@ -55,3 +55,6 @@ select = [
 ignore = [
     "E501" # line length
 ]
+
+[tool.pytest.ini_options]
+filterwarnings = ["error::DeprecationWarning", "error::PendingDeprecationWarning"]
