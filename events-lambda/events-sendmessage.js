@@ -15,7 +15,9 @@ async function send_message(apiGwClient, connectionId, postData) {
         console.error(e);
 
         if (e.$metadata?.httpStatusCode === 410 || e.statusCode === 410) {
-            await EventsConnections.remove(connectionId);
+            // API Gateway sometimes answers 410 for a connection that is still open and goes on using it, so a 410
+            // is not proof of a disconnect. Its subscriptions are left in place for the sender's retry to find:
+            // $disconnect removes them when the connection really closes, and they expire anyway.
             return false;
         } else {
             throw e;

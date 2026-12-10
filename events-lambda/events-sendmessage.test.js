@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {DynamoDBClient, QueryCommand} from '@aws-sdk/client-dynamodb';
+import {DeleteItemCommand, DynamoDBClient, QueryCommand, ScanCommand} from '@aws-sdk/client-dynamodb';
 import {ApiGatewayManagementApiClient, PostToConnectionCommand} from '@aws-sdk/client-apigatewaymanagementapi';
 import {handler} from './events-sendmessage.js';
 
@@ -123,4 +123,21 @@ test('an unknown text message is echoed back to the sender', async t => {
     assert.equal(posted.length, 1);
     assert.equal(posted[0].input.ConnectionId, 'sender-conn');
     assert.equal(posted[0].input.Data, 'unknown text message');
+});
+
+test("a 410 from a relay doesn't delete the connection's subscriptions", async t => {
+    const deletes = [];
+    t.mock.method(DynamoDBClient.prototype, 'send', async cmd => {
+        if (cmd instanceof QueryCommand) {
+            return {Items: [{connectionId: {S: 'listener-conn#guid-gone'}}], Count: 1};
+        }
+        if (cmd instanceof DeleteItemCommand || cmd instanceof ScanCommand) deletes.push(cmd);
+        return {};
+    });
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
+        throw Object.assign(new Error('Gone'), {$metadata: {httpStatusCode: 410}});
+    });
+    const res = await handler(event(JSON.stringify({guid: 'guid-gone', code: '42'})));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(deletes, []);
 });
