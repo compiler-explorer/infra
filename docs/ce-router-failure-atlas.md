@@ -237,7 +237,7 @@ flowchart TD
 | ID | Branch | Notes |
 |---|---|---|
 | S6.1 | **Ack gate on pickup** | `isReadyForNewMessages()` (`events-websocket.ts:114`) requires `pendingAcks.size === 0`. Both worker threads share **one** `PersistentEventsSender`, so a single unacked result idles the whole instance. **[read]** |
-| S6.2 | **Delete-before-compile** | The `finally` deletes the message as soon as it is parsed. Any failure after that point — S3 fetch, parse, compiler crash, process death — loses the request outright. No redelivery. The user waits the full 60s. **[read]** |
+| S6.2 | **Delete-before-compile** | The `finally` deletes the message as soon as it is parsed. Any failure after that point — S3 fetch, parse, compiler crash, process death — loses the request outright. No redelivery. The user waits out their full wait (60s for a synchronous request). **[read]** |
 | S6.3 | Retention vs. timeout | Queue retention is 360s (`modules/blue_green/main.tf`), the router's asynchronous wait. Each message carries its router's wait (`resultWaitMs`), and workers drop one with too little of it left (`compilequeue.min_time_left_ms`), so a synchronous request is not compiled for nobody. A message picked up just before that cutoff can still produce a late result. See §5.2. **[read]** |
 
 ### S7 — Compile
@@ -486,7 +486,7 @@ retention (360s) only has to cover the longest wait, an asynchronous request's. 
 picked up just before the cutoff can still produce a late result, and a worker no longer
 sends or retries a result past its deadline.
 
-It does nothing until the queue is deeper than 60s. Once it is, the trigger is global
+With 60s retention it did nothing until the queue was deeper than 60s. Once it was, the trigger is global
 rather than per-instance, so workers stall together and recovery takes longer than the
 backlog alone would predict. Prod's floor of two instances softens it; beta and staging
 sit at one (`bin/lib/env.py` returns `min_instances` 0 for everything but prod), so they

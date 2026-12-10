@@ -17,7 +17,8 @@ Tick through this; do not read it as background.
       path is known-good rather than assumed.
 - [ ] Decide fix-or-accept on the **three-way 60s timeout stack** — CloudFront
       `origin_read_timeout`, ALB `idle_timeout` and router
-      `timeoutSeconds` are all exactly 60, as is compilation queue `message_retention_seconds`.
+      `timeoutSeconds` are all exactly 60. (Compilation queue retention is now 360s, the
+      asynchronous wait; workers drop a synchronous request near its own 60s deadline.)
       **Measured, not theoretical:** under the beta ramp below, every one of 203 overrun
       requests came back as `HTTP 504`, not the router's `408`. The gateway wins the race,
       so the user gets an opaque gateway page and the router never gets to say what went
@@ -25,7 +26,7 @@ Tick through this; do not read it as background.
       innermost layer owns the error.
 
 Already fixed, deployed and confirmed by a beta smoke run: the `ce ce-router` group
-collision, the subscription row TTL, compilation queue retention (300s → 60s), the
+collision, the subscription row TTL, compilation queue retention (300s → 60s, since raised to 360s for async), the
 URL-forwarding `content-length` bug (ce-router `0.3.0`), and compiler-explorer#9148 and
 #9149. compiler-explorer#9151 is merged but can only be confirmed by section E.
 
@@ -242,8 +243,8 @@ so these only ever surface as user reports. Two are covered by `ce ce-router smo
       returning 500s (F-02). Confirm what the target group does.
 - [ ] **Force an unacked result** — kill the router before a result arrives and let the
       worker retransmit. Measure how long that instance stops pulling (F-24).
-- [ ] **Force an orphaned result** — pause a worker past the router's deadline. Now that
-      retention is 60s this should be much rarer; confirm. Not pass/fail — measure, and
+- [ ] **Force an orphaned result** — pause a worker past the router's deadline. Workers now
+      drop requests near their deadline and don't send late results, so this should be rare; confirm. Not pass/fail — measure, and
       record whether the worker can distinguish "nobody listening" from "ack lost" (it
       cannot, S9.1).
 - [ ] **Restart a worker mid-compile** — in-flight requests should 408 cleanly, not 502.
