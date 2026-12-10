@@ -959,6 +959,8 @@ def _restart_one_router(group_name: str, instance: CERouterInstance) -> str:
             InstanceIds=[instance_id], AutoScalingGroupName=group_name, ShouldDecrementDesiredCapacity=True
         )
         _wait_for_lifecycle(group_name, instance_id, "Standby")
+        # Standby starts the ALB's deregistration but does not promise that it has finished draining.
+        _wait_for_target(group_name, instance_id, "target_deregistered")
         exec_remote(instance, ["sudo", "systemctl", "restart", "ce-router"], timeout=RESTART_SSH_TIMEOUT_SECONDS)
         health = _wait_for_healthcheck(instance, RESTART_HEALTH_TIMEOUT_SECONDS)
         if is_ready(health):
@@ -966,7 +968,7 @@ def _restart_one_router(group_name: str, instance: CERouterInstance) -> str:
             _wait_for_lifecycle(group_name, instance_id, "InService")
             # InService in the ASG comes before the ALB's own health checks pass, and taking the
             # next router out before then could leave the ALB nothing healthy to send to.
-            _wait_for_target_healthy(group_name, instance_id)
+            _wait_for_target(group_name, instance_id, "target_in_service")
         return health
     finally:
         if lowered_min:
@@ -1010,10 +1012,11 @@ def _wait_for_lifecycle(asg_name: str, instance_id: str, state: str) -> None:
         time.sleep(5)
 
 
-def _wait_for_target_healthy(target_group_name: str, instance_id: str) -> None:
-    click.echo(f"  waiting for the ALB to report {instance_id} healthy...")
+def _wait_for_target(target_group_name: str, instance_id: str, waiter: str) -> None:
+    """Wait for the ALB to drain a target (target_deregistered) or to call it healthy (target_in_service)."""
+    click.echo(f"  waiting for the ALB: {waiter} for {instance_id}...")
     target_group = elb_client.describe_target_groups(Names=[target_group_name])["TargetGroups"][0]
-    elb_client.get_waiter("target_in_service").wait(
+    elb_client.get_waiter(waiter).wait(
         TargetGroupArn=target_group["TargetGroupArn"],
         Targets=[{"Id": instance_id}],
         WaiterConfig={"Delay": 5, "MaxAttempts": LIFECYCLE_TIMEOUT_SECONDS // 5},

@@ -599,8 +599,10 @@ class TestCERouterRestart(unittest.TestCase):
             ],
         )
         self.assertEqual(group.min_sizes, [1])
+        waiters = [c.args[0] for c in self.elb_client.get_waiter.call_args_list]
+        self.assertEqual(waiters, ["target_deregistered", "target_in_service"] * 2)
         waits = self.elb_client.get_waiter.return_value.wait.call_args_list
-        self.assertEqual([c.kwargs["Targets"][0]["Id"] for c in waits], ["i-12345", "i-67890"])
+        self.assertEqual([c.kwargs["Targets"][0]["Id"] for c in waits], ["i-12345"] * 2 + ["i-67890"] * 2)
 
     def test_restart_lowers_the_minimum_while_a_router_is_in_standby(self):
         group = self._group(1, desired=2, min_size=2)
