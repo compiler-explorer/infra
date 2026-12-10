@@ -2481,6 +2481,16 @@ libraries:
         targets:
         - trunk
         type: github
+      rjk_duck:
+        build_type: cmake
+        check_file: include/rjk/duck.hpp
+        lib_type: cmake_built_headeronly
+        method: nightlyclone
+        package_install: true
+        repo: RyanJK5/rjk-duck
+        targets:
+        - master
+        type: github
       rl_option:
         build_type: none
         check_file: include/rl_option.hpp
