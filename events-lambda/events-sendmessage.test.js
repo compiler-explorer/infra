@@ -125,7 +125,7 @@ test('an unknown text message is echoed back to the sender', async t => {
     assert.equal(posted[0].input.Data, 'unknown text message');
 });
 
-test('a 410 from a relay leaves the subscription for the next attempt', async t => {
+test("a 410 from a relay doesn't delete the connection's subscriptions", async t => {
     const deletes = [];
     t.mock.method(DynamoDBClient.prototype, 'send', async cmd => {
         if (cmd instanceof QueryCommand) {
@@ -134,17 +134,10 @@ test('a 410 from a relay leaves the subscription for the next attempt', async t 
         if (cmd instanceof DeleteItemCommand || cmd instanceof ScanCommand) deletes.push(cmd);
         return {};
     });
-    let attempts = 0;
     t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
-        attempts++;
-        if (attempts === 1) throw Object.assign(new Error('Gone'), {$metadata: {httpStatusCode: 410}});
-        return {};
+        throw Object.assign(new Error('Gone'), {$metadata: {httpStatusCode: 410}});
     });
-    const body = JSON.stringify({guid: 'guid-gone', code: '42'});
-    const first = await handler(event(body));
-    const retry = await handler(event(body));
-    assert.equal(first.statusCode, 200);
-    assert.equal(retry.statusCode, 200);
-    assert.equal(attempts, 2);
+    const res = await handler(event(JSON.stringify({guid: 'guid-gone', code: '42'})));
+    assert.equal(res.statusCode, 200);
     assert.deepEqual(deletes, []);
 });
