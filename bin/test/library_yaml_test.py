@@ -2,9 +2,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from pathlib import Path
+from unittest import mock
 
+import pytest
 import yaml
 from lib.config_safe_loader import ConfigSafeLoader
+from lib.installation import installers_for
+from lib.installation_context import InstallationContext
+from lib.library_platform import LibraryPlatform
+from lib.library_props import should_skip_library
 from lib.library_yaml import LibraryYaml, collect_library_leaves, insert_sorted
 
 
@@ -238,6 +244,24 @@ class TestRoundTrip:
         with (yaml_dir / "libraries.yaml").open(encoding="utf-8") as f:
             expected = yaml.load(f, Loader=ConfigSafeLoader)
         assert _plain(LibraryYaml(str(yaml_dir)).yaml_doc) == expected
+
+
+@pytest.mark.parametrize("platform, expected", [(LibraryPlatform.Windows, True), (LibraryPlatform.Linux, False)])
+def test_wil_is_only_scheduled_for_windows(tmp_path, platform, expected):
+    yaml_dir = Path(__file__).parent.parent / "yaml"
+    library_yaml = LibraryYaml(str(yaml_dir))
+    context = mock.Mock(spec=InstallationContext)
+    context.destination = tmp_path
+    context.yaml_dir = yaml_dir
+    context.resource_dir = tmp_path
+    config = {"libraries": {"c++": {"wil": library_yaml.yaml_doc["libraries"]["c++"]["wil"]}}}
+
+    installables = list(installers_for(context, config, set()))
+
+    assert installables
+    for installable in installables:
+        assert installable.should_build(platform) is expected
+        assert should_skip_library("wil", installable.config)
 
 
 def _plain(node):

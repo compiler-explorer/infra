@@ -3344,6 +3344,19 @@ libraries:
       targets:
       - '1.30'
       type: github
+    wil:
+      build_type: none
+      check_file: include/wil/resource.h
+      extra_cmake_arg:
+      - -DWIL_BUILD_PACKAGING=OFF
+      - -DWIL_BUILD_TESTS=OFF
+      lib_type: headeronly
+      package_install: true
+      repo: microsoft/wil
+      target_prefix: v
+      targets:
+      - 1.0.260126.7
+      type: github
     xad:
       after_stage_script:
       - echo "2.1.0" > VERSION
