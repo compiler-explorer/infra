@@ -15,12 +15,10 @@ resource "aws_sqs_queue" "compilation_queue" {
   name                        = "${var.environment}-compilation-queue-${each.value}.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  # Matches ce-router's own 60s request deadline (60s is also the SQS minimum). A message
-  # that has not been picked up by then can no longer be answered: the router has given up
-  # and unsubscribed, so compiling it anyway produces a result with no subscriber, which
-  # the events API cannot report back - the worker just burns its full ack-retry budget.
-  # Keep this at or below whatever ce-router uses as its timeout.
-  message_retention_seconds  = 60
+  # Matches ce-router's wait for an asynchronous request (ASYNC_TIMEOUT_SECONDS), its longest.
+  # Each message says how long its router waits (resultWaitMs), and workers drop one with too
+  # little of that left, so a synchronous request kept past its own 60s is never compiled.
+  message_retention_seconds  = 360
   visibility_timeout_seconds = 60 # 1 minute
 
   tags = {
