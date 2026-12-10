@@ -287,10 +287,7 @@ export class EventsConnections {
         try {
             const result = await ddbClient.send(queryCommand);
             if (result.Items && result.Items.length > 0) {
-                const senderConnectionId = result.Items[0].senderConnectionId.S;
-                // Cache the result for future lookups
-                cachePut(guidSenderCache, guid, senderConnectionId, GUID_SENDER_TTL_SECONDS);
-                return senderConnectionId;
+                return result.Items[0].senderConnectionId.S;
             }
             return null;
         } catch (error) {
