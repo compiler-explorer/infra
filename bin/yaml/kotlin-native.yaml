@@ -10,7 +10,7 @@ compilers:
     url: https://github.com/JetBrains/kotlin/releases/download/v{{name}}/{{filename}}.tar.gz
     untar_dir: "{{filename}}"
     depends:
-      - compilers/java 16.0.1
+      - compilers/java 21.0.2
     targets:
       - name: 1.4.0
         filename: kotlin-native-linux-1.4
@@ -64,3 +64,4 @@ compilers:
         - 2.4.10
         - 2.4.20
         - 2.4.21
+        - 2.5.0
