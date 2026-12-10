@@ -381,7 +381,8 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       "sqs:SendMessage",
       "sqs:ReceiveMessage",
       "sqs:DeleteMessage",
-      "sqs:ChangeMessageVisibility"
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes"
     ]
     resources = [
       aws_sqs_queue.prod-execqueue-aarch64-linux-cpu.arn,
@@ -389,7 +390,8 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
     ]
   }
   # CE hosts only hand benchmarks to the profile hosts; only those hosts take them off the queue.
-  # The hosts read the queue's depth to turn benchmarks away while it is full (benchmarkMaxQueued).
+  # The hosts read the queue's depth to turn benchmarks away while it is full (benchmarkMaxQueued), and, as with
+  # every execution queue, to tell the user how many runs are ahead of theirs.
   statement {
     sid     = "CeSqsPushProfile"
     actions = ["sqs:SendMessage", "sqs:GetQueueAttributes"]
