@@ -17,10 +17,11 @@ const ddbClient = new DynamoDBClient({
     },
 });
 
-// Simple in-memory cache: Set<"connectionId:subscription">
-const subscriptionCache = new Set();
-
-// GUID sender tracking cache: Map<guid, connectionId>
+// In-memory caches for the life of a warm container. Each entry expires along with the DynamoDB row it mirrors,
+// because the clean-up that would otherwise remove it ($disconnect, or an unsubscribe) usually runs somewhere else.
+// Map<"connectionId:subscription", {value: true, expiresAt}>
+const subscriptionCache = new Map();
+// Map<guid, {value: connectionId, expiresAt}>
 const guidSenderCache = new Map();
 
 const GSI_RETRY_DELAYS_MS = [50, 150];
@@ -28,14 +29,31 @@ const GSI_RETRY_DELAYS_MS = [50, 150];
 // A subscription belongs to one in-flight compilation, not to the connection, so it expires rather than leaking when
 // the unsubscribe never arrives. It must outlast ce-router's longest wait for a result (ASYNC_TIMEOUT_SECONDS).
 export const SUBSCRIPTION_TTL_SECONDS = 900;
+export const GUID_SENDER_TTL_SECONDS = 60;
+
+// Every entry in a cache has the same lifetime, and a refreshed key is moved to the end, so a Map's insertion order is
+// also expiry order and eviction can stop at the first live entry.
+function cachePut(cache, key, value, ttlSeconds) {
+    cache.delete(key);
+    cache.set(key, {value, expiresAt: Date.now() + ttlSeconds * 1000});
+}
+
+function evictExpired(cache) {
+    const now = Date.now();
+    for (const [key, entry] of cache) {
+        if (entry.expiresAt > now) break;
+        cache.delete(key);
+    }
+}
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export class EventsConnections {
     static async subscribers(subscription) {
         // Check cache first - find all connectionIds with this subscription
+        evictExpired(subscriptionCache);
         const cachedConnections = [];
-        for (const entry of subscriptionCache) {
+        for (const entry of subscriptionCache.keys()) {
             if (entry.endsWith(`:${subscription}`)) {
                 const connectionId = entry.split(':')[0];
                 cachedConnections.push({connectionId: {S: connectionId}});
@@ -75,15 +93,6 @@ export class EventsConnections {
         // eslint-disable-next-line no-console
         console.info(`DynamoDB query end for subscription: ${subscription}, found ${result.Count} items`);
 
-        // Update cache with results from DynamoDB
-        if (result.Items) {
-            for (const item of result.Items) {
-                // Extract actual connection ID from composite key (connectionId#subscription)
-                const actualConnectionId = item.connectionId.S.split('#')[0];
-                subscriptionCache.add(`${actualConnectionId}:${subscription}`);
-            }
-        }
-
         // Merge cached connections with DynamoDB results to handle GSI eventual consistency
         // Use a Set to avoid duplicates
         const connectionIdSet = new Set();
@@ -122,7 +131,8 @@ export class EventsConnections {
 
     static async update(id, subscription) {
         // Update cache first for instant response
-        subscriptionCache.add(`${id}:${subscription}`);
+        evictExpired(subscriptionCache);
+        cachePut(subscriptionCache, `${id}:${subscription}`, true, SUBSCRIPTION_TTL_SECONDS);
 
         // Use PutItem with composite key to support multiple subscriptions per connection
         // Each connection-subscription pair is stored as a separate item
@@ -187,15 +197,15 @@ export class EventsConnections {
 
     static async remove(id) {
         // Remove all entries for this connection from cache first
-        for (const entry of subscriptionCache) {
+        for (const entry of subscriptionCache.keys()) {
             if (entry.startsWith(`${id}:`)) {
                 subscriptionCache.delete(entry);
             }
         }
 
         // Remove all GUID sender entries for this connection from cache
-        for (const [guid, connectionId] of guidSenderCache) {
-            if (connectionId === id) {
+        for (const [guid, entry] of guidSenderCache) {
+            if (entry.value === id) {
                 guidSenderCache.delete(guid);
             }
         }
@@ -234,16 +244,17 @@ export class EventsConnections {
 
     static async trackGuidSender(guid, connectionId) {
         // Store in local cache first for instant access
-        guidSenderCache.set(guid, connectionId);
+        evictExpired(guidSenderCache);
+        cachePut(guidSenderCache, guid, connectionId, GUID_SENDER_TTL_SECONDS);
 
-        // Store GUID -> sender mapping with TTL (1 minute) as backup
+        // Store GUID -> sender mapping with TTL as backup
         // Note: TTL requires table-level configuration in Terraform to be effective
         const putCommand = new PutItemCommand({
             TableName: config.connections_table,
             Item: {
                 connectionId: {S: `guid-sender#${guid}`},
                 senderConnectionId: {S: connectionId},
-                ttl: {N: String(Math.floor(Date.now() / 1000) + 60)}, // 1 minute TTL
+                ttl: {N: String(Math.floor(Date.now() / 1000) + GUID_SENDER_TTL_SECONDS)},
             },
         });
 
@@ -258,8 +269,9 @@ export class EventsConnections {
 
     static async getGuidSender(guid) {
         // Check local cache first
+        evictExpired(guidSenderCache);
         if (guidSenderCache.has(guid)) {
-            return guidSenderCache.get(guid);
+            return guidSenderCache.get(guid).value;
         }
 
         // Fallback to DynamoDB if not in cache
@@ -275,10 +287,7 @@ export class EventsConnections {
         try {
             const result = await ddbClient.send(queryCommand);
             if (result.Items && result.Items.length > 0) {
-                const senderConnectionId = result.Items[0].senderConnectionId.S;
-                // Cache the result for future lookups
-                guidSenderCache.set(guid, senderConnectionId);
-                return senderConnectionId;
+                return result.Items[0].senderConnectionId.S;
             }
             return null;
         } catch (error) {
