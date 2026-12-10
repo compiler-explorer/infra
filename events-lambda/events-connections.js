@@ -93,15 +93,6 @@ export class EventsConnections {
         // eslint-disable-next-line no-console
         console.info(`DynamoDB query end for subscription: ${subscription}, found ${result.Count} items`);
 
-        // Update cache with results from DynamoDB
-        if (result.Items) {
-            for (const item of result.Items) {
-                // Extract actual connection ID from composite key (connectionId#subscription)
-                const actualConnectionId = item.connectionId.S.split('#')[0];
-                cachePut(subscriptionCache, `${actualConnectionId}:${subscription}`, true, SUBSCRIPTION_TTL_SECONDS);
-            }
-        }
-
         // Merge cached connections with DynamoDB results to handle GSI eventual consistency
         // Use a Set to avoid duplicates
         const connectionIdSet = new Set();
