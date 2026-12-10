@@ -6,7 +6,7 @@ Compiler Explorer has implemented a **CE Router-based compilation endpoint syste
 
 The new architecture supports two routing strategies:
 - **Queue-based routing**: For standard environments (prod, staging, beta) using SQS queues with WebSocket result delivery
-- **Direct URL forwarding**: For specialized environments (gpu, winprod, winstaging, wintest, aarch64prod, aarch64staging, runner) that forward requests directly to environment URLs
+- **Direct URL forwarding**: For specialized environments (aarch64prod, aarch64staging, profileprod, profilestaging, runner) that forward requests directly to environment URLs
 
 Unlike the traditional model where compilation requests hit instances directly, the CE Router system creates a **smart routing layer** that uses a DynamoDB routing table with environment-isolated composite keys to make routing decisions, preventing cross-environment conflicts while supporting diverse deployment architectures.
 
@@ -119,10 +119,10 @@ The system supports different routing strategies based on environment characteri
 
 **Queue Environments** (SQS + WebSocket):
 - `prod`, `staging`, `beta` → Standard compilation queue routing
+- `winprod`, `winstaging`, `wintest`, `gpu` → Their own compilation queues. A remote compiler's row names the queue's
+  environment in `queueEnvironment`, so the router uses that environment's active colour, not its own
 
 **URL Environments** (Direct HTTP forwarding):
-- `winprod`, `winstaging`, `wintest` → Windows-specific direct forwarding
-- `gpu` → GPU compilation environment forwarding
 - `aarch64prod`, `aarch64staging` → ARM64-specific direct forwarding
 - `runner` → CI/testing environment forwarding
 
