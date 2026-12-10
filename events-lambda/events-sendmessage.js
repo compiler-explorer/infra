@@ -1,28 +1,38 @@
 import {ApiGatewayManagementApiClient, PostToConnectionCommand} from '@aws-sdk/client-apigatewaymanagementapi';
 import {EventsConnections} from './events-connections.js';
 
-async function send_message(apiGwClient, connectionId, postData) {
-    try {
-        const postToConnectionCommand = new PostToConnectionCommand({
-            ConnectionId: connectionId,
-            Data: postData,
-        });
-        await apiGwClient.send(postToConnectionCommand);
+// API Gateway sometimes answers 410 for a connection that is still open and goes on using it, so a 410 is not proof of
+// a disconnect. A message that gets one is tried once more after this delay. Subscriptions are never removed on a 410:
+// $disconnect removes them when the connection really closes, and they expire anyway.
+const GONE_RETRY_DELAY_MS = 200;
 
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Returns false on a 410, and throws any other error.
+async function post_to_connection(apiGwClient, connectionId, postData) {
+    try {
+        await apiGwClient.send(new PostToConnectionCommand({ConnectionId: connectionId, Data: postData}));
         return true;
     } catch (e) {
+        if (e.$metadata?.httpStatusCode === 410 || e.statusCode === 410) {
+            // eslint-disable-next-line no-console
+            console.warn(`PostToConnection to ${connectionId} got a 410 (GoneException)`);
+            return false;
+        }
         // eslint-disable-next-line no-console
         console.error(e);
-
-        if (e.$metadata?.httpStatusCode === 410 || e.statusCode === 410) {
-            // API Gateway sometimes answers 410 for a connection that is still open and goes on using it, so a 410
-            // is not proof of a disconnect. Its subscriptions are left in place for the sender's retry to find:
-            // $disconnect removes them when the connection really closes, and they expire anyway.
-            return false;
-        } else {
-            throw e;
-        }
+        throw e;
     }
+}
+
+async function send_message(apiGwClient, connectionId, postData) {
+    if (await post_to_connection(apiGwClient, connectionId, postData)) return true;
+
+    await sleep(GONE_RETRY_DELAY_MS);
+    const delivered = await post_to_connection(apiGwClient, connectionId, postData);
+    // eslint-disable-next-line no-console
+    console.info(`Retry after a 410 to ${connectionId} ${delivered ? 'succeeded' : 'got another 410'}`);
+    return delivered;
 }
 
 async function relay_request(apiGwClient, guid, data, rawData = null) {
