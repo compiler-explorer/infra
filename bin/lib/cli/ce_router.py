@@ -19,7 +19,7 @@ from collections.abc import Sequence
 import boto3
 import click
 import requests
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, WaiterError
 
 from lib import ce_router_load, ce_router_smoke
 from lib.amazon import as_client, ec2, ec2_client, elb_client
@@ -35,6 +35,10 @@ LOGGER = logging.getLogger(__name__)
 LATEST_RELEASE_URL = "https://api.github.com/repos/compiler-explorer/ce-router/releases/latest"
 VERSION_FILE = "/infra/.deploy/ce-router-version"
 RESTART_HEALTH_TIMEOUT_SECONDS = 120
+LIFECYCLE_TIMEOUT_SECONDS = 600
+# Stopping a router waits for its in-flight jobs, for up to the unit's TimeoutStopSec of 390s.
+RESTART_SSH_TIMEOUT_SECONDS = 420
+SSH_TIMEOUT_SECONDS = 30
 
 
 @cli.group()
@@ -855,35 +859,165 @@ def ce_router_login(cfg: Config, instance_id: str | None) -> None:
 @click.option("--skip-confirmation", is_flag=True, help="Skip confirmation prompt")
 @click.pass_obj
 def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
-    """Restart the CE Router service on all instances, which also picks up the latest release.
+    """Restart the CE Router service on each instance in turn, which also picks up the latest release.
 
     The unit runs init/start-router.sh, and that installs whatever GitHub currently calls the
     latest release, so this is the cheap way to move a fleet onto a new version: seconds per
     instance rather than the several minutes an instance refresh spends on warmup.
-    """
-    instances = _get_ce_router_instances(cfg)
 
+    Each router goes into standby first, so the ALB drains it and stops sending it requests,
+    and it only rejoins once it reports healthy with its websocket connected. Restarting them
+    all at once took prod's whole fleet down together (18 502s on 2026-12-10). A
+    single-instance environment is still down while its one router restarts.
+    """
+    # The ASG and the target group are both named after the environment.
+    group_name = f"ce-router-{cfg.env.name.lower()}"
+    instances = _get_ce_router_instances(cfg)
     if not instances:
         click.echo(f"No CE Router instances found for environment {cfg.env.name}")
         return
 
-    if not skip_confirmation and not are_you_sure(f"restart CE Router service on all {len(instances)} instances", cfg):
+    group = _describe_group(group_name)
+    states = {i["InstanceId"]: i["LifecycleState"] for i in group["Instances"]}
+    in_service = [instance for instance in instances if states.get(instance.instance.id) == "InService"]
+    for instance in instances:
+        if instance not in in_service:
+            state = states.get(instance.instance.id, "unknown")
+            click.echo(f"Skipping {instance}: it is {state}, not InService")
+    count = len(in_service)
+    if not count:
         return
 
-    click.echo(f"Restarting CE Router service on {len(instances)} instances...")
-    exec_remote_all(instances, ["sudo", "systemctl", "restart", "ce-router"])
+    if not skip_confirmation and not are_you_sure(
+        f"restart CE Router service on {count} instances, one at a time", cfg
+    ):
+        return
 
-    # The version file is only rewritten once start-router.sh has installed the new release,
-    # so reading it before the router is healthy again reports the version it replaced.
-    click.echo("")
-    click.echo("Waiting for routers to install the latest release and report healthy...")
+    # Target tracking would otherwise act on the capacity changes standby makes, and could
+    # terminate a router while another is out of service.
+    suspended = [p["ProcessName"] for p in group["SuspendedProcesses"]]
+    if "AlarmNotification" not in suspended:
+        as_client.suspend_processes(AutoScalingGroupName=group_name, ScalingProcesses=["AlarmNotification"])
+    try:
+        _restart_routers(cfg, group_name, in_service, len(states) > 1)
+    finally:
+        if "AlarmNotification" not in suspended:
+            as_client.resume_processes(AutoScalingGroupName=group_name, ScalingProcesses=["AlarmNotification"])
+
+
+def _restart_routers(cfg: Config, group_name: str, instances: list[CERouterInstance], fleet: bool) -> None:
     latest = latest_ce_router_release()
-    for instance in instances:
-        health = _wait_for_healthcheck(instance, RESTART_HEALTH_TIMEOUT_SECONDS)
-        installed = exec_remote(instance, ["cat", VERSION_FILE], ignore_errors=True)
+    count = len(instances)
+    for index, instance in enumerate(instances):
+        if fleet:
+            healthy = _healthy_router_count(cfg)
+            if healthy is None:
+                click.echo(f"Stopping: could not read target group {group_name}, so {instance} was not restarted.")
+                sys.exit(1)
+            if healthy < 2:
+                click.echo(
+                    f"Stopping: the ALB has {healthy} healthy router(s), so taking {instance} out could leave none."
+                )
+                sys.exit(1)
+        click.echo(f"Restarting {instance} ({index + 1} of {count})...")
+        try:
+            health = _restart_one_router(group_name, instance)
+        except (RuntimeError, ClientError, WaiterError, KeyboardInterrupt) as e:
+            click.echo(f"Stopping: restarting {instance} failed: {e!r}")
+            _report_out_of_service(group_name, instance.instance.id)
+            sys.exit(1)
+        installed = exec_remote(instance, ["cat", VERSION_FILE], ignore_errors=True, timeout=SSH_TIMEOUT_SECONDS)
         health_summary = format_healthcheck(health)
         version_summary = format_installed_version(installed.strip() if installed else None, latest)
         click.echo(f"  {instance}: {health_summary}, version {version_summary}")
+        if not is_ready(health):
+            click.echo(f"Stopping: {instance} did not come back ready, so no other router was restarted.")
+            _report_out_of_service(group_name, instance.instance.id)
+            sys.exit(1)
+
+
+def _describe_group(asg_name: str) -> dict:
+    return as_client.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name])["AutoScalingGroups"][0]
+
+
+def _restart_one_router(group_name: str, instance: CERouterInstance) -> str:
+    """Take one router out of service, restart it, and put it back once ready.
+
+    Returns the router's last healthcheck answer. A router that never becomes ready is left
+    in standby, out of the ALB, for someone to look at.
+    """
+    instance_id = instance.instance.id
+    group = _describe_group(group_name)
+    # Standby can only decrement the desired capacity down to the minimum, so lower that for
+    # the restart. Restoring it while the router is still in standby launches a replacement.
+    original_min = group["MinSize"]
+    lowered_min = group["DesiredCapacity"] - 1 < original_min
+    if lowered_min:
+        as_client.update_auto_scaling_group(AutoScalingGroupName=group_name, MinSize=original_min - 1)
+    try:
+        as_client.enter_standby(
+            InstanceIds=[instance_id], AutoScalingGroupName=group_name, ShouldDecrementDesiredCapacity=True
+        )
+        _wait_for_lifecycle(group_name, instance_id, "Standby")
+        exec_remote(instance, ["sudo", "systemctl", "restart", "ce-router"], timeout=RESTART_SSH_TIMEOUT_SECONDS)
+        health = _wait_for_healthcheck(instance, RESTART_HEALTH_TIMEOUT_SECONDS)
+        if is_ready(health):
+            as_client.exit_standby(InstanceIds=[instance_id], AutoScalingGroupName=group_name)
+            _wait_for_lifecycle(group_name, instance_id, "InService")
+            # InService in the ASG comes before the ALB's own health checks pass, and taking the
+            # next router out before then could leave the ALB nothing healthy to send to.
+            _wait_for_target_healthy(group_name, instance_id)
+        return health
+    finally:
+        if lowered_min:
+            as_client.update_auto_scaling_group(AutoScalingGroupName=group_name, MinSize=original_min)
+
+
+def _report_out_of_service(asg_name: str, instance_id: str) -> None:
+    """Tell the operator where a failed restart left the router, and how to bring it back."""
+    try:
+        states = {i["InstanceId"]: i["LifecycleState"] for i in _describe_group(asg_name)["Instances"]}
+    except ClientError as e:
+        click.echo(f"Could not read {asg_name} to see where {instance_id} was left: {e}")
+        return
+    state = states.get(instance_id, "gone from the group")
+    click.echo(f"{instance_id} is {state}.")
+    if state == "Standby":
+        click.echo(
+            "It is out of the ALB. If the ASG launched a replacement, terminate it once you have looked:\n"
+            f"  aws autoscaling terminate-instance-in-auto-scaling-group --instance-id {instance_id}"
+            " --should-decrement-desired-capacity\n"
+            "Otherwise put it back with:\n"
+            f"  aws autoscaling exit-standby --instance-ids {instance_id} --auto-scaling-group-name {asg_name}"
+        )
+
+
+def _wait_for_lifecycle(asg_name: str, instance_id: str, state: str) -> None:
+    """Wait for an instance to reach an ASG lifecycle state; standby waits for the ALB to drain it."""
+    click.echo(f"  waiting for {instance_id} to be {state}...")
+    deadline = time.monotonic() + LIFECYCLE_TIMEOUT_SECONDS
+    while True:
+        response = as_client.describe_auto_scaling_instances(InstanceIds=[instance_id])
+        states = [
+            i["LifecycleState"] for i in response["AutoScalingInstances"] if i["AutoScalingGroupName"] == asg_name
+        ]
+        if not states:
+            raise RuntimeError(f"{instance_id} is no longer in {asg_name}")
+        if states[0] == state:
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"{instance_id} is still {states[0]}, not {state}, after {LIFECYCLE_TIMEOUT_SECONDS}s")
+        time.sleep(5)
+
+
+def _wait_for_target_healthy(target_group_name: str, instance_id: str) -> None:
+    click.echo(f"  waiting for the ALB to report {instance_id} healthy...")
+    target_group = elb_client.describe_target_groups(Names=[target_group_name])["TargetGroups"][0]
+    elb_client.get_waiter("target_in_service").wait(
+        TargetGroupArn=target_group["TargetGroupArn"],
+        Targets=[{"Id": instance_id}],
+        WaiterConfig={"Delay": 5, "MaxAttempts": LIFECYCLE_TIMEOUT_SECONDS // 5},
+    )
 
 
 def latest_ce_router_release() -> str | None:
@@ -916,22 +1050,33 @@ def is_healthy(response: str) -> bool:
     return isinstance(payload, dict) and payload.get("status") == "healthy"
 
 
+def is_ready(response: str) -> bool:
+    """Healthy, and connected to the events websocket that delivers its results.
+
+    The router answers healthy while its websocket is still reconnecting, and in that state it
+    cannot return any queued compilation.
+    """
+    if not is_healthy(response):
+        return False
+    return json.loads(response).get("websocket") == "connected"
+
+
 def _fetch_healthcheck(instance: CERouterInstance) -> str:
     url = f"http://{instance.instance.private_ip_address}/healthcheck"
     # Deliberately no -f: an unhealthy router answers 503 with a body saying why,
     # and that body is the point of asking.
-    return exec_remote(instance, ["curl", "-s", url])
+    return exec_remote(instance, ["curl", "-s", "--max-time", "10", url], timeout=SSH_TIMEOUT_SECONDS)
 
 
 def _wait_for_healthcheck(instance: CERouterInstance, timeout_seconds: int) -> str:
-    """Poll the router until it reports healthy, returning its last answer either way."""
+    """Poll the router until it is ready, returning its last answer either way."""
     deadline = time.monotonic() + timeout_seconds
     while True:
         try:
             response = _fetch_healthcheck(instance)
         except RuntimeError as e:
             response = str(e)
-        if is_healthy(response) or time.monotonic() >= deadline:
+        if is_ready(response) or time.monotonic() >= deadline:
             return response
         time.sleep(5)
 
