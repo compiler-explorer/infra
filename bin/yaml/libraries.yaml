@@ -1973,6 +1973,14 @@ libraries:
         - v2
         - ecma-unicode
         type: github
+      cyan:
+        build_type: none
+        check_file: source/single-header/cyan.hpp
+        method: nightlybranch
+        repo: salonsoro/cyan
+        targets:
+        - main
+        type: github
       dataframe:
         build_type: cmake
         method: nightlyclone
