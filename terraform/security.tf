@@ -421,6 +421,8 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       module.staging_blue_green.sqs_queue_green_arn,
       module.prod_blue_green.sqs_queue_blue_arn,
       module.prod_blue_green.sqs_queue_green_arn,
+      module.gpu_blue_green.sqs_queue_blue_arn,
+      module.gpu_blue_green.sqs_queue_green_arn,
     ]
   }
 }
@@ -663,6 +665,36 @@ resource "aws_iam_role_policy_attachment" "CeRouterRole_attach_AmazonSSMManagedI
 }
 
 // CompilerExplorerRole but for Windows machines
+data "aws_iam_policy_document" "CeWindowsCompilationQueues" {
+  statement {
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes"
+    ]
+    resources = [
+      module.winprod_blue_green.sqs_queue_blue_arn,
+      module.winprod_blue_green.sqs_queue_green_arn,
+      module.winstaging_blue_green.sqs_queue_blue_arn,
+      module.winstaging_blue_green.sqs_queue_green_arn,
+      module.wintest_blue_green.sqs_queue_blue_arn,
+      module.wintest_blue_green.sqs_queue_green_arn,
+    ]
+  }
+}
+
+resource "aws_iam_policy" "CeWindowsCompilationQueues" {
+  name        = "CeWindowsCompilationQueues"
+  description = "Windows compile nodes take compilations from their environments' compilation queues"
+  policy      = data.aws_iam_policy_document.CeWindowsCompilationQueues.json
+}
+
+resource "aws_iam_role_policy_attachment" "CompilerExplorerWindowsRole_attach_CeWindowsCompilationQueues" {
+  role       = aws_iam_role.CompilerExplorerWindowsRole.name
+  policy_arn = aws_iam_policy.CeWindowsCompilationQueues.arn
+}
+
 resource "aws_iam_role_policy_attachment" "CompilerExplorerWindowsRole_attach_CloudWatchAgentServerPolicy" {
   role       = aws_iam_role.CompilerExplorerWindowsRole.name
   policy_arn = data.aws_iam_policy.CloudWatchAgentServerPolicy.arn
