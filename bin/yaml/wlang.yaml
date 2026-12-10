@@ -1,0 +1,12 @@
+compilers:
+  wlang:
+    wl:
+      type: tarballs
+      compression: gz
+      url: https://github.com/Athumjs/wlang/releases/download/v{{name}}/wlang-v{{name}}-linux-x86_64.tar.gz
+      dir: wlang-{{name}}
+      untar_dir: wlang-v{{name}}-linux-x86_64
+      check_exe: bin/wl -v
+      check_stderr_on_stdout: true
+      targets:
+        - 0.2.0
