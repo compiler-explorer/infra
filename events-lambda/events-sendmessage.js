@@ -16,7 +16,7 @@ async function post_to_connection(apiGwClient, connectionId, postData) {
     } catch (e) {
         if (e.$metadata?.httpStatusCode === 410 || e.statusCode === 410) {
             // eslint-disable-next-line no-console
-            console.warn(`PostToConnection to ${connectionId} got a 410`);
+            console.warn(`PostToConnection to ${connectionId} got a 410 (GoneException)`);
             return false;
         }
         // eslint-disable-next-line no-console
