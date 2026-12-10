@@ -140,6 +140,7 @@ export class EventsConnections {
 
     static async update(id, subscription) {
         // Update cache first for instant response
+        evictExpired(subscriptionCache);
         cachePut(subscriptionCache, `${id}:${subscription}`, true, SUBSCRIPTION_TTL_SECONDS);
 
         // Use PutItem with composite key to support multiple subscriptions per connection
