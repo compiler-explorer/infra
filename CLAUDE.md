@@ -417,7 +417,6 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 - **`ce compiler-routing status`** - Show current compiler routing table statistics
   - Displays total compilers, environments, routing types, and queue distribution
-  - Example output shows prod (queue routing) vs winprod (URL routing)
 
 - **`ce compiler-routing lookup COMPILER_ID`** - Look up routing assignment for a specific compiler
   - Shows environment, routing type (queue/url), and target (queue name or URL)
@@ -445,8 +444,8 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 ### Routing Strategies by Environment
 
-- **Queue Environments**: prod, staging, beta → Route to SQS queues
-- **URL Environments**: winprod, winstaging, wintest, gpu, aarch64prod, aarch64staging, profileprod, profilestaging, runner → Forward directly to environment URLs
+- **Queue Environments**: prod, staging, beta, winprod, winstaging, wintest, gpu → Route to SQS queues. A row for a remote compiler names its environment in `queueEnvironment`, and the router uses that environment's active colour
+- **URL Environments**: aarch64prod, aarch64staging, profileprod, profilestaging, runner → Forward directly to environment URLs
 
 ## Go Standard Library Management
 

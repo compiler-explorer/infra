@@ -24,10 +24,10 @@ ENVIRONMENT_ROUTING_CONFIG = {
     "prod": "queue",
     "staging": "queue",
     "beta": "queue",
-    "gpu": "url",
-    "winprod": "url",
-    "winstaging": "url",
-    "wintest": "url",
+    "gpu": "queue",
+    "winprod": "queue",
+    "winstaging": "queue",
+    "wintest": "queue",
     "aarch64prod": "url",
     "aarch64staging": "url",
     "profileprod": "url",
@@ -281,6 +281,7 @@ def get_current_routing_table(environment: str | None = None) -> dict[str, dict[
                     # Convert DynamoDB item format to regular dict
                     routing_data[compiler_id] = {
                         "queueName": item.get("queueName", {}).get("S", ""),
+                        "queueEnvironment": item.get("queueEnvironment", {}).get("S", ""),
                         "environment": item.get("environment", {}).get("S", key_environment),
                         "lastUpdated": item.get("lastUpdated", {}).get("S", ""),
                         "routingType": item.get("routingType", {}).get("S", "queue"),
@@ -296,32 +297,9 @@ def get_current_routing_table(environment: str | None = None) -> dict[str, dict[
         raise CompilerRoutingError(f"Failed to scan routing table: {e}") from e
 
 
-def generate_queue_name(compiler_data: dict[str, Any], environment: str) -> str:
-    """Generate appropriate queue name for a compiler.
-
-    Args:
-        compiler_data: Compiler configuration from discovery
-        environment: Target environment name
-
-    Returns:
-        Queue name string
-    """
-    # Check if compiler has remote execution configuration
-    has_remote = bool(compiler_data.get("remote"))
-
-    if has_remote:
-        # Remote compilers go to specialized queues
-        # For now, map to gpu queue, but this could be more sophisticated
-        if environment == "prod":
-            return "gpu-compilation-queue"
-        else:
-            return f"{environment}-gpu-compilation-queue"
-    else:
-        # Local compilers go to environment-specific queues
-        if environment == "prod":
-            return "prod-compilation-queue"
-        else:
-            return f"{environment}-compilation-queue"
+def generate_queue_name(environment: str) -> str:
+    """The compilation queue of the environment that compiles, without its colour."""
+    return f"{environment}-compilation-queue"
 
 
 def generate_routing_info(compiler_data: dict[str, Any], environment: str) -> dict[str, str]:
@@ -370,13 +348,15 @@ def generate_routing_info(compiler_data: dict[str, Any], environment: str) -> di
 
             return {
                 "queueName": "",  # Empty for URL routing
+                "queueEnvironment": "",
                 "routingType": "url",
                 "targetUrl": target_url,
             }
         else:
-            # Target environment uses queue routing - determine queue based on remote info
+            # The queue belongs to the target environment, so the router colours it by that environment's colour.
             return {
-                "queueName": generate_queue_name(compiler_data, target_env_for_routing),
+                "queueName": generate_queue_name(target_env_for_routing),
+                "queueEnvironment": target_env_for_routing,
                 "routingType": "queue",
                 "targetUrl": "",  # Empty for queue routing
             }
@@ -385,12 +365,14 @@ def generate_routing_info(compiler_data: dict[str, Any], environment: str) -> di
     if routing_strategy == "url":
         return {
             "queueName": "",  # Empty for URL routing
+            "queueEnvironment": "",
             "routingType": "url",
             "targetUrl": construct_environment_url(compiler_id, environment, False),
         }
     else:
         return {
-            "queueName": generate_queue_name(compiler_data, environment),
+            "queueName": generate_queue_name(environment),
+            "queueEnvironment": "",  # The router's own
             "routingType": "queue",
             "targetUrl": "",  # Empty for queue routing
         }
@@ -423,6 +405,7 @@ def calculate_routing_changes(
         new_routing_data = {
             "compilerId": composite_key,  # Use composite key for DynamoDB
             "queueName": routing_info["queueName"],
+            "queueEnvironment": routing_info["queueEnvironment"],
             "environment": environment,
             "lastUpdated": current_time,
             "routingType": routing_info["routingType"],
@@ -437,6 +420,7 @@ def calculate_routing_changes(
             existing_data = existing_table[compiler_id]
             if (
                 existing_data.get("queueName") != routing_info["queueName"]
+                or existing_data.get("queueEnvironment", "") != routing_info["queueEnvironment"]
                 or existing_data.get("environment") != environment
                 or existing_data.get("routingType") != routing_info["routingType"]
                 or existing_data.get("targetUrl") != routing_info["targetUrl"]
@@ -482,6 +466,7 @@ def batch_write_items(items_to_write: dict[str, dict[str, Any]]) -> None:
                         "Item": {
                             "compilerId": {"S": routing_data["compilerId"]},
                             "queueName": {"S": routing_data["queueName"]},
+                            "queueEnvironment": {"S": routing_data["queueEnvironment"]},
                             "environment": {"S": routing_data["environment"]},
                             "lastUpdated": {"S": routing_data["lastUpdated"]},
                             "routingType": {"S": routing_data["routingType"]},
@@ -743,6 +728,7 @@ def lookup_compiler_routing(compiler_id: str, environment: str | None = None) ->
             if item:
                 return {
                     "queueName": item.get("queueName", {}).get("S", ""),
+                    "queueEnvironment": item.get("queueEnvironment", {}).get("S", ""),
                     "environment": item.get("environment", {}).get("S", environment),
                     "routingType": item.get("routingType", {}).get("S", "queue"),
                     "targetUrl": item.get("targetUrl", {}).get("S", ""),
@@ -755,6 +741,7 @@ def lookup_compiler_routing(compiler_id: str, environment: str | None = None) ->
         if item:
             return {
                 "queueName": item.get("queueName", {}).get("S", ""),
+                "queueEnvironment": item.get("queueEnvironment", {}).get("S", ""),
                 "environment": item.get("environment", {}).get("S", "unknown"),
                 "routingType": item.get("routingType", {}).get("S", "queue"),
                 "targetUrl": item.get("targetUrl", {}).get("S", ""),

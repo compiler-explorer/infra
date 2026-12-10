@@ -130,6 +130,9 @@ def lookup_compiler(cfg: Config, compiler_id: str):
             if routing_type == "queue":
                 queue_name = routing_info.get("queueName", "")
                 print(f"   Queue: {queue_name}")
+                queue_environment = routing_info.get("queueEnvironment", "")
+                if queue_environment:
+                    print(f"   Colour from: {queue_environment}")
             elif routing_type == "url":
                 target_url = routing_info.get("targetUrl", "")
                 print(f"   Target URL: {target_url}")
