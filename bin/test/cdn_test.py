@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import io
+import tarfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from lib.cdn import DeploymentJob, is_source_map
 
 
@@ -99,3 +102,27 @@ class TestCheckHashesMapExempt(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _tar_with(tmp_path, name):
+    tar_path = tmp_path / "dist.tar"
+    with tarfile.open(tar_path, "w") as tar:
+        info = tarfile.TarInfo(name)
+        info.size = 2
+        tar.addfile(info, io.BytesIO(b"hi"))
+    return tar_path
+
+
+def test_unpack_tar_extracts_files(tmp_path):
+    job = DeploymentJob(str(_tar_with(tmp_path, "static/a.js")), "bucket")
+    job.tmpdir = str(tmp_path / "out")
+    files = job._DeploymentJob__unpack_tar()
+    assert [f["name"] for f in files] == ["static/a.js"]
+
+
+def test_unpack_tar_refuses_path_traversal(tmp_path):
+    job = DeploymentJob(str(_tar_with(tmp_path, "../escape.js")), "bucket")
+    job.tmpdir = str(tmp_path / "out")
+    with pytest.raises(tarfile.OutsideDestinationError):
+        job._DeploymentJob__unpack_tar()
+    assert not (tmp_path / "escape.js").exists()

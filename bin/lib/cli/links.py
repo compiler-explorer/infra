@@ -56,7 +56,7 @@ def links_name(link_from: str, link_to: str):
     base_link["stats"]["M"]["clicks"]["N"] = "0"
     base_link["creation_ip"]["S"] = "0.0.0.0"
     # It's us, so we don't care about "anonymizing" the time
-    base_link["creation_date"]["S"] = datetime.datetime.utcnow().isoformat()
+    base_link["creation_date"]["S"] = datetime.datetime.now(datetime.UTC).isoformat()
     title = input("Link title: ")
     author = input("Author(s): ")
     if len(author) == 0:
