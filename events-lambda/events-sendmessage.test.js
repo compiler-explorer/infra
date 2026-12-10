@@ -10,6 +10,10 @@ function event(body) {
     return {requestContext: baseContext, body};
 }
 
+function gone() {
+    return Object.assign(new Error('Gone'), {$metadata: {httpStatusCode: 410}});
+}
+
 test('a subscribe message stores the subscription and returns 200', async t => {
     const calls = [];
     t.mock.method(DynamoDBClient.prototype, 'send', async cmd => {
@@ -134,10 +138,49 @@ test("a 410 from a relay doesn't delete the connection's subscriptions", async t
         if (cmd instanceof DeleteItemCommand || cmd instanceof ScanCommand) deletes.push(cmd);
         return {};
     });
+    let attempts = 0;
     t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
-        throw Object.assign(new Error('Gone'), {$metadata: {httpStatusCode: 410}});
+        attempts++;
+        throw gone();
     });
     const res = await handler(event(JSON.stringify({guid: 'guid-gone', code: '42'})));
     assert.equal(res.statusCode, 200);
+    assert.equal(attempts, 2, 'tried once more, then given up');
     assert.deepEqual(deletes, []);
+});
+
+test('a relay that gets a 410 is delivered by the retry', async t => {
+    t.mock.method(DynamoDBClient.prototype, 'send', async cmd =>
+        cmd instanceof QueryCommand ? {Items: [{connectionId: {S: 'listener-conn#guid-retry'}}], Count: 1} : {},
+    );
+    const posted = [];
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async cmd => {
+        posted.push(cmd);
+        if (posted.length === 1) throw gone();
+        return {};
+    });
+    const res = await handler(event(JSON.stringify({guid: 'guid-retry', code: '42'})));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(
+        posted.map(c => c.input.ConnectionId),
+        ['listener-conn', 'listener-conn'],
+    );
+});
+
+test('an ack that gets a 410 is delivered by the retry', async t => {
+    t.mock.method(DynamoDBClient.prototype, 'send', async cmd =>
+        cmd instanceof QueryCommand ? {Items: [{senderConnectionId: {S: 'worker-conn'}}]} : {},
+    );
+    const posted = [];
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async cmd => {
+        posted.push(cmd);
+        if (posted.length === 1) throw gone();
+        return {};
+    });
+    const res = await handler(event('ack: guid-ack-retry'));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(
+        posted.map(c => c.input.ConnectionId),
+        ['worker-conn', 'worker-conn'],
+    );
 });
