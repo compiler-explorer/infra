@@ -578,17 +578,19 @@ class TestCompilerRouting(unittest.TestCase):
         """Test successful compiler routing lookup."""
         mock_dynamodb_client.get_item.return_value = {
             "Item": {
-                "compilerId": {"S": "prod#gcc-trunk"},
-                "queueName": {"S": "prod-compilation-queue"},
+                "compilerId": {"S": "prod#msvc-19"},
+                "queueName": {"S": "winprod-compilation-queue"},
+                "queueEnvironment": {"S": "winprod"},
                 "environment": {"S": "prod"},
                 "routingType": {"S": "queue"},
                 "targetUrl": {"S": ""},
             }
         }
 
-        result = lookup_compiler_routing("gcc-trunk", "prod")
+        result = lookup_compiler_routing("msvc-19", "prod")
         expected = {
-            "queueName": "prod-compilation-queue",
+            "queueName": "winprod-compilation-queue",
+            "queueEnvironment": "winprod",
             "environment": "prod",
             "routingType": "queue",
             "targetUrl": "",
@@ -611,6 +613,7 @@ class TestCompilerRouting(unittest.TestCase):
         result = lookup_compiler_routing("msvc-19", "winprod")
         expected = {
             "queueName": "",
+            "queueEnvironment": "",
             "environment": "winprod",
             "routingType": "url",
             "targetUrl": "https://godbolt.org/winprod/api/compiler/msvc-19/compile",

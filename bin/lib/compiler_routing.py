@@ -728,6 +728,7 @@ def lookup_compiler_routing(compiler_id: str, environment: str | None = None) ->
             if item:
                 return {
                     "queueName": item.get("queueName", {}).get("S", ""),
+                    "queueEnvironment": item.get("queueEnvironment", {}).get("S", ""),
                     "environment": item.get("environment", {}).get("S", environment),
                     "routingType": item.get("routingType", {}).get("S", "queue"),
                     "targetUrl": item.get("targetUrl", {}).get("S", ""),
@@ -740,6 +741,7 @@ def lookup_compiler_routing(compiler_id: str, environment: str | None = None) ->
         if item:
             return {
                 "queueName": item.get("queueName", {}).get("S", ""),
+                "queueEnvironment": item.get("queueEnvironment", {}).get("S", ""),
                 "environment": item.get("environment", {}).get("S", "unknown"),
                 "routingType": item.get("routingType", {}).get("S", "queue"),
                 "targetUrl": item.get("targetUrl", {}).get("S", ""),

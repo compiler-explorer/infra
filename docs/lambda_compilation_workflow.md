@@ -43,7 +43,7 @@ sequenceDiagram
     ALB->>User: 14. Display compilation output
 ```
 
-### Direct URL Forwarding (Windows Environments)
+### Direct URL Forwarding (environments that take no queued work)
 
 ```mermaid
 sequenceDiagram
@@ -51,13 +51,13 @@ sequenceDiagram
     participant ALB as Application Load Balancer
     participant Router as CE Router
     participant DDB as DynamoDB<br/>CompilerRouting
-    participant ENV as Environment URL<br/>godbolt.org/winprod
+    participant ENV as Environment URL<br/>godbolt.org/aarch64prod
 
-    User->>ALB: 1. POST /api/compiler/msvc/compile
+    User->>ALB: 1. POST /api/compiler/remote-compiler/compile
     ALB->>Router: 2. Route to compilation endpoint
     Router->>Router: 3. Parse request (no GUID needed)
-    Router->>DDB: 4. Lookup routing: winprod#msvc
-    DDB->>Router: 5. Return: {type: "url", target: "https://godbolt.org/winprod/api/compiler/msvc/compile"}
+    Router->>DDB: 4. Lookup routing: prod#remote-compiler
+    DDB->>Router: 5. Return: {type: "url", target: "https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile"}
     Router->>ENV: 6. Forward request directly
     ENV->>Router: 7. Return compilation response
     Router->>ALB: 8. Return response with CORS headers
@@ -84,8 +84,8 @@ sequenceDiagram
 #### Direct URL Forwarding Flow:
 1. **User → ALB**: User submits code for compilation via standard REST API
 2. **ALB → CE Router**: Load balancer routes compilation requests to CE Router service
-3. **CE Router → DynamoDB**: Looks up routing strategy using environment-prefixed composite key (e.g., `winprod#msvc`)
-4. **DynamoDB → CE Router**: Returns routing decision: `{type: "url", target: "https://godbolt.org/winprod/api/compiler/msvc/compile"}`
+3. **CE Router → DynamoDB**: Looks up routing strategy using environment-prefixed composite key (e.g., `prod#remote-compiler`)
+4. **DynamoDB → CE Router**: Returns routing decision: `{type: "url", target: "https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile"}`
 5. **CE Router → Environment URL**: Forwards request directly to target environment with original headers and body
 6. **Environment URL → CE Router**: Returns compilation response (success or error)
 7. **CE Router → User**: Returns response with appropriate CORS headers and formatting
@@ -107,11 +107,12 @@ The CE Router uses a DynamoDB table to determine how to route each compilation r
 
 **Example Entries:**
 
-| compilerId | queueName | environment | routingType | targetUrl |
-|------------|-----------|-------------|-------------|-----------|
-| `prod#gcc-trunk` | `prod-compilation-queue` | `prod` | `queue` | `` |
-| `winprod#msvc-19` | `` | `winprod` | `url` | `https://godbolt.org/winprod/api/compiler/msvc-19/compile` |
-| `gpu#nvcc-12` | `` | `gpu` | `url` | `https://godbolt.org/gpu/api/compiler/nvcc-12/compile` |
+| compilerId | queueName | queueEnvironment | environment | routingType | targetUrl |
+|------------|-----------|------------------|-------------|-------------|-----------|
+| `prod#gcc-trunk` | `prod-compilation-queue` | `` | `prod` | `queue` | `` |
+| `prod#vcpp_v19_51_VS18_6_x64` | `winprod-compilation-queue` | `winprod` | `prod` | `queue` | `` |
+| `prod#nvcc-12` | `gpu-compilation-queue` | `gpu` | `prod` | `queue` | `` |
+| `prod#remote-compiler` | `` | `` | `prod` | `url` | `https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile` |
 
 ### Environment Routing Strategies
 
@@ -188,8 +189,8 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │               ▼                                   ▼                     │
 │ ┌─────────────────────┐                 ┌─────────────────────┐         │
 │ │   Queue Routing     │                 │   URL Routing       │         │
-│ │  (prod, staging,    │                 │  (winprod, wintest) │         │
-│ │   beta, gpu)        │                 │                     │         │
+│ │  (prod, staging,    │                 │  (aarch64*,         │         │
+│ │   beta, win*, gpu)  │                 │   profile*)         │         │
 │ ├─────────────────────┤                 ├─────────────────────┤         │
 │ │ • WebSocket Setup   │                 │ • Direct Forward    │         │
 │ │ • SQS Queue Send    │                 │ • HTTP Proxy        │         │
@@ -200,8 +201,8 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │           ▼                                           ▼                 │
 │ ┌─────────────────────┐                 ┌─────────────────────┐         │
 │ │   SQS FIFO Queue    │                 │  Environment URLs   │         │
-│ │ {env}-compilation-  │                 │ godbolt.org/winprod │         │
-│ │       queue         │                 │ godbolt.org/wintest │         │
+│ │ {env}-compilation-  │                 │ godbolt.org/        │         │
+│ │       queue         │                 │   aarch64prod       │         │
 │ └─────────────────────┘                 └─────────────────────┘         │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -226,7 +227,7 @@ graph TB
     end
 
     subgraph url_path [URL-Based Path]
-        ENV[Environment URLs<br/>godbolt.org/winprod]
+        ENV[Environment URLs<br/>godbolt.org/aarch64prod]
     end
 
     subgraph infra [Supporting Infrastructure]
@@ -287,12 +288,6 @@ ENVIRONMENT_NAME=prod
 RETRY_COUNT=2
 TIMEOUT_SECONDS=90
 
-# Windows Production Environment CE Router
-SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/winprod-compilation-queue.fifo
-WEBSOCKET_URL=wss://events.godbolt.org/winprod
-ENVIRONMENT_NAME=winprod
-RETRY_COUNT=2
-TIMEOUT_SECONDS=90
 
 # Beta Environment CE Router (Testing)
 SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/beta-compilation-queue.fifo
@@ -389,8 +384,8 @@ ce compiler-routing clear --env staging --skip-confirmation
 Current production deployment (as of documentation update):
 - **Total Compilers**: 5,156 entries across 3 environments
 - **prod**: 4,915 compilers → queue routing (`prod-compilation-queue`)
-- **winprod**: 180 compilers → URL routing (`https://godbolt.org/winprod/api/compiler/{id}/compile`)
-- **gpu**: 61 compilers → URL routing (`https://godbolt.org/gpu/api/compiler/{id}/compile`)
+- **winprod**: 180 compilers → queue routing (`winprod-compilation-queue`)
+- **gpu**: 61 compilers → queue routing (`gpu-compilation-queue`)
 
 ## Hybrid Routing Decision Visualization
 
