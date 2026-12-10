@@ -16,8 +16,8 @@ resource "aws_sqs_queue" "compilation_queue" {
   fifo_queue                  = true
   content_based_deduplication = false
   # Matches ce-router's wait for an asynchronous request (ASYNC_TIMEOUT_SECONDS), its longest.
-  # Each message says how long its router waits (resultWaitMs), and workers drop one with too
-  # little of that left, so a synchronous request kept past its own 60s is never compiled.
+  # Each message says how long its router waits (resultWaitMs), and workers drop one whose
+  # deadline has passed, so a synchronous request kept past its own 60s is never compiled.
   message_retention_seconds  = 360
   visibility_timeout_seconds = 60 # 1 minute
 
