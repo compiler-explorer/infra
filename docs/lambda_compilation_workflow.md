@@ -5,7 +5,7 @@
 Compiler Explorer has implemented a **CE Router-based compilation endpoint system** with **hybrid routing architecture** that intelligently routes compilation requests based on environment-specific strategies. This system replaces direct ALB-to-instance routing for compilation endpoints, enabling better scalability, reliability, and workload distribution.
 
 The new architecture supports two routing strategies:
-- **Queue-based routing**: For standard environments (prod, staging, beta) using SQS queues with WebSocket result delivery
+- **Queue-based routing**: For prod, staging, beta, winprod, winstaging, wintest and gpu, using SQS queues with WebSocket result delivery
 - **Direct URL forwarding**: For specialized environments (aarch64prod, aarch64staging, profileprod, profilestaging, runner) that forward requests directly to environment URLs
 
 Unlike the traditional model where compilation requests hit instances directly, the CE Router system creates a **smart routing layer** that uses a DynamoDB routing table with environment-isolated composite keys to make routing decisions, preventing cross-environment conflicts while supporting diverse deployment architectures.
@@ -98,7 +98,7 @@ The CE Router uses a DynamoDB table to determine how to route each compilation r
 
 **Table Structure:**
 - **Primary Key**: `compilerId` (composite key format: `environment#compiler_id`)
-- **Attributes**: `queueName`, `environment`, `routingType`, `targetUrl`, `lastUpdated`
+- **Attributes**: `queueName`, `queueEnvironment`, `environment`, `routingType`, `targetUrl`, `lastUpdated`
 
 **Composite Key Benefits:**
 - **Environment Isolation**: Prevents cross-environment routing conflicts
