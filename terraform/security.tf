@@ -388,11 +388,18 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       aws_sqs_queue.staging-execqueue-aarch64-linux-cpu.arn,
     ]
   }
+  # CE reads the depth of every execution queue, to tell a user how many runs are ahead of theirs and to turn
+  # benchmarks away while the profile queue is full (benchmarkMaxQueued). It only reveals counts, so it covers every
+  # queue named like one, and a new execution queue needs nothing here.
+  statement {
+    sid       = "CeSqsExecQueueDepth"
+    actions   = ["sqs:GetQueueAttributes"]
+    resources = ["arn:aws:sqs:us-east-1:${data.aws_caller_identity.current.account_id}:*-execqueue-*"]
+  }
   # CE hosts only hand benchmarks to the profile hosts; only those hosts take them off the queue.
-  # The hosts read the queue's depth to turn benchmarks away while it is full (benchmarkMaxQueued).
   statement {
     sid     = "CeSqsPushProfile"
-    actions = ["sqs:SendMessage", "sqs:GetQueueAttributes"]
+    actions = ["sqs:SendMessage"]
     resources = [
       aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
       aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,
