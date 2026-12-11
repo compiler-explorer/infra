@@ -2331,6 +2331,9 @@ libraries:
         repo: mpusz/mp-coro
         targets:
         - trunk
+        - method: nightlybranch
+          name: feature/coroutine-context
+          path_name: libs/mp-coro/feature-coroutine-context
         type: github
       mp-units:
         build_type: none
