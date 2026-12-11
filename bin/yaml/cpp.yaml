@@ -1822,6 +1822,7 @@ compilers:
           - p2998-trunk
           - p3039-trunk
           - p3068-trunk
+          - p3679-trunk
           - p3309-trunk
           - p3334-trunk
           - main-event-trunk
