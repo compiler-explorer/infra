@@ -3192,6 +3192,13 @@ libraries:
         url: https://sqlite.org/2022/sqlite-autoconf-3400000.tar.gz
       type: tarballs
       use_compiler: g102
+    stdexec:
+      build_type: none
+      check_file: include/stdexec/execution.hpp
+      repo: NVIDIA/stdexec
+      targets:
+      - v0.11.0
+      type: github
     strong_type:
       build_type: none
       check_file: include/strong_type/strong_type.hpp
