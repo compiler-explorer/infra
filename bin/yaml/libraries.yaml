@@ -1029,6 +1029,68 @@ libraries:
       - 11.2.0
       - 12.0.0
       type: github
+    folly:
+      build_fixed_arch: x86_64
+      build_type: cmake
+      extra_cmake_arg:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DWITH_GFLAGS=OFF
+      - -DWITH_UNWIND=OFF
+      - -DFETCHCONTENT_SOURCE_DIR_GLOG=$PWD/glog-src
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Glog=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_glog=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Gflags=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_gflags=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibEvent=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_FastFloat=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Boost=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_OpenSSL=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_BZip2=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibLZMA=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LZ4=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Zstd=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Snappy=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Libsodium=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Libiberty=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibAIO=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibUring=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibUnwind=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_LibDwarf=ON
+      - -DCMAKE_DISABLE_FIND_PACKAGE_Backtrace=ON
+      lib_type: static
+      make_targets:
+      - all
+      method: clone_branch
+      package_install: true
+      postbuild_script:
+      - mkdir -p ../install/include/glog
+      - cp _deps/glog-build/glog/*.h ../install/include/glog/
+      - cp -r _deps/fmt-src/include/fmt ../install/include/
+      - cp -r _deps/libevent-src/include/. ../install/include/
+      - cp -r _deps/libevent-build/include/. ../install/include/
+      - cp _deps/glog-build/libglog.a _deps/fmt-build/libfmt.a _deps/libevent-build/lib/libevent_core.a ../install/lib/
+      - rm -f ../install/lib/libfolly_*.a ../install/lib/libfollybenchmark.a
+      postbuild_script_pwsh:
+      - echo "folly is not built on Windows"
+      prebuild_script:
+      - git clone -q https://github.com/google/glog.git glog-src
+      - git -C glog-src checkout -q 3411d58669fe07e70335b252299432a00d1e7c6c
+      - "sed -i '1i #include <type_traits>' glog-src/src/logging.cc"
+      prebuild_script_pwsh:
+      - echo "folly is not built on Windows"
+      repo: facebook/folly
+      staticliblink:
+      - folly
+      - glog
+      - fmt
+      - event_core
+      target_prefix: v
+      targets:
+      - 2026.12.07.00
+      type: github
     frozen:
       check_file: README.rst
       repo: serge-sans-paille/frozen
