@@ -49,7 +49,7 @@ def copy_discovery(source_environment: str, dest_environment: str, version: str)
     prod_key = s3_key_for_discovery(dest_environment, version)
 
     # S3 configuration for discovery files
-    s3_config = {"ACL": "public-read", "StorageClass": "REDUCED_REDUNDANCY"}
+    s3_config = {"ACL": "public-read"}
 
     try:
         # Check if source discovery exists
