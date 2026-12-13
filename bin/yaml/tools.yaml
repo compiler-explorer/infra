@@ -17,9 +17,15 @@ tools:
       - 3.29.2
       - 3.30.7
       - 3.31.5
+      - 4.0.7
       - 4.1.2
+      - 4.1.6
+      - 4.2.8
+      - 4.3.6
       - name: 4.4.2
         symlink: cmake  # The one distinguished cmake we use for "cmake" on the site
+      - 4.4.5
+      - 4.5.1
     experimental:
       type: tarballs
       compression: gz
