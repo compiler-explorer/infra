@@ -1845,6 +1845,7 @@ compilers:
           - ericwf-contracts-trunk
           - notadragon-contracts-p3850
           - chrisbazley-trunk
+          - coroutine-context-trunk
           - swiftlang-trunk
           - name: llvmflang-trunk
             check_exe: bin/flang --version
