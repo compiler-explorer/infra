@@ -104,6 +104,10 @@ compilers:
           fetch:
             - https://developer.download.nvidia.com/compute/cuda/{{name}}/local_installers/cuda_{{name}}_linux.run combined.sh
             - https://raw.githubusercontent.com/cliffburdick/jitify/refs/heads/patch-3/nvrtc_cli.cpp nvrtc_cli.cpp
+        - name: 13.5.1
+          fetch:
+            - https://developer.download.nvidia.com/compute/cuda/{{name}}/local_installers/cuda_{{name}}_linux.run combined.sh
+            - https://raw.githubusercontent.com/cliffburdick/jitify/refs/heads/patch-3/nvrtc_cli.cpp nvrtc_cli.cpp
     scale:
       type: tarballs
       compression: xz
