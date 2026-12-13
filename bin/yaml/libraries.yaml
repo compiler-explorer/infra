@@ -3999,6 +3999,9 @@ libraries:
         build_type: fpm
         check_file: fpm.toml
         method: nightlybranch
+        # fpm links two of stdlib's example programs into one, and fails, when it builds them.
+        prebuild_script:
+        - rm -rf example
         repo: fortran-lang/stdlib
         requires_tree_copy: true
         targets:
