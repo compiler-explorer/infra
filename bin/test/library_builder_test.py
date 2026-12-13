@@ -494,6 +494,18 @@ def test_writebuildscript_gcc_defines_c_compiler(tmp_path, requests_mock):
     assert 'export CXX="/opt/compiler-explorer/gcc-15.1.0/bin/g++"' in script
 
 
+def test_writebuildscript_icx_uses_icx_as_c_compiler(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="icx202620",
+        exe="/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icpx",
+        compiler_type="gcc",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert 'export CC="/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icx"' in script
+
+
 def test_multiarch_env_for_needs_multi_compiler():
     assert multiarch_env({"needsMulti": "true"}, "x86_64-linux-gnu") == {
         "LIBRARY_PATH": "/usr/lib/x86_64-linux-gnu",
@@ -1352,6 +1364,21 @@ def test_does_compiler_support_fixed_target_mismatch(requests_mock):
 
     result = builder.does_compiler_support("/usr/bin/gcc", "gcc", "x86", "-target x86_64-linux-gnu", "")
     assert result is False
+
+
+def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(
+        logger, "cpp", "testlib", "1.0.0", "/tmp/source", install_context, build_config, False, LibraryPlatform.Linux
+    )
+
+    exe = "/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icpx"
+    assert builder.does_compiler_support(exe, "gcc", "x86", "", "") is True
+    assert builder.does_compiler_support(exe, "gcc", "x86_64", "", "") is True
+    assert builder.does_compiler_support(exe, "gcc", "arm64", "", "") is False
 
 
 def test_script_env_linux(requests_mock):
