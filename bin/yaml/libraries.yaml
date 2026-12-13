@@ -3391,7 +3391,8 @@ libraries:
       - '2020.3'
       - build_type: cmake
         extra_cmake_arg:
-        - -DTBB_TEST=OF
+        - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3405,6 +3406,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3418,6 +3420,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3431,6 +3434,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
