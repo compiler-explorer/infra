@@ -900,6 +900,10 @@ libraries:
       built:
         build_type: cmake
         check_file: CMakeLists.txt
+        # EASTL before 3.21.23, and the EABase that later versions fetch, ask for a CMake older than 3.5,
+        # which CMake 4 refuses to configure.
+        extra_cmake_arg:
+        - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         lib_type: static
         recursive: false
         staticliblink:
