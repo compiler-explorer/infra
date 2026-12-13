@@ -592,6 +592,7 @@ libraries:
         untar_dir: boost-1.91.0-1
         url: https://github.com/boostorg/boost/releases/download/boost-1.91.0-1/boost-1.91.0-1-cmake.tar.xz
       - 1.92.0
+      - 1.93.0
       type: tarballs
       untar_dir: boost-{{name}}
       url: https://github.com/boostorg/boost/releases/download/boost-{{name}}/boost-{{name}}-cmake.tar.xz
@@ -603,6 +604,8 @@ libraries:
       - 1.3.0
       type: github
     catch2:
+      after_stage_script:
+      - cp {{resource_dir}}/catch_user_config.hpp src/catch2/catch_user_config.hpp
       build_type: cmake
       make_targets:
       - Catch2
@@ -610,11 +613,27 @@ libraries:
       repo: catchorg/Catch2
       target_prefix: v
       targets:
-      - 3.0.0-preview2
-      - 3.0.0-preview3
-      - after_stage_script:
-        - cp {{resource_dir}}/catch_user_config.hpp src/catch2/catch_user_config.hpp
-        name: 3.0.1
+      - after_stage_script: []
+        name: 3.0.0-preview2
+      - after_stage_script: []
+        name: 3.0.0-preview3
+      - 3.0.1
+      - 3.1.1
+      - 3.2.1
+      - 3.3.2
+      - 3.4.0
+      - 3.5.4
+      - 3.6.0
+      - 3.7.1
+      - 3.8.1
+      - 3.9.1
+      - 3.10.0
+      - 3.11.0
+      - 3.12.0
+      - 3.13.0
+      - 3.14.0
+      - 3.15.3
+      - 3.16.1
       type: github
     catch2v2:
       check_file: include/catch.hpp
@@ -868,6 +887,16 @@ libraries:
       - 2.3.7
       - 2.3.8
       type: github
+    eabase:
+      build_type: none
+      check_file: include/Common/EABase/eabase.h
+      method: clone_branch
+      recursive: false
+      repo: electronicarts/EABase
+      targets:
+      - 123363eb82e132c0181ac53e43226d8ee76dea12
+      - 0699a15efdfd20b6cecf02153bfa5663decb653c
+      type: github
     eastl:
       build_type: none
       built:
@@ -888,6 +917,7 @@ libraries:
         - 3.21.12
         - 3.21.23
         - 3.27.00
+        - 3.27.01
       check_file: README.md
       method: clone_branch
       repo: electronicarts/EASTL
@@ -1973,6 +2003,14 @@ libraries:
         - v2
         - ecma-unicode
         type: github
+      cyan:
+        build_type: none
+        check_file: source/single-header/cyan.hpp
+        method: nightlybranch
+        repo: salonsoro/cyan
+        targets:
+        - main
+        type: github
       dataframe:
         build_type: cmake
         method: nightlyclone
@@ -2331,6 +2369,9 @@ libraries:
         repo: mpusz/mp-coro
         targets:
         - trunk
+        - method: nightlybranch
+          name: feature/coroutine-context
+          path_name: libs/mp-coro/feature-coroutine-context
         type: github
       mp-units:
         build_type: none
@@ -3254,6 +3295,45 @@ libraries:
         - tbbmalloc
         - tbbmalloc_proxy
         name: 2021.4.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2021.13.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2022.1.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2023.2.0
         sharedliblink:
         - tbb_debug
         - tbbmalloc_debug
