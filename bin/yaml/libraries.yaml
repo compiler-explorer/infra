@@ -1506,6 +1506,24 @@ libraries:
       targets:
       - '2.1'
       type: github
+    liburing:
+      build_type: make
+      check_file: configure
+      lib_type: static
+      make_targets:
+      - library
+      package_install: true
+      prebuild_script:
+      - export ENABLE_SHARED=0
+      repo: axboe/liburing
+      staticliblink:
+      - uring
+      target_prefix: liburing-
+      targets:
+      - '2.13'
+      - '2.14'
+      - '2.15'
+      type: github
     libuv:
       build_type: manual
       check_file: include/uv.h
