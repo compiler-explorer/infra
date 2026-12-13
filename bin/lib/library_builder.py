@@ -460,6 +460,20 @@ class BuildStatus(Enum):
 build_timeout = 1200
 
 conanserver_url = "https://conan.compiler-explorer.com"
+# The conan proxy rejects request bodies over 10 MB, which would lose the whole build result, so each log file
+# sent with a result is cut to its tail, where the errors are.
+build_log_max_bytes = 256 * 1024
+
+
+def read_log_tail(path: str, max_bytes: int) -> str:
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        if size <= max_bytes:
+            f.seek(0)
+            return f.read().decode("utf-8", "replace")
+        f.seek(size - max_bytes)
+        tail = f.read().decode("utf-8", "replace")
+    return f"[{path}: first {size - max_bytes} bytes cut]\n{tail}"
 
 
 def is_nvhpc_compiler(exe: str) -> bool:
@@ -1652,7 +1666,7 @@ class LibraryBuilder:
 
         logging_data = ""
         for logfile in loggingfiles:
-            logging_data += Path(logfile).read_text(encoding="utf-8")
+            logging_data += read_log_tail(logfile, build_log_max_bytes)
 
         if builtok == BuildStatus.TimedOut:
             logging_data = logging_data + "\n\n" + "BUILD TIMED OUT!!"
