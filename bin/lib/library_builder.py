@@ -1008,10 +1008,11 @@ class LibraryBuilder:
                 host_compileroptions = compileroptions
 
             if re.search(r"-std=c\+\+", host_compileroptions):
-                # A compiler whose options pin a C++ standard is an experimental one, and its -f options
-                # turn on that dialect's feature (-freflection, -fpattern-matching, ...). The compiler
-                # rejects them in C and under the older -std a library may set, and libraries don't use
-                # them, so leave them out.
+                # In CE's configuration today, the compilers whose options pin a C++ standard are the
+                # experimental ones, and their -f options turn on a feature that needs that standard
+                # (-freflection, -fpattern-matching, ...). Those compilers reject the flags in C, and under
+                # the older -std a library may set, so leave them out. A future compiler that pins -std
+                # and also needs an ABI-relevant -f option would lose it here.
                 host_compileroptions = re.sub(r"(?<!\S)(-Xclang\s+)?-f\S+\s*", "", host_compileroptions).strip()
 
             cxx_flags = f"{host_compileroptions} {archflag} {stdverflag} {stdlibflag} {extraflags}"
