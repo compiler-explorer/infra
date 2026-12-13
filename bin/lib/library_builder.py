@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -77,11 +78,13 @@ disable_compiler_ids = [
     "icc202180",
     "icc202190",
     "icc2021100",
+    "g127",
 ]
 
 _propsandlibs: dict[str, Any] = defaultdict(lambda: [])
 _supports_x86: dict[str, Any] = defaultdict(lambda: [])
 _compiler_support_output: dict[str, Any] = defaultdict(lambda: [])
+_can_link: dict[str, bool] = {}
 
 GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
@@ -723,6 +726,37 @@ class LibraryBuilder:
 
     def does_compiler_support_amd64(self, exe, compilerType, options, ldPath):
         return self.does_compiler_support(exe, compilerType, "x86_64", options, ldPath)
+
+    def can_link_runtime(self, compiler: str, arch: str, stdlib: str) -> bool:
+        """Whether the compiler can link a trivial C++ program for this arch and stdlib.
+
+        Generating code for 32-bit x86, or compiling against libc++, is not enough: the runtime has to be installed
+        too, and often isn't. CE's clangs ship libc++ for x86_64 only, and a clang without --gcc-toolchain links
+        against the host gcc, which has no 32-bit runtime. Every library build for such a combination fails.
+        """
+        compiler_type = self.get_compiler_type(compiler)
+        flags = []
+        if arch == "x86":
+            # The build links libatomic for 32-bit x86 as well.
+            flags += [*x86_32_arch_flag(compiler_type).split(), "-latomic"]
+        if stdlib and is_clang_variant(compiler_type):
+            flags.append(f"-stdlib={stdlib}")
+        if self.platform != LibraryPlatform.Linux or not flags:
+            return True
+
+        props = self.compilerprops[compiler]
+        exe = props["exe"]
+        cachekey = f"{exe}|{props['options']}|{' '.join(flags)}"
+        if cachekey not in _can_link:
+            ld_library_path = props["ldPath"].replace("${exePath}", os.path.dirname(exe)).replace("|", ":")
+            env = os.environ | {"LD_LIBRARY_PATH": ld_library_path} | multiarch_env(props, host_multiarch())
+            with tempfile.TemporaryDirectory() as tmpdir:
+                source = Path(tmpdir) / "probe.cpp"
+                source.write_text("int main() { return 0; }\n")
+                command = [exe, *shlex.split(props["options"]), *flags, str(source), "-o", str(Path(tmpdir) / "probe")]
+                result = subprocess.run(command, env=env, capture_output=True, check=False)
+            _can_link[cachekey] = result.returncode == 0
+        return _can_link[cachekey]
 
     def replace_optional_arg(self, arg, name, value):
         self.logger.debug(f"replace_optional_arg('{arg}', '{name}', '{value}')")
@@ -2102,6 +2136,10 @@ class LibraryBuilder:
             for args in itertools.product(
                 build_supported_os, buildtypes, archs, stdvers, stdlibs, build_supported_flagscollection
             ):
+                _, _, arch, _, stdlib, _ = args
+                if not self.can_link_runtime(compiler, arch, stdlib):
+                    self.logger.info(f"Skipping {compiler} {arch} {stdlib}: it cannot link a program for them")
+                    continue
                 iteration += 1
                 try:
                     with self.install_context.new_staging_dir() as staging:
