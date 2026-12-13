@@ -422,3 +422,32 @@ def test_get_commit_hash_without_git(requests_mock):
     with patch("os.path.exists", return_value=False):
         result = builder.get_commit_hash()
         assert result == "2.0.0"  # target_name
+
+
+def test_writebuildscript_fpm_shows_log_tail_on_failure(tmp_path, requests_mock):
+    requests_mock.get(f"{BASE}fortran.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_fortran_test_build_config()
+    builder = FortranLibraryBuilder(
+        logger, "fortran", "fortranlib", "2.0.0", "/tmp/source", install_context, build_config, False
+    )
+
+    builder.writebuildscript(
+        str(tmp_path),
+        "gfortran152",
+        "",
+        "/opt/gcc/bin/gfortran",
+        "",
+        "/opt/gcc",
+        "Linux",
+        "Debug",
+        "x86_64",
+        "",
+        [""],
+        "",
+    )
+
+    script = (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
+    assert "fpm build --verbose > cefpmbuildlog.txt 2>&1 || " in script
+    assert "tail -200 cefpmbuildlog.txt >&2; exit 1;" in script

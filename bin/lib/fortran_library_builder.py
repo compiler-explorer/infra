@@ -333,7 +333,10 @@ class FortranLibraryBuilder:
                 f.write(f'export FPM_FFLAGS="{fortran_flags}"\n')
                 f.write(f'export FPM_LDFLAGS="{ldflags} {rpathflags}"\n')
 
-                f.write("/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose > cefpmbuildlog.txt 2>&1\n")
+                f.write(
+                    "/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose > cefpmbuildlog.txt 2>&1 || "
+                    "{ echo 'fpm build failed:' >&2; tail -200 cefpmbuildlog.txt >&2; exit 1; }\n"
+                )
 
             for line in self.buildconfig.postbuild_script:
                 f.write(f"{line}\n")
