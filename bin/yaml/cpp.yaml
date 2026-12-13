@@ -1847,6 +1847,7 @@ compilers:
           - notadragon-contracts-p3850
           - chrisbazley-trunk
           - coroutine-context-trunk
+          - diagnostic-annotations-trunk
           - swiftlang-trunk
           - name: llvmflang-trunk
             check_exe: bin/flang --version
