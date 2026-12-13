@@ -1147,6 +1147,25 @@ libraries:
       targets:
       - 0.7.1
       type: github
+    gnugsl:
+      build_type: make
+      check_file: configure
+      compression: gz
+      configure_flags:
+      - --disable-shared
+      dir: libs/gnugsl/{{name}}
+      lib_type: static
+      make_targets:
+      - all
+      package_install: true
+      staticliblink:
+      - gsl
+      - gslcblas
+      targets:
+      - '2.9'
+      type: tarballs
+      untar_dir: gsl-{{name}}
+      url: https://ftp.gnu.org/gnu/gsl/gsl-{{name}}.tar.gz
     googletest:
       build_type: cmake
       make_targets:
