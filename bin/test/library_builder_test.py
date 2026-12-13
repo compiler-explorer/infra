@@ -431,13 +431,14 @@ def _write_buildscript_for(
     build_system="cmake",
     compiler_props=None,
     arch="x86_64",
+    make_targets=("all",),
 ):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
     logger = mock.Mock(spec_set=Logger)
     install_context = mock.Mock(spec_set=InstallationContext)
     build_config = create_test_build_config()
-    build_config.make_targets = ["all"]
+    build_config.make_targets = list(make_targets)
     build_config.build_type = build_system
     builder = LibraryBuilder(
         logger,
@@ -897,6 +898,38 @@ def test_writebuildscript_make_target_failure_prints_log_tail(tmp_path, requests
         build_system="make",
     )
     assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; }" in script
+
+
+@pytest.mark.parametrize(
+    "build_system, target_step, whole_step",
+    [
+        (
+            "cmake",
+            "cmake --build . -j$NUMCPUS --target=testlib > cemakelog_0.txt 2>&1 || { echo 'cmake --build testlib failed:'",
+            "cmake --build . -j$NUMCPUS > cemakelog_2.txt 2>&1 || { echo 'cmake --build failed:'",
+        ),
+        (
+            "make",
+            "make -j$NUMCPUS testlib > cemakelog_0.txt 2>&1 || { echo 'make testlib failed:'",
+            "make -j$NUMCPUS all > cemakelog_2.txt 2>&1 || { echo 'make all failed:'",
+        ),
+    ],
+)
+def test_writebuildscript_fallback_build_failures_print_log_tail(
+    tmp_path, requests_mock, build_system, target_step, whole_step
+):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system=build_system,
+        make_targets=(),
+    )
+    assert target_step in script
+    assert whole_step in script
 
 
 def test_get_cuda_path_from_options(requests_mock):
