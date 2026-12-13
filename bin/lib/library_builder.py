@@ -677,8 +677,7 @@ class LibraryBuilder:
         if exe in _compiler_support_output:
             return _compiler_support_output[exe]
 
-        fullenv = os.environ
-        fullenv["LD_LIBRARY_PATH"] = ldPath
+        fullenv = os.environ | {"LD_LIBRARY_PATH": ldPath}
         output = ""
 
         if not compilerType or compilerType == "win32-mingw-gcc":
