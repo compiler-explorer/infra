@@ -429,6 +429,7 @@ def _write_buildscript_for(
     buildtype="Debug",
     build_system="cmake",
     compiler_props=None,
+    arch="x86_64",
 ):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
@@ -459,7 +460,7 @@ def _write_buildscript_for(
         toolchain,
         "Linux",
         buildtype,
-        "x86_64",
+        arch,
         "",
         stdlib,
         [""],
@@ -493,6 +494,22 @@ def test_writebuildscript_gcc_defines_c_compiler(tmp_path, requests_mock):
     )
     assert 'export CC="/opt/compiler-explorer/gcc-15.1.0/bin/gcc"' in script
     assert 'export CXX="/opt/compiler-explorer/gcc-15.1.0/bin/g++"' in script
+
+
+@mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value="x86_64-linux-gnu")
+def test_writebuildscript_x86_links_libatomic_without_compiling_with_it(_mock_target, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="clang1910",
+        exe="/opt/compiler-explorer/clang-19.1.0/bin/clang++",
+        compiler_type="clang",
+        toolchain="/opt/compiler-explorer/clang-19.1.0",
+        arch="x86",
+    )
+    ldflags = re.search(r'export LDFLAGS="([^"]*)"', script).group(1)
+    assert "-latomic" in ldflags.split()
+    assert script.count("-latomic") == 1
 
 
 def test_writebuildscript_icx_uses_icx_as_c_compiler(tmp_path, requests_mock):
@@ -1696,7 +1713,7 @@ def test_x86_32_arch_flag_gcc_has_inline_atomics(compiler_type):
     flag = x86_32_arch_flag(compiler_type)
     assert "-m32" in flag
     assert "-march=i386" not in flag
-    assert "-march=i586" in flag
+    assert "-march=i686" in flag
 
 
 @pytest.mark.parametrize("compiler_type", ["clang", "win32-mingw-clang"])
