@@ -13,7 +13,7 @@ from lib.ssh import exec_remote, exec_remote_to_stdout, get_remote_file, run_rem
 
 from .cli import cli
 
-_S3_CONFIG = dict(ACL="public-read", StorageClass="REDUCED_REDUNDANCY")
+_S3_CONFIG = dict(ACL="public-read")
 
 
 @cli.group(name="gpu-runner")

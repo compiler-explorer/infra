@@ -58,7 +58,7 @@ def _s3_key_for(environment, version):
     return s3_key_for_discovery(environment, version)
 
 
-_S3_CONFIG = dict(ACL="public-read", StorageClass="REDUCED_REDUNDANCY")
+_S3_CONFIG = dict(ACL="public-read")
 
 
 @runner.command(name="uploaddiscovery")
