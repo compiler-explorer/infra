@@ -1007,6 +1007,13 @@ class LibraryBuilder:
             else:
                 host_compileroptions = compileroptions
 
+            if re.search(r"-std=c\+\+", host_compileroptions):
+                # A compiler whose options pin a C++ standard is an experimental one, and its -f options
+                # turn on that dialect's feature (-freflection, -fpattern-matching, ...). The compiler
+                # rejects them in C and under the older -std a library may set, and libraries don't use
+                # them, so leave them out.
+                host_compileroptions = re.sub(r"(?<!\S)(-Xclang\s+)?-f\S+\s*", "", host_compileroptions).strip()
+
             cxx_flags = f"{host_compileroptions} {archflag} {stdverflag} {stdlibflag} {extraflags}"
             c_compileroptions = re.sub(r"-std=c\+\+\w+\s*", "", host_compileroptions).strip()
             c_flags = f"{c_compileroptions} {archflag} {extraflags}"

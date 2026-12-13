@@ -1655,3 +1655,27 @@ def test_x86_32_arch_flag_clang_uses_its_default_arch(compiler_type):
 
 def test_x86_32_arch_flag_other_compilers_get_no_flag():
     assert not x86_32_arch_flag("nvcc")
+
+
+@pytest.mark.parametrize(
+    "options, expected_cxx, expected_c",
+    [
+        ("-std=c++2d -stdlib=libc++ -fpattern-matching", "-std=c++2d -stdlib=libc++", "-stdlib=libc++"),
+        ("-std=c++2a -Xclang -fconcepts-ts -stdlib=libc++", "-std=c++2a -stdlib=libc++", "-stdlib=libc++"),
+        ("-fplugin=/opt/clad.so", "-fplugin=/opt/clad.so", "-fplugin=/opt/clad.so"),
+    ],
+)
+def test_writebuildscript_drops_dialect_feature_flags(tmp_path, requests_mock, options, expected_cxx, expected_c):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="clang_patmat",
+        exe="/opt/compiler-explorer/clang-patmat-trunk/bin/clang++",
+        compiler_type="clang",
+        toolchain="/opt/compiler-explorer/clang-patmat-trunk",
+        options=options,
+    )
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    c_flags = re.search(r'"-DCMAKE_C_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert cxx_flags.split() == [*expected_cxx.split(), "-g"]
+    assert c_flags.split() == [*expected_c.split(), "-g"]
