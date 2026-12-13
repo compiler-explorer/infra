@@ -112,3 +112,6 @@ compilers:
         check_exe: bin/flang --version
         targets:
           - 20.1.8
+          - 21.1.8
+          - 22.1.6
+          - 23.1.0

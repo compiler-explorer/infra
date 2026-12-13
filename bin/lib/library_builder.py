@@ -659,7 +659,7 @@ class LibraryBuilder:
             if "icc" in exe:
                 output = subprocess.check_output([exe, "--help"], env=fullenv).decode("utf-8", "ignore")
             else:
-                if "zapcc" not in exe and "icpx" not in exe:
+                if "zapcc" not in exe:
                     try:
                         output = subprocess.check_output([exe, "--target-help"], env=fullenv).decode("utf-8", "ignore")
                     except subprocess.CalledProcessError as e:
@@ -703,12 +703,13 @@ class LibraryBuilder:
         if fixedTarget:
             return fixedTarget == arch
 
+        # icx's compilerType is remapped to gcc, so check for icpx before looking at the type.
+        if "icpx" in exe:
+            return arch == "x86" or arch == "x86_64"
+
         output = self.get_compiler_support_output(exe, compilerType, ldPath)
-        if not compilerType:
-            if "icpx" in exe:
-                return arch == "x86" or arch == "x86_64"
-            elif "zapcc" in exe:
-                return arch == "x86" or arch == "x86_64"
+        if not compilerType and "zapcc" in exe:
+            return arch == "x86" or arch == "x86_64"
 
         check_text = self.get_support_check_text(exe, compilerType, arch)
         if check_text in output:
@@ -826,22 +827,27 @@ class LibraryBuilder:
             escaped_var_value = var_value.replace('"', '`"')
             return f'$env:{var_name}="$env:{var_name};{escaped_var_value}"\n'
 
-    def script_run_logged(self, command: str, log_file: str, failure_message: str) -> str:
+    def script_run_logged(self, command: str, log_file: str, failure_message: str, abort: bool = True) -> str:
         """Run a command, redirect its output to log_file, and surface the log tail on failure.
 
         Emitted in the right shell dialect per platform: bash for Linux (cebuild.sh) and
         PowerShell for Windows (cebuild.ps1). The bash `|| { ...; }` form is not valid
         PowerShell, so Windows gets an explicit $LASTEXITCODE check instead.
+        With abort false, the script carries on after a failure.
         """
         if self.platform == LibraryPlatform.Windows:
             # Header-only packages fall back to copying the source headers, so a failing cmake step must not abort.
-            exit_on_failure = "" if self.buildconfig.lib_type == "headeronly" else "; exit 1"
+            exit_on_failure = "; exit 1" if abort and self.buildconfig.lib_type != "headeronly" else ""
             return (
                 f"{command} > {log_file} 2>&1\n"
                 f"if ($LASTEXITCODE -ne 0) {{ Write-Host '{failure_message}'; "
                 f"Get-Content -Tail 200 {log_file}{exit_on_failure} }}\n"
             )
-        return f"{command} > {log_file} 2>&1 || {{ echo '{failure_message}' >&2; tail -200 {log_file} >&2; exit 1; }}\n"
+        exit_on_failure = " exit 1;" if abort else ""
+        return (
+            f"{command} > {log_file} 2>&1 || "
+            f"{{ echo '{failure_message}' >&2; tail -200 {log_file} >&2;{exit_on_failure} }}\n"
+        )
 
     def headeronly_copy_fallback(self, installfolder, sourcefolder) -> str:
         """PowerShell that copies the source headers into install/include when cmake installed none."""
@@ -885,6 +891,8 @@ class LibraryBuilder:
                     compilerexecc = f"{compilerexecc}"
                 elif compilerexe.endswith("g++"):
                     compilerexecc = f"{compilerexecc}cc"
+                elif compilerexe.endswith("icpx"):
+                    compilerexecc = f"{compilerexe[:-4]}icx"
                 elif compilerType == "edg":
                     # EDG only accepts C++; leave CC unset so CMake finds a working system C compiler
                     # instead of failing its "can the compiler compile a simple C program" check.
@@ -1260,7 +1268,16 @@ class LibraryBuilder:
 
                 if len(self.buildconfig.make_targets) != 0:
                     for lognum, target in enumerate(self.buildconfig.make_targets):
-                        f.write(f"{make_utility} {extramakeargs} {target} > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"{make_utility} {extramakeargs} {target}",
+                                f"{logdir}cemakelog_{lognum}.txt",
+                                f"{make_utility} {target} failed:",
+                                # A failing make step has never stopped the build, and some libraries (protobuf's
+                                # "check" target) rely on that to package what was built, so only log it.
+                                abort=False,
+                            )
+                        )
                 else:
                     lognum = 0
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
@@ -1284,7 +1301,14 @@ class LibraryBuilder:
                             f.write("}\n")
 
                 if self.buildconfig.package_install:
-                    f.write(f"{make_utility} install > {logdir}ceinstall_0.txt 2>&1\n")
+                    f.write(
+                        self.script_run_logged(
+                            f"{make_utility} install",
+                            f"{logdir}ceinstall_0.txt",
+                            f"{make_utility} install failed:",
+                            abort=False,
+                        )
+                    )
 
             if not self.buildconfig.package_install:
                 for lib in self.buildconfig.staticliblink:
