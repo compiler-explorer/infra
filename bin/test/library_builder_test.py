@@ -671,17 +671,40 @@ def test_windows_compiled_library_cmake_steps_unchanged(tmp_path, requests_mock)
 
 
 def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
-    """Unquoted, PowerShell would pass -DCMAKE_POLICY_VERSION_MINIMUM=3.5 to CMake as "...=3" and ".5"."""
+    """Unquoted, PowerShell would pass -DSOME_VERSION=3.5 to CMake as "...=3" and ".5"."""
     _, script = _write_windows_buildscript(
         tmp_path,
         requests_mock,
         lib_type="static",
         source_files=["CMakeLists.txt"],
-        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+        extra_cmake_arg=["-DSOME_VERSION=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+    )
+    assert '"-DSOME_VERSION=3.5"' in script
+    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
+    assert " -DSOME_VERSION" not in script
+
+
+def test_windows_cmake_policy_version_minimum_can_be_raised_by_the_library(tmp_path, requests_mock):
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.10"],
+    )
+    assert script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"') < script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.10"')
+
+
+def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
     )
     assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
-    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
-    assert " -DCMAKE_POLICY_VERSION_MINIMUM" not in script
 
 
 def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
