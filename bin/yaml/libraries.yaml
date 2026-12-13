@@ -267,6 +267,18 @@ libraries:
       - 0.8.0
       - 0.8.1
       type: github
+    armadillo:
+      build_type: none
+      check_file: include/armadillo
+      compression: xz
+      dir: libs/armadillo/{{name}}
+      extract_only: armadillo-{{name}}/include
+      targets:
+      - 15.6.2
+      - 15.8.0
+      type: tarballs
+      untar_dir: armadillo-{{name}}
+      url: https://downloads.sourceforge.net/project/arma/armadillo-{{name}}.tar.xz
     async_simple:
       build_type: none
       check_file: README.md
