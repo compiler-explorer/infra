@@ -890,8 +890,6 @@ libraries:
     eabase:
       build_type: none
       check_file: include/Common/EABase/eabase.h
-      method: clone_branch
-      recursive: false
       repo: electronicarts/EABase
       targets:
       - 123363eb82e132c0181ac53e43226d8ee76dea12
