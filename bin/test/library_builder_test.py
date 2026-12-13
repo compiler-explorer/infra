@@ -845,6 +845,19 @@ def test_writebuildscript_debug_make_library_gets_debug_info(tmp_path, requests_
     assert "-O2" not in cxxflags
 
 
+def test_writebuildscript_make_target_failure_prints_log_tail(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system="make",
+    )
+    assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; }" in script
+
+
 def test_get_cuda_path_from_options(requests_mock):
     requests_mock.get(f"{BASE}cuda.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
