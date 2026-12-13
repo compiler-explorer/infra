@@ -1225,7 +1225,13 @@ class LibraryBuilder:
 
                 if len(self.buildconfig.make_targets) != 0:
                     for lognum, target in enumerate(self.buildconfig.make_targets):
-                        f.write(f"{make_utility} {extramakeargs} {target} > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"{make_utility} {extramakeargs} {target}",
+                                f"{logdir}cemakelog_{lognum}.txt",
+                                f"{make_utility} {target} failed:",
+                            )
+                        )
                 else:
                     lognum = 0
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
@@ -1249,7 +1255,11 @@ class LibraryBuilder:
                             f.write("}\n")
 
                 if self.buildconfig.package_install:
-                    f.write(f"{make_utility} install > {logdir}ceinstall_0.txt 2>&1\n")
+                    f.write(
+                        self.script_run_logged(
+                            f"{make_utility} install", f"{logdir}ceinstall_0.txt", f"{make_utility} install failed:"
+                        )
+                    )
 
             if not self.buildconfig.package_install:
                 for lib in self.buildconfig.staticliblink:
