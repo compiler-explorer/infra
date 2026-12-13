@@ -656,7 +656,7 @@ class LibraryBuilder:
             if "icc" in exe:
                 output = subprocess.check_output([exe, "--help"], env=fullenv).decode("utf-8", "ignore")
             else:
-                if "zapcc" not in exe and "icpx" not in exe:
+                if "zapcc" not in exe:
                     try:
                         output = subprocess.check_output([exe, "--target-help"], env=fullenv).decode("utf-8", "ignore")
                     except subprocess.CalledProcessError as e:
@@ -700,12 +700,13 @@ class LibraryBuilder:
         if fixedTarget:
             return fixedTarget == arch
 
+        # icx's compilerType is remapped to gcc, so check for icpx before looking at the type.
+        if "icpx" in exe:
+            return arch == "x86" or arch == "x86_64"
+
         output = self.get_compiler_support_output(exe, compilerType, ldPath)
-        if not compilerType:
-            if "icpx" in exe:
-                return arch == "x86" or arch == "x86_64"
-            elif "zapcc" in exe:
-                return arch == "x86" or arch == "x86_64"
+        if not compilerType and "zapcc" in exe:
+            return arch == "x86" or arch == "x86_64"
 
         check_text = self.get_support_check_text(exe, compilerType, arch)
         if check_text in output:
@@ -855,6 +856,8 @@ class LibraryBuilder:
                     compilerexecc = f"{compilerexecc}"
                 elif compilerexe.endswith("g++"):
                     compilerexecc = f"{compilerexecc}cc"
+                elif compilerexe.endswith("icpx"):
+                    compilerexecc = f"{compilerexe[:-4]}icx"
                 elif compilerType == "edg":
                     # EDG only accepts C++; leave CC unset so CMake finds a working system C compiler
                     # instead of failing its "can the compiler compile a simple C program" check.
