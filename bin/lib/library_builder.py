@@ -728,7 +728,7 @@ class LibraryBuilder:
         return self.does_compiler_support(exe, compilerType, "x86_64", options, ldPath)
 
     def can_link_runtime(self, compiler: str, arch: str, stdlib: str) -> bool:
-        """Whether the compiler can link a trivial C++ program for this arch and stdlib.
+        """Whether the compiler can link a trivial program for this arch and stdlib.
 
         Generating code for 32-bit x86, or compiling against libc++, is not enough: the runtime has to be installed
         too, and often isn't. CE's clangs ship libc++ for x86_64 only, and a clang without --gcc-toolchain links
@@ -737,8 +737,7 @@ class LibraryBuilder:
         compiler_type = self.get_compiler_type(compiler)
         flags = []
         if arch == "x86":
-            # The build links libatomic for 32-bit x86 as well.
-            flags += [*x86_32_arch_flag(compiler_type).split(), "-latomic"]
+            flags += x86_32_arch_flag(compiler_type).split()
         if stdlib and is_clang_variant(compiler_type):
             flags.append(f"-stdlib={stdlib}")
         if self.platform != LibraryPlatform.Linux or not flags:
@@ -746,15 +745,17 @@ class LibraryBuilder:
 
         props = self.compilerprops[compiler]
         exe = props["exe"]
-        cachekey = f"{exe}|{props['options']}|{' '.join(flags)}"
+        flagstr = " ".join(flags)
+        cachekey = f"{exe}|{props['options']}|{flagstr}"
         if cachekey not in _can_link:
             ld_library_path = props["ldPath"].replace("${exePath}", os.path.dirname(exe)).replace("|", ":")
             env = os.environ | {"LD_LIBRARY_PATH": ld_library_path} | multiarch_env(props, host_multiarch())
             with tempfile.TemporaryDirectory() as tmpdir:
-                source = Path(tmpdir) / "probe.cpp"
+                # Probe in the library's language: a C compiler's options may set a C -std=, which C++ rejects.
+                source = Path(tmpdir) / ("probe.c" if self.language == "c" else "probe.cpp")
                 source.write_text("int main() { return 0; }\n")
                 command = [exe, *shlex.split(props["options"]), *flags, str(source), "-o", str(Path(tmpdir) / "probe")]
-                result = subprocess.run(command, env=env, capture_output=True, check=False)
+                result = subprocess.run(command, env=env, capture_output=True, check=False, timeout=60)
             _can_link[cachekey] = result.returncode == 0
         return _can_link[cachekey]
 
@@ -2136,12 +2137,13 @@ class LibraryBuilder:
             for args in itertools.product(
                 build_supported_os, buildtypes, archs, stdvers, stdlibs, build_supported_flagscollection
             ):
-                _, _, arch, _, stdlib, _ = args
-                if not self.can_link_runtime(compiler, arch, stdlib):
-                    self.logger.info(f"Skipping {compiler} {arch} {stdlib}: it cannot link a program for them")
-                    continue
                 iteration += 1
                 try:
+                    _, _, arch, _, stdlib, _ = args
+                    if not self.can_link_runtime(compiler, arch, stdlib):
+                        self.logger.info(f"Skipping {compiler} {arch} {stdlib}: it cannot link a program for them")
+                        builds_skipped = builds_skipped + 1
+                        continue
                     with self.install_context.new_staging_dir() as staging:
                         buildstatus = self.makebuildfor(
                             compiler,

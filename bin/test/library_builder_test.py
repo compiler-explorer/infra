@@ -1381,8 +1381,8 @@ def _link_probe_builder(platform: LibraryPlatform, compiler_type: str) -> Librar
     "compiler_type, arch, stdlib, flags",
     [
         ("clang", "x86_64", "libc++", ["-stdlib=libc++"]),
-        ("clang", "x86", "libc++", ["-m32", "-latomic", "-stdlib=libc++"]),
-        ("", "x86", "", ["-march=i586", "-m32", "-latomic"]),
+        ("clang", "x86", "libc++", ["-m32", "-stdlib=libc++"]),
+        ("", "x86", "", ["-march=i586", "-m32"]),
     ],
 )
 def test_can_link_runtime_probes_with_the_build_flags(requests_mock, compiler_type, arch, stdlib, flags):
