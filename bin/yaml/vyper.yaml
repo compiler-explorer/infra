@@ -14,6 +14,10 @@ compilers:
     - 0.3.9
     - 0.3.10
     - 0.4.0
+    - 0.4.1
+    - 0.4.2
+    - 0.4.3
+    - 0.5.0b3
     older:
       depends:
         - compilers/python 3.9.6
