@@ -275,6 +275,15 @@ class Installable:
         """
         return None
 
+    @property
+    def library_name(self) -> str:
+        """The name the library is built and published to conan under, and the id CE looks it up by.
+
+        It is the library's own group in the YAML, unless a library whose built versions sit in a subgroup
+        names itself with `library_name`.
+        """
+        return self.config_get("library_name", self.context[-1])
+
     def build(self, buildfor: str, popular_compilers_only: bool, platform: LibraryPlatform):
         if not self.is_library:
             raise RuntimeError("Nothing to build")
@@ -287,7 +296,7 @@ class Installable:
             cppbuilder = LibraryBuilder(
                 _LOGGER,
                 self.language,
-                self.context[-1],
+                self.library_name,
                 self.target_name,
                 sourcefolder,
                 self.install_context,
@@ -305,7 +314,7 @@ class Installable:
             cppbuilder = LibraryBuilder(
                 _LOGGER,
                 self.language,
-                self.context[-1],
+                self.library_name,
                 self.target_name,
                 sourcefolder,
                 self.install_context,
@@ -319,7 +328,7 @@ class Installable:
             fbuilder = FortranLibraryBuilder(
                 _LOGGER,
                 self.language,
-                self.context[-1],
+                self.library_name,
                 self.target_name,
                 sourcefolder,
                 self.install_context,
@@ -329,12 +338,12 @@ class Installable:
             return fbuilder.makebuild(buildfor)
         elif self.build_config.build_type == "cargo":
             rbuilder = RustLibraryBuilder(
-                _LOGGER, self.language, self.context[-1], self.target_name, self.install_context, self.build_config
+                _LOGGER, self.language, self.library_name, self.target_name, self.install_context, self.build_config
             )
             return rbuilder.makebuild(buildfor)
         elif self.build_config.build_type == "gomod":
             gbuilder = GoLibraryBuilder(
-                _LOGGER, self.language, self.context[-1], self.target_name, self.install_context, self.build_config
+                _LOGGER, self.language, self.library_name, self.target_name, self.install_context, self.build_config
             )
             return gbuilder.makebuild(buildfor)
         raise RuntimeError(f"Unsupported build_type ${self.build_config.build_type}")
