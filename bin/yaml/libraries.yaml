@@ -917,6 +917,7 @@ libraries:
         extra_cmake_arg:
         - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         lib_type: static
+        library_name: eastl
         recursive: false
         staticliblink:
         - EASTL
