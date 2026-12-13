@@ -16,13 +16,18 @@ def build_status():
 
 @build_status.command(name="clear-for-compiler")
 @click.argument("compiler_version")
-def clear_for_compiler(compiler_version: str):
+@click.option(
+    "--family",
+    default=None,
+    help="Compiler family the failures are recorded under, for ids it can't be inferred from (icx is recorded as gcc)",
+)
+def clear_for_compiler(compiler_version: str, family: str | None):
     """Clear all build failures for a compiler so libraries will re-attempt building.
 
     COMPILER_VERSION is the compiler ID as used by the build system (e.g. g101, g141, clang1400).
-    The compiler family is inferred automatically (gcc for g*, clang for clang*).
+    Unless --family is given, the compiler family is inferred (gcc for g*, clang for clang*, icc for icc*).
     """
-    compiler = _compiler_family_from_id(compiler_version)
+    compiler = family or _compiler_family_from_id(compiler_version)
     click.echo(f"Clearing build failures for {compiler} {compiler_version}...")
     try:
         clear_build_status_for_compiler(compiler, compiler_version)
@@ -102,5 +107,5 @@ def _compiler_family_from_id(compiler_version: str) -> str:
         return "icc"
     raise click.ClickException(
         f"Cannot infer compiler family from '{compiler_version}'. "
-        "Expected an ID starting with 'g' (gcc), 'clang', or 'icc'."
+        "Expected an ID starting with 'g' (gcc), 'clang', or 'icc', or pass --family."
     )
