@@ -1541,6 +1541,7 @@ libraries:
       staticliblink:
       - uring
       target_prefix: liburing-
+      untar_dir: liburing-liburing-{{name}}
       targets:
       - '2.13'
       - '2.14'
