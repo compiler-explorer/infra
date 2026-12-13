@@ -19,7 +19,9 @@ from lib.library_builder import (
     BuildStatus,
     LibraryBuilder,
     build_timeout,
+    cmake_find_root_args,
     cmake_system_name,
+    compiler_sysroot,
     fetch_all_annotations,
     fetch_failed_builds,
     host_multiarch,
@@ -550,6 +552,34 @@ def test_cmake_system_name_for_cross_targets():
     assert cmake_system_name("aarch64-unknown-linux-gnu", "x86_64") == "Linux"
     assert cmake_system_name("arm-none-eabi", "x86_64") == "Generic"
     assert cmake_system_name("riscv64-unknown-elf", "x86_64") == "Generic"
+
+
+def test_compiler_sysroot_normalises_the_path(tmp_path):
+    (tmp_path / "bin").mkdir()
+    with mock.patch("lib.library_builder.subprocess.check_output", return_value=f"{tmp_path}/bin/../sysroot\n"):
+        assert not compiler_sysroot("g++")
+        (tmp_path / "sysroot").mkdir()
+        assert compiler_sysroot("g++") == str(tmp_path / "sysroot")
+
+
+@pytest.mark.parametrize(
+    "result", [{"return_value": "\n"}, {"side_effect": subprocess.CalledProcessError(1, ["clang"])}]
+)
+def test_compiler_sysroot_empty_without_one(result):
+    with mock.patch("lib.library_builder.subprocess.check_output", **result):
+        assert not compiler_sysroot("g++")
+
+
+def test_cmake_find_root_args_keeps_the_build_and_named_dependencies_findable():
+    args = cmake_find_root_args(
+        "/sysroot",
+        ["/src", "/build", "/build/install"],
+        ["-DZLIB_ROOT=/tmp/zlib", "-DCMAKE_PREFIX_PATH=/a;/b -DX=relative", "-DBUILD_TZ_LIB=ON", "-DY=/src"],
+    )
+    assert '"-DCMAKE_FIND_ROOT_PATH=/sysroot;/src;/build;/build/install;/tmp/zlib;/a;/b"' in args
+    assert '"-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"' in args
+    for kind in ("LIBRARY", "INCLUDE", "PACKAGE"):
+        assert f'"-DCMAKE_FIND_ROOT_PATH_MODE_{kind}=ONLY"' in args
 
 
 @mock.patch("lib.library_builder.subprocess.check_output", return_value="x86_64-linux-gnu\n")
@@ -1819,3 +1849,52 @@ def test_read_log_tail_cuts_large_logs_to_their_tail(tmp_path):
     log = tmp_path / "cemakelog_0.txt"
     log.write_text("x" * 1000 + "error: the end\n")
     assert read_log_tail(str(log), 15) == f"[{log}: first 1000 bytes cut]\nerror: the end\n"
+
+
+def _write_cross_buildscript(tmp_path, requests_mock, *, target, sysroot, options=""):
+    with (
+        mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value=target),
+        mock.patch("lib.library_builder.compiler_sysroot", return_value=sysroot),
+        mock.patch("lib.library_builder.platform.machine", return_value="x86_64"),
+    ):
+        _, script = _write_buildscript_for(
+            tmp_path,
+            requests_mock,
+            compiler="cross",
+            exe=f"/opt/compiler-explorer/cross/bin/{target}-g++",
+            compiler_type="",
+            toolchain="/opt/compiler-explorer/cross",
+            options=options,
+        )
+    return script
+
+
+def test_writebuildscript_cross_build_searches_only_the_sysroot(tmp_path, requests_mock):
+    script = _write_cross_buildscript(
+        tmp_path, requests_mock, target="aarch64-unknown-linux-gnu", sysroot="/opt/compiler-explorer/cross/sysroot"
+    )
+    assert f'"-DCMAKE_FIND_ROOT_PATH=/opt/compiler-explorer/cross/sysroot;/src/googletest;{tmp_path};' in script
+    assert '"-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY"' in script
+    assert 'export PKG_CONFIG_SYSROOT_DIR="/opt/compiler-explorer/cross/sysroot"' in script
+    assert "CMAKE_SYSROOT" not in script
+
+
+def test_writebuildscript_cross_build_prefers_the_options_sysroot(tmp_path, requests_mock):
+    script = _write_cross_buildscript(
+        tmp_path, requests_mock, target="aarch64-unknown-linux-gnu", sysroot="/derived", options="--sysroot=/given"
+    )
+    assert '"-DCMAKE_SYSROOT=/given"' in script
+    assert '"-DCMAKE_FIND_ROOT_PATH=/given;' in script
+    assert "/derived" not in script
+
+
+def test_writebuildscript_bare_metal_build_searches_only_the_toolchain(tmp_path, requests_mock):
+    script = _write_cross_buildscript(tmp_path, requests_mock, target="sh-unknown-elf", sysroot="")
+    assert '"-DCMAKE_FIND_ROOT_PATH=/opt/compiler-explorer/cross;' in script
+    assert "CMAKE_SYSROOT" not in script
+
+
+def test_writebuildscript_native_build_searches_the_host(tmp_path, requests_mock):
+    script = _write_cross_buildscript(tmp_path, requests_mock, target="x86_64-linux-gnu", sysroot="/sysroot")
+    assert "CMAKE_FIND_ROOT_PATH" not in script
+    assert "PKG_CONFIG" not in script

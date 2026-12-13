@@ -129,6 +129,43 @@ def cmake_system_name(target: str, host_cpu: str) -> str:
     return "Linux" if "-linux" in target else "Generic"
 
 
+def compiler_sysroot(exe: str) -> str:
+    """The sysroot `exe` was configured with, or "" when it has none (bare metal) or can't say (clang)."""
+    try:
+        output = subprocess.check_output([exe, "-print-sysroot"], stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return os.path.normpath(output) if output and os.path.isdir(output) else ""
+
+
+def cmake_find_root_args(target_root: str, build_dirs: list[str], cmake_args: list[str]) -> str:
+    """CMake arguments that confine a cross build's find_* calls to `target_root`.
+
+    Without them, find_package(CURL) and friends find the build host's packages, and their include
+    directories put the host's glibc headers in front of the target's. In ONLY mode CMake re-roots every
+    search path under each root, except paths already inside one, so the build's own directories and
+    every absolute path a library's extra_cmake_arg names (e.g. -DZLIB_ROOT=/tmp/zlib) are roots too.
+    Programs (pkg-config, python, ...) still come from the host.
+    """
+    roots = [target_root, *build_dirs]
+    for arg in cmake_args:
+        roots += re.findall(r'(?<=[=;])(/[^\s";]+)', arg)
+    root_path = ";".join(dict.fromkeys(roots))
+    return (
+        f' "-DCMAKE_FIND_ROOT_PATH={root_path}" "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"'
+        ' "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY" "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY"'
+        ' "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY"'
+    )
+
+
+def pkg_config_env(target_root: str) -> dict[str, str]:
+    """Environment that points pkg-config at `target_root`'s .pc files instead of the build host's."""
+    return {
+        "PKG_CONFIG_LIBDIR": f"{target_root}/usr/lib/pkgconfig:{target_root}/usr/share/pkgconfig",
+        "PKG_CONFIG_SYSROOT_DIR": target_root,
+    }
+
+
 def multiarch_env(compiler_props: dict[str, Any], multiarch: str) -> dict[str, str]:
     """Environment for a compiler marked `needsMulti=true`, matching what CE sets when it compiles with it.
 
@@ -1143,6 +1180,14 @@ class LibraryBuilder:
                     system_name = cmake_system_name(target, platform.machine())
                     if self.platform == LibraryPlatform.Linux and system_name:
                         targetparams += f' "-DCMAKE_SYSTEM_NAME={system_name}"'
+                        # A bare-metal compiler has no sysroot, so its own install root stands in: a
+                        # library then finds no packages at all, rather than the host's.
+                        target_root = sysrootpath or compiler_sysroot(compilerexe) or toolchain
+                        targetparams += cmake_find_root_args(
+                            target_root, [sourcefolder, buildfolder, installfolder], expanded_cmake_args
+                        )
+                        for var_name, var_value in pkg_config_env(target_root).items():
+                            f.write(self.script_env(var_name, var_value))
 
                 generator = ""
                 if self.platform == LibraryPlatform.Linux:
