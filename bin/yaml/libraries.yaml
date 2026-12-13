@@ -3196,8 +3196,9 @@ libraries:
       build_type: none
       check_file: include/stdexec/execution.hpp
       repo: NVIDIA/stdexec
+      target_prefix: v
       targets:
-      - v0.11.0
+      - 0.11.0
       type: github
     strong_type:
       build_type: none
