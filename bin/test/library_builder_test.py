@@ -19,6 +19,7 @@ from lib.library_builder import (
     BuildStatus,
     LibraryBuilder,
     build_timeout,
+    cmake_system_name,
     fetch_all_annotations,
     fetch_failed_builds,
     host_multiarch,
@@ -521,6 +522,16 @@ def test_multiarch_env_empty_without_needs_multi():
 
 def test_multiarch_env_empty_without_host_multiarch():
     assert multiarch_env({"needsMulti": "true"}, "") == {}
+
+
+def test_cmake_system_name_is_empty_for_the_hosts_processor():
+    assert not cmake_system_name("x86_64-pc-linux-gnu", "x86_64")
+
+
+def test_cmake_system_name_for_cross_targets():
+    assert cmake_system_name("aarch64-unknown-linux-gnu", "x86_64") == "Linux"
+    assert cmake_system_name("arm-none-eabi", "x86_64") == "Generic"
+    assert cmake_system_name("riscv64-unknown-elf", "x86_64") == "Generic"
 
 
 @mock.patch("lib.library_builder.subprocess.check_output", return_value="x86_64-linux-gnu\n")

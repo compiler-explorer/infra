@@ -7,6 +7,7 @@ import glob
 import itertools
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -112,6 +113,17 @@ def host_multiarch() -> str:
         return subprocess.check_output(["gcc", "-print-multiarch"], stderr=subprocess.DEVNULL, text=True).strip()
     except (OSError, subprocess.CalledProcessError):
         return ""
+
+
+def cmake_system_name(target: str, host_cpu: str) -> str:
+    """The CMAKE_SYSTEM_NAME for a build for `target`, or "" when it targets the host's processor.
+
+    Without CMAKE_SYSTEM_NAME, CMake doesn't treat a build as a cross build and replaces the
+    CMAKE_SYSTEM_PROCESSOR we pass with the host's, so libraries configure themselves for x86_64.
+    """
+    if target.split("-", maxsplit=1)[0] == host_cpu:
+        return ""
+    return "Linux" if "-linux" in target else "Generic"
 
 
 def multiarch_env(compiler_props: dict[str, Any], multiarch: str) -> dict[str, str]:
@@ -1070,6 +1082,10 @@ class LibraryBuilder:
                                 ' "-DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF" "-DBOOST_IOSTREAMS_ENABLE_LZMA=OFF" '
                                 '"-DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF" "-DBOOST_LOCALE_ENABLE_ICU=OFF" '
                             )
+                    # Windows reports its processor as AMD64, which no triple uses, and has no cross builds.
+                    system_name = cmake_system_name(target, platform.machine())
+                    if self.platform == LibraryPlatform.Linux and system_name:
+                        targetparams += f' "-DCMAKE_SYSTEM_NAME={system_name}"'
 
                 generator = ""
                 if self.platform == LibraryPlatform.Linux:
