@@ -89,15 +89,15 @@ GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 def x86_32_arch_flag(compiler_type: str | None) -> str:
     """Flags selecting a 32-bit x86 target for a library build.
 
-    gcc is pinned to i586 rather than its i386 default: i386 has no inline atomics, so every std::atomic access
+    gcc is pinned to i686 rather than its i386 default: i386 has no inline atomics, so every std::atomic access
     becomes a call to libatomic (__atomic_fetch_add_4 and friends). A static library built that way cannot be
-    linked without an extra -latomic, which users linking against the package do not pass. i586 is the oldest
-    target with inline 4 and 8 byte atomics (cmpxchg8b).
+    linked without an extra -latomic, which users linking against the package do not pass. i686 has inline 4 and
+    8 byte atomics (cmpxchg8b), and unlike i586 it accepts -fcf-protection, which some libraries (oneTBB) add.
     """
     if compiler_type in ("clang", "win32-mingw-clang"):
         return "-m32"
     if not compiler_type or compiler_type in ("gcc", "win32-mingw-gcc"):
-        return "-march=i586 -m32"
+        return "-march=i686 -m32"
     return ""
 
 
@@ -968,6 +968,9 @@ class LibraryBuilder:
                 if shorttarget == "x86_64" and arch == "x86":
                     boosttarget = "i386"
 
+            if boosttarget == "i386":
+                ldflags += "-latomic "
+
             f.write(self.script_env("LD_LIBRARY_PATH", ldlibpathsstr))
             f.write(self.script_env("LDFLAGS", f"{ldflags} {rpathflags}"))
             if self.platform == LibraryPlatform.Linux:
@@ -994,9 +997,6 @@ class LibraryBuilder:
 
             if is_msvc:
                 compileroptions = compileroptions.replace("/source-charset:utf-8", "")
-
-            if boosttarget == "i386":
-                compileroptions += " -latomic"
 
             cuda_flags = ""
             if compilerType == "nvcc":
