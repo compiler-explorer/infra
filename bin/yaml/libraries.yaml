@@ -3270,6 +3270,45 @@ libraries:
         - tbb_debug
         - tbbmalloc_debug
         - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2021.13.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2022.1.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
+      - build_type: cmake
+        extra_cmake_arg:
+        - -DTBB_TEST=OFF
+        extra_make_arg: []
+        make_targets:
+        - tbb
+        - tbbmalloc
+        - tbbmalloc_proxy
+        name: 2023.2.0
+        sharedliblink:
+        - tbb_debug
+        - tbbmalloc_debug
+        - tbbmalloc_proxy_debug
       type: github
     tlexpected:
       check_file: include/tl/expected.hpp
