@@ -1407,6 +1407,65 @@ def test_does_compiler_support_fixed_target_mismatch(requests_mock):
     assert result is False
 
 
+def _link_probe_builder(platform: LibraryPlatform, compiler_type: str) -> LibraryBuilder:
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "testlib",
+        "1.0.0",
+        "/tmp/source",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        platform,
+    )
+    builder.compilerprops = {
+        "cc": {
+            "exe": "/opt/cc/bin/c++",
+            "options": "--gcc-toolchain=/opt/gcc",
+            "ldPath": "",
+            "compilerType": compiler_type,
+        }
+    }
+    return builder
+
+
+@pytest.mark.parametrize(
+    "compiler_type, arch, stdlib, flags",
+    [
+        ("clang", "x86_64", "libc++", ["-stdlib=libc++"]),
+        ("clang", "x86", "libc++", ["-m32", "-stdlib=libc++"]),
+        ("", "x86", "", x86_32_arch_flag("").split()),
+    ],
+)
+def test_can_link_runtime_probes_with_the_build_flags(requests_mock, compiler_type, arch, stdlib, flags):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = _link_probe_builder(LibraryPlatform.Linux, compiler_type)
+    with (
+        patch.dict("lib.library_builder._can_link", clear=True),
+        patch("lib.library_builder.host_multiarch", return_value=""),
+        patch("lib.library_builder.subprocess.run", return_value=mock.Mock(returncode=1)) as run,
+    ):
+        assert builder.can_link_runtime("cc", arch, stdlib) is False
+        assert builder.can_link_runtime("cc", arch, stdlib) is False
+    run.assert_called_once()
+    command = run.call_args.args[0]
+    assert command[:2] == ["/opt/cc/bin/c++", "--gcc-toolchain=/opt/gcc"]
+    assert command[2:-3] == flags
+
+
+@pytest.mark.parametrize(
+    "platform, arch, stdlib",
+    [(LibraryPlatform.Linux, "x86_64", ""), (LibraryPlatform.Windows, "x86", "libc++")],
+)
+def test_can_link_runtime_does_not_probe_native_or_windows_builds(requests_mock, platform, arch, stdlib):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = _link_probe_builder(platform, "clang")
+    with patch("lib.library_builder.subprocess.run") as run:
+        assert builder.can_link_runtime("cc", arch, stdlib) is True
+    run.assert_not_called()
+
+
 def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
