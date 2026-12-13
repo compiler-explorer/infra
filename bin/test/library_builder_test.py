@@ -28,6 +28,7 @@ from lib.library_builder import (
     match_conan_settings,
     match_failed_build,
     multiarch_env,
+    read_log_tail,
     x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
@@ -1806,3 +1807,15 @@ def test_writebuildscript_drops_dialect_feature_flags(tmp_path, requests_mock, o
     c_flags = re.search(r'"-DCMAKE_C_FLAGS_INIT=([^"]*)"', script).group(1)
     assert cxx_flags.split() == [*expected_cxx.split(), "-g"]
     assert c_flags.split() == [*expected_c.split(), "-g"]
+
+
+def test_read_log_tail_keeps_small_logs_whole(tmp_path):
+    log = tmp_path / "cemakelog_0.txt"
+    log.write_text("all of it\n")
+    assert read_log_tail(str(log), 100) == "all of it\n"
+
+
+def test_read_log_tail_cuts_large_logs_to_their_tail(tmp_path):
+    log = tmp_path / "cemakelog_0.txt"
+    log.write_text("x" * 1000 + "error: the end\n")
+    assert read_log_tail(str(log), 15) == f"[{log}: first 1000 bytes cut]\nerror: the end\n"
