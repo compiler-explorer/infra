@@ -855,7 +855,7 @@ def test_writebuildscript_make_target_failure_prints_log_tail(tmp_path, requests
         toolchain="/opt/compiler-explorer/gcc-15.1.0",
         build_system="make",
     )
-    assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; exit 1; }" in script
+    assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; }" in script
 
 
 def test_get_cuda_path_from_options(requests_mock):

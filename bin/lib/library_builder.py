@@ -791,22 +791,27 @@ class LibraryBuilder:
             escaped_var_value = var_value.replace('"', '`"')
             return f'$env:{var_name}="$env:{var_name};{escaped_var_value}"\n'
 
-    def script_run_logged(self, command: str, log_file: str, failure_message: str) -> str:
+    def script_run_logged(self, command: str, log_file: str, failure_message: str, abort: bool = True) -> str:
         """Run a command, redirect its output to log_file, and surface the log tail on failure.
 
         Emitted in the right shell dialect per platform: bash for Linux (cebuild.sh) and
         PowerShell for Windows (cebuild.ps1). The bash `|| { ...; }` form is not valid
         PowerShell, so Windows gets an explicit $LASTEXITCODE check instead.
+        With abort false, the script carries on after a failure.
         """
         if self.platform == LibraryPlatform.Windows:
             # Header-only packages fall back to copying the source headers, so a failing cmake step must not abort.
-            exit_on_failure = "" if self.buildconfig.lib_type == "headeronly" else "; exit 1"
+            exit_on_failure = "; exit 1" if abort and self.buildconfig.lib_type != "headeronly" else ""
             return (
                 f"{command} > {log_file} 2>&1\n"
                 f"if ($LASTEXITCODE -ne 0) {{ Write-Host '{failure_message}'; "
                 f"Get-Content -Tail 200 {log_file}{exit_on_failure} }}\n"
             )
-        return f"{command} > {log_file} 2>&1 || {{ echo '{failure_message}' >&2; tail -200 {log_file} >&2; exit 1; }}\n"
+        exit_on_failure = " exit 1;" if abort else ""
+        return (
+            f"{command} > {log_file} 2>&1 || "
+            f"{{ echo '{failure_message}' >&2; tail -200 {log_file} >&2;{exit_on_failure} }}\n"
+        )
 
     def headeronly_copy_fallback(self, installfolder, sourcefolder) -> str:
         """PowerShell that copies the source headers into install/include when cmake installed none."""
@@ -1230,6 +1235,9 @@ class LibraryBuilder:
                                 f"{make_utility} {extramakeargs} {target}",
                                 f"{logdir}cemakelog_{lognum}.txt",
                                 f"{make_utility} {target} failed:",
+                                # A failing make step has never stopped the build, and some libraries (protobuf's
+                                # "check" target) rely on that to package what was built, so only log it.
+                                abort=False,
                             )
                         )
                 else:
@@ -1257,7 +1265,10 @@ class LibraryBuilder:
                 if self.buildconfig.package_install:
                     f.write(
                         self.script_run_logged(
-                            f"{make_utility} install", f"{logdir}ceinstall_0.txt", f"{make_utility} install failed:"
+                            f"{make_utility} install",
+                            f"{logdir}ceinstall_0.txt",
+                            f"{make_utility} install failed:",
+                            abort=False,
                         )
                     )
 
