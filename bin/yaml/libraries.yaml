@@ -1510,6 +1510,24 @@ libraries:
       targets:
       - '2.1'
       type: github
+    libsodium:
+      build_type: make
+      check_file: configure
+      compression: gz
+      configure_flags:
+      - --disable-shared
+      dir: libs/libsodium/{{name}}
+      lib_type: static
+      make_targets:
+      - all
+      package_install: true
+      staticliblink:
+      - sodium
+      targets:
+      - 1.0.22
+      type: tarballs
+      untar_dir: libsodium-{{name}}
+      url: https://github.com/jedisct1/libsodium/releases/download/{{name}}-RELEASE/libsodium-{{name}}.tar.gz
     liburing:
       build_type: make
       check_file: configure
