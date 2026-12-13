@@ -1024,6 +1024,20 @@ libraries:
       targets:
       - 0.6.3
       type: github
+    flecs:
+      build_type: cmake
+      # Only the static library is built, so the shared one must be left out of the install step too.
+      extra_cmake_arg:
+      - -DFLECS_SHARED=OFF
+      lib_type: static
+      package_install: true
+      repo: SanderMertens/flecs
+      staticliblink:
+      - flecs_static
+      target_prefix: v
+      targets:
+      - 4.2.0
+      type: github
     flux:
       check_file: README.md
       repo: tcbrindle/flux
