@@ -3339,6 +3339,9 @@ libraries:
     stdexec:
       build_type: none
       check_file: include/stdexec/execution.hpp
+      extra_cmake_arg:
+      - -DSTDEXEC_BUILD_TESTS=OFF
+      - -DSTDEXEC_BUILD_EXAMPLES=OFF
       repo: NVIDIA/stdexec
       target_prefix: v
       targets:
