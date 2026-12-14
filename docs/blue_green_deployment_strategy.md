@@ -232,13 +232,19 @@ If you want to:
   • Deploy fresh instances → run 'ce --env beta blue-green cleanup' first, then deploy
 ```
 
-### Signal Handling
+### Failures and Interruptions
 
-Deployment interruptions are handled gracefully:
-- SIGINT/SIGTERM signals trigger cleanup
-- Active ASG protection is restored
-- Inactive ASG is reset to min size 0
-- No orphaned resources or stuck states
+A deploy that fails, or is interrupted by SIGINT/SIGTERM, restores the active ASG's
+capacity protection. What else it undoes depends on whether the traffic switch (step 4)
+had started:
+- Before the switch, the new colour never served, so it is scaled back to 0 (desired
+  and min) and the version pointer is restored.
+- From the switch on, the new colour may be serving, so nothing is rolled back. The
+  deploy prints what is left to do by hand: check `blue-green status`, then run
+  `compiler-routing update` and clear the router caches, or `blue-green rollback`.
+
+A failed compiler routing update (step 6) does not fail the deploy: it is reported, and
+the router cache clear still runs.
 
 ## State Management
 

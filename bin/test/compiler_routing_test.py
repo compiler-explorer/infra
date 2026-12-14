@@ -4,12 +4,15 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from lib.compiler_routing import (
     CompilerRoutingError,
     batch_delete_items,
     batch_write_items,
     calculate_routing_changes,
+    compilers_by_id,
     construct_environment_url,
+    fetch_compilers_from_instance,
     fetch_discovery_compilers,
     generate_queue_name,
     generate_routing_info,
@@ -672,6 +675,26 @@ class TestCompilerRouting(unittest.TestCase):
         self.assertIn("added", result)
         self.assertIn("updated", result)
         self.assertIn("deleted", result)
+
+
+def test_compilers_by_id_skips_entries_without_an_id():
+    assert compilers_by_id([{"id": "g151"}, {"id": ""}, {"exe": "/bin/x"}]) == {"g151": {"id": "g151"}}
+
+
+def test_compilers_by_id_rejects_a_reply_that_is_not_a_list_of_objects():
+    for reply in ([None], {"id": "g151"}, ["g151"], 3):
+        with pytest.raises(CompilerRoutingError, match="not a list of objects"):
+            compilers_by_id(reply)
+
+
+def test_fetch_compilers_from_instance_reports_a_malformed_reply_as_a_routing_error():
+    response = MagicMock()
+    response.json.return_value = [None]
+    with (
+        patch("lib.compiler_routing.requests.get", return_value=response),
+        pytest.raises(CompilerRoutingError),
+    ):
+        fetch_compilers_from_instance("10.0.0.1", "staging")
 
 
 if __name__ == "__main__":

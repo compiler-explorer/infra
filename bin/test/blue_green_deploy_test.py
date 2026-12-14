@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import lib.cli  # noqa: F401 (must import before blue_green_deploy to avoid circular import)
 from botocore.exceptions import ClientError
 from lib.blue_green_deploy import BlueGreenDeployment
+from lib.compiler_routing import CompilerRoutingError
 from lib.deployment_utils import RouterCacheClearResult
 from lib.env import Config, Environment
 
@@ -78,7 +79,7 @@ class TestRouterCacheOrdering(unittest.TestCase):
         self._patch("restore_asg_capacity_protection")
         self._patch("get_instance_private_ip", return_value="10.0.0.1")
         routing = self._patch("update_compiler_routing_table")
-        routing.side_effect = ClientError({"Error": {"Code": "AccessDenied", "Message": "nope"}}, "PutItem")
+        routing.side_effect = CompilerRoutingError("Compiler list is not a list of objects")
         clear = self._patch("clear_router_cache", return_value=RouterCacheClearResult(required=1, cleared=1))
 
         self.deployment.deploy(target_capacity=1, skip_confirmation=True, skip_compiler_check=True)
@@ -99,6 +100,107 @@ class TestRouterCacheOrdering(unittest.TestCase):
         clear.assert_called_once_with("staging")
         called = self._called_names()
         self.assertLess(called.index("switch_target_group"), called.index("clear_router_cache"))
+
+
+class TestDeploymentFailureCleanup(unittest.TestCase):
+    """What a failed deploy undoes depends on whether traffic had started to move."""
+
+    def setUp(self):
+        with patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
+            self.deployment = BlueGreenDeployment(Config(env=Environment.STAGING))
+        self.switch = self._patch_method("switch_target_group")
+        self._patch_method("get_active_color", return_value="blue")
+        self._patch_method("get_inactive_color", return_value="green")
+        self._patch_method("get_asg_name", side_effect=lambda color: f"staging-{color}")
+        self._patch("get_asg_info", return_value={"DesiredCapacity": 0, "Instances": []})
+        self._patch("protect_asg_capacity", return_value=(0, 4))
+        self._patch("restore_asg_capacity_protection")
+        self._patch_method("_display_discovery_status")
+        self._patch("get_current_key", return_value="gh-100")
+        self._patch("check_compiler_discovery", return_value=MagicMock())
+        self._patch("set_version_for_deployment", return_value=True)
+        self.wait = self._patch("wait_for_instances_healthy", return_value=["i-new1"])
+        self._patch("get_instance_private_ip", return_value="10.0.0.1")
+        self.routing = self._patch(
+            "update_compiler_routing_table", return_value={"added": 0, "updated": 0, "deleted": 0}
+        )
+        self.clear = self._patch("clear_router_cache", return_value=RouterCacheClearResult(required=1, cleared=1))
+        self.scale = self._patch("scale_asg")
+        self.reset_min = self._patch("reset_asg_min_size")
+        self.set_key = self._patch("set_current_key")
+
+    def _patch(self, name: str, **kwargs) -> MagicMock:
+        patcher = patch(f"lib.blue_green_deploy.{name}", **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def _patch_method(self, name: str, **kwargs) -> MagicMock:
+        patcher = patch.object(BlueGreenDeployment, name, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def _deploy(self) -> None:
+        self.deployment.deploy(target_capacity=2, skip_confirmation=True, version="gh-101", skip_compiler_check=True)
+
+    def test_failure_before_the_switch_scales_the_new_colour_to_zero_and_restores_the_version(self):
+        self.wait.return_value = ["i-new1"]
+
+        with self.assertRaisesRegex(RuntimeError, "only 1 are healthy"):
+            self._deploy()
+
+        self.scale.assert_called_with("staging-green", 0, set_min_size=True)
+        self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+        self.switch.assert_not_called()
+
+    def test_failure_before_scaling_up_leaves_the_inactive_capacity_alone(self):
+        self._patch("set_version_for_deployment", return_value=False)
+
+        with self.assertRaisesRegex(RuntimeError, "Failed to set version"):
+            self._deploy()
+
+        self.scale.assert_not_called()
+        self.reset_min.assert_called_once_with("staging-green", min_size=0)
+
+    def test_interrupt_before_the_switch_cleans_up(self):
+        self.wait.side_effect = SystemExit(1)
+
+        with self.assertRaises(SystemExit):
+            self._deploy()
+
+        self.scale.assert_called_with("staging-green", 0, set_min_size=True)
+        self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+
+    def test_routing_update_failure_does_not_fail_the_deploy(self):
+        self.wait.return_value = ["i-new1", "i-new2"]
+        self.routing.side_effect = CompilerRoutingError("Failed to scan routing table")
+
+        self._deploy()
+
+        self.clear.assert_called_once_with("staging")
+        self.set_key.assert_not_called()
+        self.assertNotIn(call("staging-green", min_size=0), self.reset_min.mock_calls)
+
+    def test_failure_after_the_switch_rolls_nothing_back(self):
+        self.wait.return_value = ["i-new1", "i-new2"]
+        self.routing.side_effect = KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self._deploy()
+
+        self.set_key.assert_not_called()
+        self.assertNotIn(call("staging-green", min_size=0), self.reset_min.mock_calls)
+        self.assertNotIn(call("staging-green", 0, set_min_size=True), self.scale.mock_calls)
+
+    def test_a_switch_that_fails_partway_rolls_nothing_back(self):
+        """The ALB may already point at the new colour when the SSM write fails."""
+        self.wait.return_value = ["i-new1", "i-new2"]
+        self.switch.side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "PutParameter")
+
+        with self.assertRaises(ClientError):
+            self._deploy()
+
+        self.set_key.assert_not_called()
+        self.assertNotIn(call("staging-green", 0, set_min_size=True), self.scale.mock_calls)
 
 
 class TestRouterCacheReporting(unittest.TestCase):
