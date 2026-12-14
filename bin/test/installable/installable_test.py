@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, PropertyMock, patch
 import pytest
 from lib.installable.installable import Installable
 from lib.installation_context import InstallationContext
+from lib.library_platform import LibraryPlatform
 
 
 @pytest.fixture(name="fake_context")
@@ -57,3 +58,17 @@ def test_is_installed_handles_permission_error_on_check_file(fake_context):
         warning_call = mock_logger.warning.call_args[0][0]
         assert "Permission denied" in warning_call
         assert "assuming not installed" in warning_call
+
+
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ({"context": ["libraries", "c++", "fmt"], "name": "10.0.0"}, "fmt"),
+        ({"context": ["libraries", "c++", "eastl", "built"], "name": "3.27.01", "library_name": "eastl"}, "eastl"),
+    ],
+)
+def test_build_uses_library_name(fake_context, config, expected):
+    installable = Installable(fake_context, {**config, "build_type": "cmake", "lib_type": "static"})
+    with patch("lib.installable.installable.LibraryBuilder") as builder:
+        installable.build("", False, LibraryPlatform.Linux)
+    assert builder.call_args.args[2] == expected

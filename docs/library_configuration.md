@@ -48,6 +48,7 @@ These apply to all library entries regardless of language or build system.
 | `depends` | list | | Other installables this library requires, e.g. `libraries/c++/openssl 1_1_1g`. Resolved paths available as `%DEP0%`, `%DEP1%`, etc. |
 | `if` | string | | Conditional flag. Library is only installed when `--enable <flag>` is passed. Common values: `nightly`, `non-free`. |
 | `install_always` | bool | `false` | Force reinstall every time (bypasses check_file/check_exe). |
+| `library_name` | string | (the library's group) | Name the library is built and published to conan under, which CE looks it up by. Only needed when built versions sit in a subgroup, as EASTL's do under `eastl.built`. |
 
 ## Library Types
 

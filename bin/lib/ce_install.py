@@ -858,15 +858,11 @@ def build(
                 try:
                     # Pass "forceall" to force rebuild when --force is specified without --buildfor
                     effective_buildfor = buildfor if buildfor else ("forceall" if force else "")
-                    [num_installed, num_skipped, num_failed] = installable.build(
-                        effective_buildfor, popular_compilers_only, platform
-                    )
-                    if num_installed > 0:
-                        _LOGGER.info("%s built OK", installable.name)
-                    elif num_failed:
-                        _LOGGER.info("%s failed to build", installable.name)
-                    elif num_skipped == 0:
-                        _LOGGER.info("%s hit a BUG", installable.name)
+                    built, skipped, failed = installable.build(effective_buildfor, popular_compilers_only, platform)
+                    print(f"{installable.name}: {built} built OK, {skipped} skipped, {failed} failed")
+                    num_installed += built
+                    num_skipped += skipped
+                    num_failed += failed
                 except RuntimeError as e:
                     if buildfor:
                         raise e

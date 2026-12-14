@@ -267,6 +267,18 @@ libraries:
       - 0.8.0
       - 0.8.1
       type: github
+    armadillo:
+      build_type: none
+      check_file: include/armadillo
+      compression: xz
+      dir: libs/armadillo/{{name}}
+      extract_only: armadillo-{{name}}/include
+      targets:
+      - 15.6.2
+      - 15.8.0
+      type: tarballs
+      untar_dir: armadillo-{{name}}
+      url: https://downloads.sourceforge.net/project/arma/armadillo-{{name}}.tar.xz
     async_simple:
       build_type: none
       check_file: README.md
@@ -426,7 +438,6 @@ libraries:
       extra_cmake_arg:
       - -DBENCHMARK_ENABLE_TESTING=off
       - -DHAVE_STD_REGEX=1
-      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       # From 1.4.1 the project installs benchmark_main too. Windows builds always run cmake --install, which
       # fails unless every installed target has been built, not just benchmark.
       make_targets:
@@ -890,8 +901,6 @@ libraries:
     eabase:
       build_type: none
       check_file: include/Common/EABase/eabase.h
-      method: clone_branch
-      recursive: false
       repo: electronicarts/EABase
       targets:
       - 123363eb82e132c0181ac53e43226d8ee76dea12
@@ -903,6 +912,7 @@ libraries:
         build_type: cmake
         check_file: CMakeLists.txt
         lib_type: static
+        library_name: eastl
         recursive: false
         staticliblink:
         - EASTL
@@ -1022,6 +1032,20 @@ libraries:
       targets:
       - 0.6.3
       type: github
+    flecs:
+      build_type: cmake
+      # Only the static library is built, so the shared one must be left out of the install step too.
+      extra_cmake_arg:
+      - -DFLECS_SHARED=OFF
+      lib_type: static
+      package_install: true
+      repo: SanderMertens/flecs
+      staticliblink:
+      - flecs_static
+      target_prefix: v
+      targets:
+      - 4.2.0
+      type: github
     flux:
       check_file: README.md
       repo: tcbrindle/flux
@@ -1113,16 +1137,61 @@ libraries:
       - 0.9.9.7
       - 0.9.9.8
       type: github
+    glog:
+      build_type: cmake
+      # Without gflags and libunwind, which the builder image would otherwise find and every user program
+      # would then need to link.
+      extra_cmake_arg:
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DWITH_GFLAGS=OFF
+      - -DWITH_GTEST=OFF
+      - -DWITH_UNWIND=none
+      lib_type: static
+      package_install: true
+      repo: google/glog
+      staticliblink:
+      - glog
+      target_prefix: v
+      targets:
+      - 0.7.1
+      type: github
+    gnugsl:
+      build_type: make
+      check_file: configure
+      compression: gz
+      configure_flags:
+      - --disable-shared
+      dir: libs/gnugsl/{{name}}
+      lib_type: static
+      make_targets:
+      - all
+      package_install: true
+      staticliblink:
+      - gsl
+      - gslcblas
+      targets:
+      - '2.9'
+      type: tarballs
+      untar_dir: gsl-{{name}}
+      url: https://ftp.gnu.org/gnu/gsl/gsl-{{name}}.tar.gz
     googletest:
       build_type: cmake
+      lib_type: static
       make_targets:
       - all
       repo: google/googletest
+      staticliblink:
+      - gtest
+      - gmock
       targets:
       - release-1.10.0
       - release-1.11.0
       - release-1.12.0
       - release-1.12.1
+      - name: 1.17.0
+        target_prefix: v
+      - name: 1.18.0
+        target_prefix: v
       type: github
     graaf:
       check_file: README.md
@@ -1507,6 +1576,43 @@ libraries:
       target_prefix: v
       targets:
       - '2.1'
+      type: github
+    libsodium:
+      build_type: make
+      check_file: configure
+      compression: gz
+      configure_flags:
+      - --disable-shared
+      dir: libs/libsodium/{{name}}
+      lib_type: static
+      make_targets:
+      - all
+      package_install: true
+      staticliblink:
+      - sodium
+      targets:
+      - 1.0.22
+      type: tarballs
+      untar_dir: libsodium-{{name}}
+      url: https://github.com/jedisct1/libsodium/releases/download/{{name}}-RELEASE/libsodium-{{name}}.tar.gz
+    liburing:
+      build_type: make
+      check_file: configure
+      lib_type: static
+      make_targets:
+      - library
+      package_install: true
+      prebuild_script:
+      - export ENABLE_SHARED=0
+      repo: axboe/liburing
+      staticliblink:
+      - uring
+      target_prefix: liburing-
+      untar_dir: liburing-liburing-{{name}}
+      targets:
+      - '2.13'
+      - '2.14'
+      - '2.15'
       type: github
     libuv:
       build_type: manual
@@ -3233,6 +3339,17 @@ libraries:
         url: https://sqlite.org/2022/sqlite-autoconf-3400000.tar.gz
       type: tarballs
       use_compiler: g102
+    stdexec:
+      build_type: none
+      check_file: include/stdexec/execution.hpp
+      extra_cmake_arg:
+      - -DSTDEXEC_BUILD_TESTS=OFF
+      - -DSTDEXEC_BUILD_EXAMPLES=OFF
+      repo: NVIDIA/stdexec
+      target_prefix: v
+      targets:
+      - 0.11.0
+      type: github
     strong_type:
       build_type: none
       check_file: include/strong_type/strong_type.hpp
@@ -3288,7 +3405,8 @@ libraries:
       - '2020.3'
       - build_type: cmake
         extra_cmake_arg:
-        - -DTBB_TEST=OF
+        - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3302,6 +3420,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3315,6 +3434,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3328,6 +3448,7 @@ libraries:
       - build_type: cmake
         extra_cmake_arg:
         - -DTBB_TEST=OFF
+        - -DTBB_STRICT=OFF
         extra_make_arg: []
         make_targets:
         - tbb
@@ -3881,6 +4002,9 @@ libraries:
         build_type: fpm
         check_file: fpm.toml
         method: nightlybranch
+        # fpm links two of stdlib's example programs into one, and fails, when it builds them.
+        prebuild_script:
+        - rm -rf example
         repo: fortran-lang/stdlib
         requires_tree_copy: true
         targets:
