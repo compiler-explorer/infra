@@ -235,6 +235,26 @@ def test_liblinks_from_properties_keep_their_order(requests_mock):
     ]
 
 
+@patch("subprocess.check_output", return_value=b"")
+def test_compiler_support_probe_leaves_process_environment_alone(mock_check_output, monkeypatch, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/original")
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "target",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    lb.get_compiler_support_output("/opt/probe-env-test/bin/g++", "", "/compiler/lib")
+    assert mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"] == "/compiler/lib"
+    assert os.environ["LD_LIBRARY_PATH"] == "/original"
+
+
 def test_script_run_logged_linux_uses_bash_failure_handling(requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
@@ -467,13 +487,14 @@ def _write_buildscript_for(
     build_system="cmake",
     compiler_props=None,
     arch="x86_64",
+    make_targets=("all",),
 ):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
     logger = mock.Mock(spec_set=Logger)
     install_context = mock.Mock(spec_set=InstallationContext)
     build_config = create_test_build_config()
-    build_config.make_targets = ["all"]
+    build_config.make_targets = list(make_targets)
     build_config.build_type = build_system
     builder = LibraryBuilder(
         logger,
@@ -707,17 +728,40 @@ def test_windows_compiled_library_cmake_steps_unchanged(tmp_path, requests_mock)
 
 
 def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
-    """Unquoted, PowerShell would pass -DCMAKE_POLICY_VERSION_MINIMUM=3.5 to CMake as "...=3" and ".5"."""
+    """Unquoted, PowerShell would pass -DSOME_VERSION=3.5 to CMake as "...=3" and ".5"."""
     _, script = _write_windows_buildscript(
         tmp_path,
         requests_mock,
         lib_type="static",
         source_files=["CMakeLists.txt"],
-        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+        extra_cmake_arg=["-DSOME_VERSION=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+    )
+    assert '"-DSOME_VERSION=3.5"' in script
+    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
+    assert " -DSOME_VERSION" not in script
+
+
+def test_windows_cmake_policy_version_minimum_can_be_raised_by_the_library(tmp_path, requests_mock):
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.10"],
+    )
+    assert script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"') < script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.10"')
+
+
+def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
     )
     assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
-    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
-    assert " -DCMAKE_POLICY_VERSION_MINIMUM" not in script
 
 
 def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
@@ -933,6 +977,38 @@ def test_writebuildscript_make_target_failure_prints_log_tail(tmp_path, requests
         build_system="make",
     )
     assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; }" in script
+
+
+@pytest.mark.parametrize(
+    "build_system, target_step, whole_step",
+    [
+        (
+            "cmake",
+            "cmake --build . -j$NUMCPUS --target=testlib > cemakelog_0.txt 2>&1 || { echo 'cmake --build testlib failed:'",
+            "cmake --build . -j$NUMCPUS > cemakelog_2.txt 2>&1 || { echo 'cmake --build failed:'",
+        ),
+        (
+            "make",
+            "make -j$NUMCPUS testlib > cemakelog_0.txt 2>&1 || { echo 'make testlib failed:'",
+            "make -j$NUMCPUS all > cemakelog_2.txt 2>&1 || { echo 'make all failed:'",
+        ),
+    ],
+)
+def test_writebuildscript_fallback_build_failures_print_log_tail(
+    tmp_path, requests_mock, build_system, target_step, whole_step
+):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system=build_system,
+        make_targets=(),
+    )
+    assert target_step in script
+    assert whole_step in script
 
 
 def test_get_cuda_path_from_options(requests_mock):

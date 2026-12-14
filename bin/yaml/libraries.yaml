@@ -438,7 +438,6 @@ libraries:
       extra_cmake_arg:
       - -DBENCHMARK_ENABLE_TESTING=off
       - -DHAVE_STD_REGEX=1
-      - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
       # From 1.4.1 the project installs benchmark_main too. Windows builds always run cmake --install, which
       # fails unless every installed target has been built, not just benchmark.
       make_targets:
@@ -912,10 +911,6 @@ libraries:
       built:
         build_type: cmake
         check_file: CMakeLists.txt
-        # EASTL before 3.21.23, and the EABase that later versions fetch, ask for a CMake older than 3.5,
-        # which CMake 4 refuses to configure.
-        extra_cmake_arg:
-        - -DCMAKE_POLICY_VERSION_MINIMUM=3.5
         lib_type: static
         library_name: eastl
         recursive: false
@@ -1181,14 +1176,22 @@ libraries:
       url: https://ftp.gnu.org/gnu/gsl/gsl-{{name}}.tar.gz
     googletest:
       build_type: cmake
+      lib_type: static
       make_targets:
       - all
       repo: google/googletest
+      staticliblink:
+      - gtest
+      - gmock
       targets:
       - release-1.10.0
       - release-1.11.0
       - release-1.12.0
       - release-1.12.1
+      - name: 1.17.0
+        target_prefix: v
+      - name: 1.18.0
+        target_prefix: v
       type: github
     graaf:
       check_file: README.md

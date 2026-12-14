@@ -677,8 +677,7 @@ class LibraryBuilder:
         if exe in _compiler_support_output:
             return _compiler_support_output[exe]
 
-        fullenv = os.environ
-        fullenv["LD_LIBRARY_PATH"] = ldPath
+        fullenv = os.environ | {"LD_LIBRARY_PATH": ldPath}
         output = ""
 
         if not compilerType or compilerType == "win32-mingw-gcc":
@@ -1189,8 +1188,13 @@ class LibraryBuilder:
                 cuda_path = self.getCudaPathFromOptions(compileroptions)
                 cudatoolkitparam = f'"-DCUDAToolkit_ROOT={cuda_path}"' if cuda_path else ""
 
+                # CMake 4 refuses to configure a project whose cmake_minimum_required is older than 3.5,
+                # which rules out older releases of many libraries. CMAKE_POLICY_VERSION_MINIMUM only
+                # raises a policy version that is below it, so projects that ask for 3.5 or later are
+                # unaffected. It comes before the library's own arguments so that one can raise it.
                 cmakecmd = (
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
+                    '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5" '
                     f'{targetparams} "-DCMAKE_BUILD_TYPE={buildtype}" {toolchainparam} {sysrootparam} '
                     f"{cudatoolkitparam} "
                     f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '
@@ -1237,10 +1241,25 @@ class LibraryBuilder:
                             )
                 else:
                     lognum = 0
+                    # A failing step here never stops the build: a library name need not be a target, and the
+                    # whole-project build below runs when the per-library targets produced nothing.
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
-                        f.write(f"cmake --build . {extramakeargs} --target={lib} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"cmake --build . {extramakeargs} --target={lib}",
+                                f"cemakelog_{lognum}.txt",
+                                f"cmake --build {lib} failed:",
+                                abort=False,
+                            )
+                        )
                         lognum += 1
 
+                    fallback_build = self.script_run_logged(
+                        f"cmake --build . {extramakeargs}",
+                        f"cemakelog_{lognum}.txt",
+                        "cmake --build failed:",
+                        abort=False,
+                    )
                     if self.platform == LibraryPlatform.Linux:
                         if len(self.buildconfig.staticliblink) != 0:
                             f.write("libsfound=$(find . -iname 'lib*.a')\n")
@@ -1248,12 +1267,12 @@ class LibraryBuilder:
                             f.write("libsfound=$(find . -iname 'lib*.so*')\n")
 
                         f.write('if [ "$libsfound" = "" ]; then\n')
-                        f.write(f"  cmake --build . {extramakeargs} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(fallback_build)
                         f.write("fi\n")
                     elif self.platform == LibraryPlatform.Windows:
                         f.write("$libs = Get-Childitem -Path ./**.lib -Recurse -ErrorAction SilentlyContinue\n")
                         f.write("if ($libs.count -eq 0) {\n")
-                        f.write(f"  cmake --build . {extramakeargs} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(fallback_build)
                         f.write("}\n")
 
                 if self.buildconfig.package_install:
@@ -1319,10 +1338,23 @@ class LibraryBuilder:
                 else:
                     lognum = 0
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
-                        f.write(f"{make_utility} {extramakeargs} {lib} > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"{make_utility} {extramakeargs} {lib}",
+                                f"{logdir}cemakelog_{lognum}.txt",
+                                f"{make_utility} {lib} failed:",
+                                abort=False,
+                            )
+                        )
                         lognum += 1
 
                     if not self.buildconfig.package_install:
+                        fallback_build = self.script_run_logged(
+                            f"{make_utility} {extramakeargs} all",
+                            f"{logdir}cemakelog_{lognum}.txt",
+                            f"{make_utility} all failed:",
+                            abort=False,
+                        )
                         if self.platform == LibraryPlatform.Linux:
                             if len(self.buildconfig.staticliblink) != 0:
                                 f.write("libsfound=$(find . -iname 'lib*.a')\n")
@@ -1330,12 +1362,12 @@ class LibraryBuilder:
                                 f.write("libsfound=$(find . -iname 'lib*.so*')\n")
 
                             f.write('if [ "$libsfound" = "" ]; then\n')
-                            f.write(f"  {make_utility} {extramakeargs} all > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                            f.write(fallback_build)
                             f.write("fi\n")
                         elif self.platform == LibraryPlatform.Windows:
                             f.write("$libs = Get-Childitem -Path ./**.lib -Recurse -ErrorAction SilentlyContinue\n")
                             f.write("if ($libs.count -eq 0) {\n")
-                            f.write(f"  {make_utility} {extramakeargs} all > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                            f.write(fallback_build)
                             f.write("}\n")
 
                 if self.buildconfig.package_install:

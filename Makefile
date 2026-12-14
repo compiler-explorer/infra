@@ -16,7 +16,8 @@ PACKER ?= packer
 $(CURDIR)/.uv/uv:
 	@echo "Installing uv..."
 	@mkdir -p $(dir $@)
-	@curl -LsSf https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
+	@curl -LsSf --retry 3 --retry-all-errors https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
+	@test -x $@ || { echo "uv install failed: $@ is missing"; exit 1; }
 
 # Only require local uv installation if system uv is not available
 # When UV_SYSTEM is set, UV_BIN points to the system uv, so no dependency needed
