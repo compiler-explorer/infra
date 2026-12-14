@@ -72,7 +72,7 @@ jobs:
           echo "Detected language: $LANGUAGE, library: $LIBRARY_NAME"
 
       - name: Download build script
-        run: curl -sL "https://raw.githubusercontent.com/compiler-explorer/infra/refs/heads/${{ inputs.branch || 'main' }}/init/start-builder.sh" -o "/tmp/start-builder.sh"
+        run: curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/compiler-explorer/infra/refs/heads/${{ inputs.branch || 'main' }}/init/start-builder.sh" -o "/tmp/start-builder.sh"
 
       - name: Build libraries
         run: cd /tmp && chmod +x start-builder.sh && ./start-builder.sh "${{ secrets.CONAN_PASSWORD }}" "${{ steps.extract.outputs.language }}" "${{ steps.extract.outputs.library_name }}" "${{ inputs.compiler }}" "${{ inputs.branch || 'main' }}"
