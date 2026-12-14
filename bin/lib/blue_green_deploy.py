@@ -344,6 +344,9 @@ class BlueGreenDeployment:
         # partway may already be sending traffic to the new colour, which must then not be
         # scaled down or have the version rolled back under it.
         traffic_switch_started = False
+        # Once step 5.5 has set the old active ASG's minimum to 0, step 7 must keep it there
+        # rather than restore the minimum it had before the deployment.
+        active_min_reset = False
 
         self._in_deployment = True
         old_sigint = signal.signal(signal.SIGINT, self._cleanup_on_signal)
@@ -500,6 +503,7 @@ class BlueGreenDeployment:
             # Step 5.5: Reset old active ASG minimum size to 0 (it's now inactive)
             print(f"\nStep 5.5: Resetting minimum size of {active_asg} to 0 (now inactive)")
             reset_asg_min_size(active_asg, min_size=0)
+            active_min_reset = True
 
             # Step 6: Update compiler routing table
             print(f"\nStep 6: Updating compiler routing table for {self.env}")
@@ -539,22 +543,26 @@ class BlueGreenDeployment:
             deployment_succeeded = True
 
         finally:
-            # Always restore active ASG capacity settings, regardless of success or failure
-            if active_original_min is not None and active_original_max is not None:
-                print(f"\nStep 7: Restoring original capacity settings for {active_asg}")
-                restore_asg_capacity_protection(active_asg, active_original_min, active_original_max)
+            # The inner finally runs the rest of the cleanup even if restoring the active ASG
+            # fails; that failure still propagates once the cleanup is done.
+            try:
+                # Always restore active ASG capacity settings, regardless of success or failure
+                if active_original_min is not None and active_original_max is not None:
+                    restore_min = 0 if active_min_reset else active_original_min
+                    print(f"\nStep 7: Restoring original capacity settings for {active_asg}")
+                    restore_asg_capacity_protection(active_asg, restore_min, active_original_max)
+            finally:
+                if not deployment_succeeded:
+                    if traffic_switch_started:
+                        self._report_failure_after_switch(inactive_color)
+                    else:
+                        self._clean_up_failed_deployment(inactive_asg, inactive_scaled_up)
+                        if version_was_changed and original_version_key:
+                            self._roll_back_version(original_version_key)
 
-            if not deployment_succeeded:
-                if traffic_switch_started:
-                    self._report_failure_after_switch(inactive_color)
-                else:
-                    self._clean_up_failed_deployment(inactive_asg, inactive_scaled_up)
-                    if version_was_changed and original_version_key:
-                        self._roll_back_version(original_version_key)
-
-            signal.signal(signal.SIGINT, old_sigint)
-            signal.signal(signal.SIGTERM, old_sigterm)
-            self._in_deployment = False
+                signal.signal(signal.SIGINT, old_sigint)
+                signal.signal(signal.SIGTERM, old_sigterm)
+                self._in_deployment = False
 
     def _clean_up_failed_deployment(self, inactive_asg: str, scaled_up: bool) -> None:
         """Leave the colour that never received traffic as it was before the deployment."""

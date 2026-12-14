@@ -114,7 +114,7 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
         self._patch_method("get_asg_name", side_effect=lambda color: f"staging-{color}")
         self._patch("get_asg_info", return_value={"DesiredCapacity": 0, "Instances": []})
         self._patch("protect_asg_capacity", return_value=(0, 4))
-        self._patch("restore_asg_capacity_protection")
+        self.restore = self._patch("restore_asg_capacity_protection")
         self._patch_method("_display_discovery_status")
         self._patch("get_current_key", return_value="gh-100")
         self._patch("check_compiler_discovery", return_value=MagicMock())
@@ -201,6 +201,35 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
 
         self.set_key.assert_not_called()
         self.assertNotIn(call("staging-green", 0, set_min_size=True), self.scale.mock_calls)
+
+    def test_success_leaves_the_old_colour_minimum_at_zero(self):
+        """Step 7 must not undo step 5.5 by restoring the old colour's pre-deploy minimum."""
+        self._patch("protect_asg_capacity", return_value=(2, 4))
+        self.wait.return_value = ["i-new1", "i-new2"]
+
+        self._deploy()
+
+        self.restore.assert_called_once_with("staging-blue", 0, 4)
+
+    def test_failure_before_the_switch_restores_the_old_colour_minimum(self):
+        self._patch("protect_asg_capacity", return_value=(2, 4))
+        self.wait.return_value = ["i-new1"]
+
+        with self.assertRaises(RuntimeError):
+            self._deploy()
+
+        self.restore.assert_called_once_with("staging-blue", 2, 4)
+
+    def test_a_failed_restore_still_cleans_up_and_is_raised(self):
+        self.wait.return_value = ["i-new1"]
+        self.restore.side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "UpdateASG")
+
+        with self.assertRaises(ClientError):
+            self._deploy()
+
+        self.scale.assert_called_with("staging-green", 0, set_min_size=True)
+        self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+        self.assertFalse(self.deployment._in_deployment)
 
 
 class TestRouterCacheReporting(unittest.TestCase):
