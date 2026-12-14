@@ -1058,7 +1058,13 @@ libraries:
       repo: fmtlib/fmt
       targets:
       - 4.0.0
-      - 4.1.0
+      - after_stage_script:
+        # 4.1.0 sets CMP0048 and CMP0063 to OLD, which CMake 4 refuses. Neither matters here: project() names
+        # no VERSION and nothing sets a visibility preset, so the lines can go.
+        - sed -i -E 's/cmake_policy\(SET CMP00(48|63) OLD\)//' CMakeLists.txt
+        after_stage_script_pwsh:
+        - (Get-Content CMakeLists.txt) -replace 'cmake_policy\(SET CMP00(48|63) OLD\)', '' | Set-Content CMakeLists.txt
+        name: 4.1.0
       - 5.0.0
       - 5.1.0
       - 5.2.0
