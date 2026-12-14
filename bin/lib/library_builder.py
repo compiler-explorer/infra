@@ -1188,8 +1188,13 @@ class LibraryBuilder:
                 cuda_path = self.getCudaPathFromOptions(compileroptions)
                 cudatoolkitparam = f'"-DCUDAToolkit_ROOT={cuda_path}"' if cuda_path else ""
 
+                # CMake 4 refuses to configure a project whose cmake_minimum_required is older than 3.5,
+                # which rules out older releases of many libraries. CMAKE_POLICY_VERSION_MINIMUM only
+                # raises a policy version that is below it, so projects that ask for 3.5 or later are
+                # unaffected. It comes before the library's own arguments so that one can raise it.
                 cmakecmd = (
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
+                    '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5" '
                     f'{targetparams} "-DCMAKE_BUILD_TYPE={buildtype}" {toolchainparam} {sysrootparam} '
                     f"{cudatoolkitparam} "
                     f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '
