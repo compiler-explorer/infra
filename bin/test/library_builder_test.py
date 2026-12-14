@@ -199,6 +199,42 @@ def test_can_write_conan_file(requests_mock):
     )
 
 
+def test_liblinks_from_properties_keep_their_order(requests_mock):
+    # The order ends up in the exported conanfile.py; if it varied between processes, two runs
+    # building the same library would export different recipes and conan would refuse the
+    # second upload with "Remote recipe is newer than local recipe".
+    requests_mock.get(
+        f"{BASE}liblinkorder.amazon.properties",
+        text="libs.somelib.liblink=tbb\nlibs.somelib.versions.v1.version=1.0\n"
+        "libs.somelib.versions.v1.liblink=tbb_debug:tbbmalloc_debug:tbb:tbbmalloc_proxy_debug\n",
+    )
+    build_config = create_test_build_config()
+    build_config.lib_type = "shared"
+    build_config.staticliblink = []
+    build_config.sharedliblink = []
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "liblinkorder",
+        "somelib",
+        "1.0",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        build_config,
+        False,
+        LibraryPlatform.Linux,
+    )
+    assert lb.buildconfig.sharedliblink == [
+        "tbb",
+        "tbb_debug",
+        "tbbmalloc_debug",
+        "tbbmalloc_proxy_debug",
+        "tbbd",
+        "tbb_debugd",
+        "tbbmalloc_debugd",
+        "tbbmalloc_proxy_debugd",
+    ]
+
+
 @patch("subprocess.check_output", return_value=b"")
 def test_compiler_support_probe_leaves_process_environment_alone(mock_check_output, monkeypatch, requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")

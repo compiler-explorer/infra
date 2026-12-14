@@ -136,24 +136,24 @@ class FortranLibraryBuilder:
 
         if "staticliblink" in self.libraryprops[self.libid]:
             self.buildconfig.staticliblink = list(
-                set(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
+                dict.fromkeys(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
             )
 
         if "liblink" in self.libraryprops[self.libid]:
             self.buildconfig.sharedliblink = list(
-                set(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
+                dict.fromkeys(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
             )
 
         specificVersionDetails = get_specific_library_version_details(self.libraryprops, self.libid, self.target_name)
         if specificVersionDetails:
             if "staticliblink" in specificVersionDetails:
                 self.buildconfig.staticliblink = list(
-                    set(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
+                    dict.fromkeys(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
                 )
 
             if "liblink" in specificVersionDetails:
                 self.buildconfig.sharedliblink = list(
-                    set(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
+                    dict.fromkeys(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
                 )
         else:
             self.logger.debug("No specific library version information found")
