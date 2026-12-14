@@ -1193,8 +1193,10 @@ libraries:
       - release-1.11.0
       - release-1.12.0
       - release-1.12.1
-      - v1.17.0
-      - v1.18.0
+      - name: 1.17.0
+        target_prefix: v
+      - name: 1.18.0
+        target_prefix: v
       type: github
     graaf:
       check_file: README.md
