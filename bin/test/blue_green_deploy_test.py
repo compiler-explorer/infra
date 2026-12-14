@@ -231,6 +231,17 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
         self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
         self.assertFalse(self.deployment._in_deployment)
 
+    def test_a_failed_scale_down_still_rolls_back_the_version_and_is_raised(self):
+        self.wait.return_value = ["i-new1"]
+        error = ClientError({"Error": {"Code": "Throttling", "Message": "slow"}}, "UpdateASG")
+        self.scale.side_effect = [None, error]
+
+        with self.assertRaises(ClientError):
+            self._deploy()
+
+        self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+        self.assertFalse(self.deployment._in_deployment)
+
 
 class TestRouterCacheReporting(unittest.TestCase):
     """A partial clear has to be loud: nothing else will ever fix those routers."""
