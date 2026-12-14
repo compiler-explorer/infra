@@ -31,7 +31,6 @@ from lib.builds_core import (
     deploy_staticfiles,
     deploy_staticfiles_windows,
     notify_sentry_deployment,
-    old_deploy_staticfiles,
     print_missing_version_hint,
 )
 from lib.cdn import DeploymentJob
@@ -160,17 +159,14 @@ def builds_set_current(
                 sys.exit(1)
 
         log_new_build(cfg, to_set)
-        if release and release.static_key:
-            if cfg.env.is_windows:
-                if not deploy_staticfiles_windows(release, ignore_hash_mismatch=ignore_hash_mismatch):
-                    print("...aborted due to deployment failure!")
-                    sys.exit(1)
-            else:
-                if not deploy_staticfiles(release, ignore_hash_mismatch=ignore_hash_mismatch):
-                    print("...aborted due to deployment failure!")
-                    sys.exit(1)
+        if cfg.env.is_windows:
+            if not deploy_staticfiles_windows(release, ignore_hash_mismatch=ignore_hash_mismatch):
+                print("...aborted due to deployment failure!")
+                sys.exit(1)
         else:
-            old_deploy_staticfiles(branch, to_set)
+            if not deploy_staticfiles(release, ignore_hash_mismatch=ignore_hash_mismatch):
+                print("...aborted due to deployment failure!")
+                sys.exit(1)
         set_current_key(cfg, to_set)
         if release:
             notify_sentry_deployment(cfg, release)
