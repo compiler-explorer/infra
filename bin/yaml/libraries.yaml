@@ -1181,14 +1181,20 @@ libraries:
       url: https://ftp.gnu.org/gnu/gsl/gsl-{{name}}.tar.gz
     googletest:
       build_type: cmake
+      lib_type: static
       make_targets:
       - all
       repo: google/googletest
+      staticliblink:
+      - gtest
+      - gmock
       targets:
       - release-1.10.0
       - release-1.11.0
       - release-1.12.0
       - release-1.12.1
+      - v1.17.0
+      - v1.18.0
       type: github
     graaf:
       check_file: README.md
