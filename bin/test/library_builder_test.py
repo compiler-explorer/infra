@@ -199,6 +199,26 @@ def test_can_write_conan_file(requests_mock):
     )
 
 
+@patch("subprocess.check_output", return_value=b"")
+def test_compiler_support_probe_leaves_process_environment_alone(mock_check_output, monkeypatch, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/original")
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "target",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    lb.get_compiler_support_output("/opt/probe-env-test/bin/g++", "", "/compiler/lib")
+    assert mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"] == "/compiler/lib"
+    assert os.environ["LD_LIBRARY_PATH"] == "/original"
+
+
 def test_script_run_logged_linux_uses_bash_failure_handling(requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)

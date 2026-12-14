@@ -211,8 +211,7 @@ class FortranLibraryBuilder:
         if fixedTarget:
             return fixedTarget == arch
 
-        fullenv = os.environ
-        fullenv["LD_LIBRARY_PATH"] = ldPath
+        fullenv = os.environ | {"LD_LIBRARY_PATH": ldPath}
 
         if not compilerType:
             try:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from logging import Logger
 from subprocess import TimeoutExpired
 from unittest import mock
@@ -390,6 +391,25 @@ def test_does_compiler_support_fixed_target_mismatch(requests_mock):
 
     result = builder.does_compiler_support("/usr/bin/gfortran", "fortran", "x86", "-target x86_64-linux-gnu", "")
     assert result is False
+
+
+@patch("subprocess.check_output", return_value=b"")
+def test_does_compiler_support_leaves_process_environment_alone(mock_check_output, monkeypatch, requests_mock):
+    requests_mock.get(f"{BASE}fortran.amazon.properties", text="")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/original")
+    builder = FortranLibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "fortran",
+        "fortranlib",
+        "2.0.0",
+        "/tmp/source",
+        mock.Mock(spec_set=InstallationContext),
+        create_fortran_test_build_config(),
+        False,
+    )
+    builder.does_compiler_support("/usr/bin/gfortran", "", "x86", "", "/compiler/lib")
+    assert mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"] == "/compiler/lib"
+    assert os.environ["LD_LIBRARY_PATH"] == "/original"
 
 
 def test_get_commit_hash_with_git(requests_mock):
