@@ -397,7 +397,6 @@ def blue_green_deploy(
         return
     except ClientError as e:
         print(f"\nDeployment failed: {e}")
-        print("The inactive ASG may be partially scaled. Check status and clean up if needed.")
         raise
 
 
