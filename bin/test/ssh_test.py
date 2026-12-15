@@ -5,7 +5,14 @@ import subprocess
 from unittest.mock import patch
 
 import pytest
-from lib.ssh import DEFAULT_SSH_USER, exec_remote, run_remote_shell, ssh_target_for, ssh_user_for
+from lib.ssh import (
+    DEFAULT_SSH_USER,
+    exec_remote,
+    exec_remote_to_stdout,
+    run_remote_shell,
+    ssh_target_for,
+    ssh_user_for,
+)
 
 
 class FakeInstance:
@@ -55,6 +62,9 @@ class FakeProcess:
         if self.hang and not self.killed:
             raise subprocess.TimeoutExpired(cmd="ssh", timeout=timeout)
         return self.stdout, ""
+
+    def wait(self):
+        return self.returncode
 
     def kill(self):
         self.killed = True
@@ -111,3 +121,32 @@ def test_run_remote_shell_without_identity_file(_mock_address, mock_system):
     run_remote_shell(FakeInstance())
 
     assert "-i" not in shlex.split(mock_system.call_args.args[0])
+
+
+@patch("lib.ssh.ssh_target_for", return_value="ubuntu@10.0.0.1")
+@patch("lib.ssh.subprocess.Popen")
+def test_exec_remote_to_stdout_passes_identity_file(mock_popen, _target):
+    mock_popen.return_value = FakeProcess(hang=False)
+    exec_remote_to_stdout(FakeInstance(), ["echo", "a b"], identity_file="/keys/my key")
+
+    args = mock_popen.call_args.kwargs["args"]
+    assert args[-4:] == ["-i", "/keys/my key", "ubuntu@10.0.0.1", "echo 'a b'"]
+
+
+@patch("lib.ssh.ssh_target_for", return_value="ubuntu@10.0.0.1")
+@patch("lib.ssh.subprocess.Popen")
+def test_exec_remote_to_stdout_without_identity_file(mock_popen, _target):
+    mock_popen.return_value = FakeProcess(hang=False)
+    exec_remote_to_stdout(FakeInstance(), ["uptime"])
+
+    args = mock_popen.call_args.kwargs["args"]
+    assert "-i" not in args
+    assert args[-2:] == ["ubuntu@10.0.0.1", "uptime"]
+
+
+@patch("lib.ssh.ssh_target_for", return_value="ubuntu@10.0.0.1")
+@patch("lib.ssh.subprocess.Popen")
+def test_exec_remote_to_stdout_raises_on_failure(mock_popen, _target):
+    mock_popen.return_value = FakeProcess(hang=False, returncode=255)
+    with pytest.raises(RuntimeError, match="failed with status 255"):
+        exec_remote_to_stdout(FakeInstance(), ["uptime"])

@@ -16,6 +16,18 @@ from lib.instance import AdminInstance
 from lib.ssh import exec_remote_to_stdout, run_remote_shell
 
 
+def identity_file_option(*flags: str) -> Callable[[Callable], Callable]:
+    """The option for choosing the private key used to reach the admin node, under the given flag names."""
+    return click.option(
+        *flags,
+        "identity_file",
+        envvar="CE_ADMIN_SSH_KEY",
+        show_envvar=True,
+        type=click.Path(exists=True, dir_okay=False),
+        help="Private key to log in with",
+    )
+
+
 @cli.group()
 def admin():
     """
@@ -25,24 +37,20 @@ def admin():
 
 @admin.command(name="login")
 @click.option("--mosh/--ssh", help="Use mosh to connect")
-@click.option(
-    "-i",
-    "--identity-file",
-    envvar="CE_ADMIN_SSH_KEY",
-    show_envvar=True,
-    type=click.Path(exists=True, dir_okay=False),
-    help="Private key to log in with",
-)
+@identity_file_option("-i", "--identity-file")
 def admin_login(mosh: bool, identity_file: str | None):
     """Log in to the administrative instance."""
     run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file)
 
 
+# No -i here: click would take it from an unseparated remote command, so `exec grep -i FILE` would lose its
+# arguments instead of being rejected.
 @admin.command(name="exec")
+@identity_file_option("--identity-file")
 @click.argument("command", nargs=-1)
-def admin_exec(command: list[str]):
+def admin_exec(command: list[str], identity_file: str | None):
     """Execute a command on the admin instance."""
-    exec_remote_to_stdout(AdminInstance.instance(), command)
+    exec_remote_to_stdout(AdminInstance.instance(), command, identity_file=identity_file)
 
 
 @admin.command(name="info")
@@ -52,12 +60,13 @@ def admin_info():
 
 
 @admin.command(name="gotty")
-def admin_gotty():
+@identity_file_option("-i", "--identity-file")
+def admin_gotty(identity_file: str | None):
     """Runs gotty on the admin instance to allow external viewers to watch the tmux session."""
     instance = AdminInstance.instance()
     port = 5986  # happens to be open in the firewall...
     click.echo(f"Will be PUBLICLY accessible at: http://{instance.address}:{port}...")
-    exec_remote_to_stdout(instance, ["./gotty", "--port", str(port), "tmux", "attach"])
+    exec_remote_to_stdout(instance, ["./gotty", "--port", str(port), "tmux", "attach"], identity_file=identity_file)
 
 
 _GONE_ERROR_CODES = {"InvalidAMIID.Unavailable", "InvalidAMIID.NotFound", "InvalidSnapshot.NotFound"}
@@ -177,7 +186,8 @@ def admin_cleanup(dry_run: bool, min_age_days: int):
 @admin.command(name="mount-efs")
 @click.option("--local-path", default="/efs", help="Local mount point (default: /efs)")
 @click.option("--use-sudo", is_flag=True, help="Use sudo to mount (required for paths outside home directory)")
-def admin_mount_efs(local_path: str, use_sudo: bool):
+@identity_file_option("-i", "--identity-file")
+def admin_mount_efs(local_path: str, use_sudo: bool, identity_file: str | None):
     """Mount the admin node's /efs directory locally via sshfs."""
     instance = AdminInstance.instance()
     remote_path = "/efs"
@@ -222,6 +232,10 @@ def admin_mount_efs(local_path: str, use_sudo: bool):
         )
     else:
         sshfs_options = "ro,reconnect,ServerAliveInterval=120,ServerAliveCountMax=3"
+    if identity_file:
+        # Absolute as sshfs reruns ssh from / when it reconnects; quoted as ssh splits option values on spaces.
+        identity_path = os.path.abspath(identity_file)
+        sshfs_options += f',IdentityFile="{identity_path}"'
 
     sshfs_cmd = [
         "sshfs",

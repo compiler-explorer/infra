@@ -80,10 +80,13 @@ def ssh_target_for(instance) -> str:
     return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
 
 
+def _ssh_command_with(identity_file: str | None) -> list[str]:
+    return _SSH_COMMAND + (["-i", identity_file] if identity_file else [])
+
+
 def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None):
     logger.debug("Running remote shell on %s", instance)
-    identity_args = ["-i", identity_file] if identity_file else []
-    ssh_command = shlex.join(_SSH_COMMAND + identity_args)
+    ssh_command = shlex.join(_ssh_command_with(identity_file))
     if use_mosh:
         # Quoted as a whole, as the identity file path may itself need quoting.
         ssh_command = f"mosh --ssh={shlex.quote(ssh_command)}"
@@ -120,10 +123,10 @@ def exec_remote(instance, command, ignore_errors: bool = False, timeout: float |
     return stdout_text
 
 
-def exec_remote_to_stdout(instance, command):
+def exec_remote_to_stdout(instance, command, identity_file: str | None = None):
     command = shlex.join(command)
     logger.debug("Running '%s' on %s", command, instance)
-    ssh_command = _SSH_COMMAND + [ssh_target_for(instance), command]
+    ssh_command = _ssh_command_with(identity_file) + [ssh_target_for(instance), command]
     with subprocess.Popen(args=ssh_command, stdin=subprocess.DEVNULL) as ssh_process:
         ssh_process.wait()
     status = ssh_process.returncode
