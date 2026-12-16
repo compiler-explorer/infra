@@ -136,24 +136,24 @@ class FortranLibraryBuilder:
 
         if "staticliblink" in self.libraryprops[self.libid]:
             self.buildconfig.staticliblink = list(
-                set(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
+                dict.fromkeys(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
             )
 
         if "liblink" in self.libraryprops[self.libid]:
             self.buildconfig.sharedliblink = list(
-                set(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
+                dict.fromkeys(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
             )
 
         specificVersionDetails = get_specific_library_version_details(self.libraryprops, self.libid, self.target_name)
         if specificVersionDetails:
             if "staticliblink" in specificVersionDetails:
                 self.buildconfig.staticliblink = list(
-                    set(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
+                    dict.fromkeys(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
                 )
 
             if "liblink" in specificVersionDetails:
                 self.buildconfig.sharedliblink = list(
-                    set(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
+                    dict.fromkeys(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
                 )
         else:
             self.logger.debug("No specific library version information found")
@@ -211,8 +211,7 @@ class FortranLibraryBuilder:
         if fixedTarget:
             return fixedTarget == arch
 
-        fullenv = os.environ
-        fullenv["LD_LIBRARY_PATH"] = ldPath
+        fullenv = os.environ | {"LD_LIBRARY_PATH": ldPath}
 
         if not compilerType:
             try:
@@ -333,7 +332,10 @@ class FortranLibraryBuilder:
                 f.write(f'export FPM_FFLAGS="{fortran_flags}"\n')
                 f.write(f'export FPM_LDFLAGS="{ldflags} {rpathflags}"\n')
 
-                f.write("/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose > cefpmbuildlog.txt 2>&1\n")
+                f.write(
+                    "/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose > cefpmbuildlog.txt 2>&1 || "
+                    "{ echo 'fpm build failed:' >&2; tail -200 cefpmbuildlog.txt >&2; exit 1; }\n"
+                )
 
             for line in self.buildconfig.postbuild_script:
                 f.write(f"{line}\n")

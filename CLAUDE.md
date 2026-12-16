@@ -74,6 +74,7 @@ This repository has extensive documentation in the `docs/` directory. Before mak
 ## Terraform Guidelines
 
 - When changing terraform .tf files, always run `terraform fmt` and `terraform validate` before committing (from the terraform directory)
+- There are two roots: `terraform/` (AWS) and `terraform/grafana/` (Grafana Cloud: alert rules, contact points, dashboards; separate state). See `docs/grafana_terraform.md` before touching the latter
 
 ## Testing Guidelines
 
@@ -175,6 +176,24 @@ The `ce gpu-runner` command group manages the GPU runner instance (CEGPURunner, 
 - **`ce gpu-runner discovery`** - Run compiler discovery on the GPU runner
 - **`ce gpu-runner uploaddiscovery gpu VERSION`** - Download, validate, and upload discovery JSON to S3
 
+## Windows Runner Management
+
+The `ce win-runner` command group manages the Windows runner instance (CEWinRunner, m6i.large) used for Windows compiler discovery:
+
+- **`ce win-runner start`** - Start the Windows runner, wait for SSH and boot completion
+- **`ce win-runner stop`** - Stop the Windows runner instance
+- **`ce win-runner status`** - Show instance state
+- **`ce win-runner login`** - SSH into the Windows runner
+- **`ce win-runner exec REMOTE_CMD`** - Execute a command on the Windows runner
+- **`ce win-runner discovery`** - Run compiler discovery on the Windows runner
+- **`ce win-runner uploaddiscovery winprod|winstaging VERSION`** - Download, validate, and upload discovery JSON to S3
+
+There is deliberately no `pull`: `init/start.ps1` blocks outbound traffic to everything but a pinned allowlist, so github is unreachable on a running instance. Restart it to pick up infra changes.
+
+Remote commands run through a PowerShell, and `exec_remote` joins arguments with POSIX quoting, so anything containing spaces or quotes arrives mangled. Keep every argument a bare word.
+
+See `docs/windows_architecture.md` for how discovery fits into a Windows deployment.
+
 ## CLI Architecture
 
 The CLI system (`bin/ce`) uses Click framework with a modular command structure:
@@ -218,6 +237,8 @@ The admin instance runs fish as its default shell, so `ce` is not in its path. U
 bin/ce admin exec /home/ubuntu/infra/bin/ce conan restart
 ```
 
+Compiler installs on the admin node need sudo (`sudo ./bin/ce_install install ...`); see `docs/installing_compilers.md`.
+
 After restarting the conan proxy, wait ~10 seconds before making requests to it -- it returns 502 while starting up.
 
 ## GitHub Workflow Integration
@@ -251,6 +272,13 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
 
 - **`ce workflows list`** - List available workflows across repositories
 
+The admin node's GitHub Actions runner takes one job at a time, so a dispatched discovery
+queues behind whatever holds it -- the nightly compiler install can hold it for hours.
+`./run-discovery.sh BUILDNUMBER` runs the same sequence directly from the admin node
+instead. It refuses to start if the runner instance is already up, since that usually
+means a discovery is already in flight, and it stops the instance on the way out however
+it exits.
+
 - **`ce workflows status [OPTIONS]`** - Show recent workflow run status
   - By default shows both infra and compiler-explorer repositories
   - Filter by `--repo` to show specific repository, `--workflow`, `--status`, `--branch`
@@ -270,9 +298,27 @@ All workflow trigger commands support `--dry-run` to preview the `gh` command wi
 
 ## CE Router Management
 
-The `ce ce-router` command group provides emergency controls for the CE Router routing system:
+The `ce ce-router` command group provides instance management and emergency routing
+controls for the CE Router system:
 
 ### Available Commands
+
+- **`ce ce-router instances`** - Show ASG capacity and per-instance health
+  - Lists desired/min/max capacity, each instance's state and lifecycle, and target group health
+  - Example: `ce --env prod ce-router instances`
+
+- **`ce ce-router healthcheck`** - Query `/healthcheck` on each instance's private IP
+  - Example: `ce --env prod ce-router healthcheck`
+
+- **`ce ce-router scale DESIRED_CAPACITY`** - Manually scale the ASG
+  - Example: `ce --env prod ce-router scale 4`
+
+- **`ce ce-router login`** - SSH into a CE Router instance
+  - Use `--instance-id` to pick one; otherwise the first available is used
+
+- **`ce ce-router restart`** - Restart the `ce-router` service on all instances
+  - Note this briefly interrupts service on single-instance environments (beta, staging)
+  - The restart installs the latest GitHub release; the command waits for each router to report healthy, then shows the installed version and flags any router not on the latest release
 
 - **`ce ce-router exec_all REMOTE_CMD`** - Execute commands on all CE Router instances
   - Runs the specified command on all CE Router instances in the current environment
@@ -294,27 +340,26 @@ The `ce ce-router` command group provides emergency controls for the CE Router r
   - Example: `ce --env prod ce-router refresh`
   - Example: `ce --env prod ce-router refresh --min-healthy-percent 90`
 
-- **`ce ce-router disable ENVIRONMENT`** - Disable CE Router ALB routing for an environment
+- **`ce ce-router disable -e ENVIRONMENT`** - Disable CE Router ALB routing for an environment
   - Immediately stops routing compilation requests through CE Router
   - Falls back to legacy instance-based routing within seconds
   - Environments: beta, staging, prod
   - Use `--skip-confirmation` to skip confirmation prompt
-  - Example: `ce ce-router disable beta`
+  - Example: `ce ce-router disable -e beta`
 
-- **`ce ce-router enable ENVIRONMENT`** - Re-enable CE Router ALB routing for an environment
+- **`ce ce-router enable -e ENVIRONMENT`** - Re-enable CE Router ALB routing for an environment
   - Restores routing of compilation requests through CE Router
   - Takes effect immediately after ALB rule modification
   - Use `--skip-confirmation` to skip confirmation prompt
-  - Example: `ce ce-router enable beta`
+  - Example: `ce ce-router enable -e beta`
 
-- **`ce ce-router status [ENVIRONMENT]`** - Show current status of CE Router ALB routing
+- **`ce ce-router status`** - Show current status of CE Router ALB routing for every environment
   - Shows actual ALB listener rule state (not Terraform configuration)
   - Status indicators:
     - 🟢 ENABLED: CE Router routing active
     - 🚨 KILLSWITCH ACTIVE: Using instance routing
     - 🔴 NOT_FOUND: No ALB rule exists
-  - Without environment argument, shows status for all environments
-  - Example: `ce ce-router status` or `ce ce-router status prod`
+  - Example: `ce ce-router status`
 
 ### Version Management
 
@@ -342,13 +387,13 @@ This performs a rolling update, launching new instances with the latest CE Route
 **Emergency Response**: Use killswitch when Lambda compilation system is experiencing issues:
 ```bash
 # Disable CE Router routing for production
-ce ce-router disable prod
+ce ce-router disable -e prod
 
 # Check status across all environments
 ce ce-router status
 
 # Re-enable when issues are resolved
-ce ce-router enable prod
+ce ce-router enable -e prod
 ```
 
 ### Technical Details
@@ -372,7 +417,6 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 - **`ce compiler-routing status`** - Show current compiler routing table statistics
   - Displays total compilers, environments, routing types, and queue distribution
-  - Example output shows prod (queue routing) vs winprod (URL routing)
 
 - **`ce compiler-routing lookup COMPILER_ID`** - Look up routing assignment for a specific compiler
   - Shows environment, routing type (queue/url), and target (queue name or URL)
@@ -400,8 +444,8 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 ### Routing Strategies by Environment
 
-- **Queue Environments**: prod, staging, beta → Route to SQS queues
-- **URL Environments**: winprod, winstaging, wintest, gpu, aarch64prod, aarch64staging, runner → Forward directly to environment URLs
+- **Queue Environments**: prod, staging, beta, winprod, winstaging, wintest, gpu → Route to SQS queues. A row for a remote compiler names its environment in `queueEnvironment`, and the router uses that environment's active colour
+- **URL Environments**: aarch64prod, aarch64staging, profileprod, profilestaging, runner → Forward directly to environment URLs
 
 ## Go Standard Library Management
 
@@ -423,6 +467,15 @@ When installing Go compilers using the `go` installer type (configured in `bin/y
 - Builds use Go's native `go build std` command with `GOCACHE` environment variable
 - Builds are idempotent: existing builds are detected via marker files
 - Core logic in `bin/lib/golang_stdlib.py`, installer in `bin/lib/installable/go.py`
+
+## Usage Statistics and Athena
+
+Compiler and library usage are already computed weekly (`ce compiler-stats update`, `ce library-stats update` in `crontab.admin`) and published as public CSVs:
+
+- https://compiler-explorer.s3.amazonaws.com/public/compiler_usage.csv
+- https://compiler-explorer.s3.amazonaws.com/public/library_usage.csv
+
+Read these first; they need no credentials and conan.compiler-explorer.com renders them. Use Athena only for questions they cannot answer. The molty IAM user queries through the `molty` workgroup, which caps each query's scan and writes results under `athena-results/molty/`. Prefer `compile_stats`, which is partitioned by date, and always filter on its partition columns; `alb_logs`, `cloudfront_logs`, `cloudtrail_logs...` and `stats` are unpartitioned, so every query against them scans the whole prefix.
 
 ## AWS Integration Pattern
 
@@ -511,8 +564,18 @@ The codebase supports multiple environments defined in `lib/env.py`:
 - `GPU`, `GPU_RUNNER`, `RUNNER` - Specialized environments
 - `WINPROD`, `WINSTAGING`, `WINTEST` - Windows environments
 - `AARCH64PROD`, `AARCH64STAGING` - ARM environments
+- `PROFILEPROD`, `PROFILESTAGING` - dedicated benchmark execution workers (c8i, one thread per core)
 
 Each environment has properties like `keep_builds`, `is_windows`, `is_prod`, etc.
+
+### Reaching an environment over HTTP
+
+Environments are selected by path: beta is `https://godbolt.org/beta`, staging is
+`https://godbolt.org/staging`. There are no per-environment hostnames --
+`beta.godbolt.org` and `beta.compiler-explorer.com` return 200 but match no path
+rule, so they silently serve prod. Check `/api/version` against
+`ce --env <env> builds current` before trusting any result you got over HTTP.
+See the Environment URLs section in `docs/aws_architecture_current.md`.
 
 ## Blue-Green Deployment Process
 
@@ -526,7 +589,8 @@ The blue-green deployment system includes automatic post-deployment steps that e
 4. **Traffic Switch**: Switches load balancer traffic to new instances
 5. **Scale Down Protection**: Resets ASG minimum sizes
 6. **Compiler Routing Update**: Automatically updates the compiler routing table for the environment
-7. **GitHub Notifications**: Sends notifications for production deployments (when enabled)
+7. **Router Cache Clear**: Invalidates the ce-router caches, last, so they cannot be refilled from the pre-switch active colour or the pre-update routing table. `rollback` does the same. A router that cannot be reached is reported loudly: its cache has no TTL, so it stays stale until cleared by hand or restarted
+8. **GitHub Notifications**: Sends notifications for production deployments (when enabled)
 
 ### Compiler Routing Integration
 
@@ -606,6 +670,10 @@ Send 'now live' notifications to GitHub issues/PRs? [yes/dry-run/no] (yes):
 ## CE Install Filter System
 
 The `ce_install` command supports a filter system to narrow down installables. Filter syntax and usage patterns are documented in `docs/filter-system.md`.
+
+## Nightly Pruning
+
+`ce_install prune-nightlies` culls old dated nightly tarballs from S3, keeping the newest few builds of each family. Which families may be culled comes from the YAML (`type: nightly` installables), not from a name pattern; families nothing claims are reported and never deleted. Dry run unless `--delete` is passed. It runs daily from `crontab.admin`. See `docs/nightly_pruning.md`.
 
 ## Library Configuration
 

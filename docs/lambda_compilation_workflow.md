@@ -5,8 +5,8 @@
 Compiler Explorer has implemented a **CE Router-based compilation endpoint system** with **hybrid routing architecture** that intelligently routes compilation requests based on environment-specific strategies. This system replaces direct ALB-to-instance routing for compilation endpoints, enabling better scalability, reliability, and workload distribution.
 
 The new architecture supports two routing strategies:
-- **Queue-based routing**: For standard environments (prod, staging, beta) using SQS queues with WebSocket result delivery
-- **Direct URL forwarding**: For specialized environments (gpu, winprod, winstaging, wintest, aarch64prod, aarch64staging, runner) that forward requests directly to environment URLs
+- **Queue-based routing**: For prod, staging, beta, winprod, winstaging, wintest and gpu, using SQS queues with WebSocket result delivery
+- **Direct URL forwarding**: For specialized environments (aarch64prod, aarch64staging, profileprod, profilestaging, runner) that forward requests directly to environment URLs
 
 Unlike the traditional model where compilation requests hit instances directly, the CE Router system creates a **smart routing layer** that uses a DynamoDB routing table with environment-isolated composite keys to make routing decisions, preventing cross-environment conflicts while supporting diverse deployment architectures.
 
@@ -43,7 +43,7 @@ sequenceDiagram
     ALB->>User: 14. Display compilation output
 ```
 
-### Direct URL Forwarding (Windows Environments)
+### Direct URL Forwarding (environments that take no queued work)
 
 ```mermaid
 sequenceDiagram
@@ -51,13 +51,13 @@ sequenceDiagram
     participant ALB as Application Load Balancer
     participant Router as CE Router
     participant DDB as DynamoDB<br/>CompilerRouting
-    participant ENV as Environment URL<br/>godbolt.org/winprod
+    participant ENV as Environment URL<br/>godbolt.org/aarch64prod
 
-    User->>ALB: 1. POST /api/compiler/msvc/compile
+    User->>ALB: 1. POST /api/compiler/remote-compiler/compile
     ALB->>Router: 2. Route to compilation endpoint
     Router->>Router: 3. Parse request (no GUID needed)
-    Router->>DDB: 4. Lookup routing: winprod#msvc
-    DDB->>Router: 5. Return: {type: "url", target: "https://godbolt.org/winprod/api/compiler/msvc/compile"}
+    Router->>DDB: 4. Lookup routing: prod#remote-compiler
+    DDB->>Router: 5. Return: {type: "url", target: "https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile"}
     Router->>ENV: 6. Forward request directly
     ENV->>Router: 7. Return compilation response
     Router->>ALB: 8. Return response with CORS headers
@@ -84,8 +84,8 @@ sequenceDiagram
 #### Direct URL Forwarding Flow:
 1. **User → ALB**: User submits code for compilation via standard REST API
 2. **ALB → CE Router**: Load balancer routes compilation requests to CE Router service
-3. **CE Router → DynamoDB**: Looks up routing strategy using environment-prefixed composite key (e.g., `winprod#msvc`)
-4. **DynamoDB → CE Router**: Returns routing decision: `{type: "url", target: "https://godbolt.org/winprod/api/compiler/msvc/compile"}`
+3. **CE Router → DynamoDB**: Looks up routing strategy using environment-prefixed composite key (e.g., `prod#remote-compiler`)
+4. **DynamoDB → CE Router**: Returns routing decision: `{type: "url", target: "https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile"}`
 5. **CE Router → Environment URL**: Forwards request directly to target environment with original headers and body
 6. **Environment URL → CE Router**: Returns compilation response (success or error)
 7. **CE Router → User**: Returns response with appropriate CORS headers and formatting
@@ -98,7 +98,7 @@ The CE Router uses a DynamoDB table to determine how to route each compilation r
 
 **Table Structure:**
 - **Primary Key**: `compilerId` (composite key format: `environment#compiler_id`)
-- **Attributes**: `queueName`, `environment`, `routingType`, `targetUrl`, `lastUpdated`
+- **Attributes**: `queueName`, `queueEnvironment`, `environment`, `routingType`, `targetUrl`, `lastUpdated`
 
 **Composite Key Benefits:**
 - **Environment Isolation**: Prevents cross-environment routing conflicts
@@ -107,11 +107,12 @@ The CE Router uses a DynamoDB table to determine how to route each compilation r
 
 **Example Entries:**
 
-| compilerId | queueName | environment | routingType | targetUrl |
-|------------|-----------|-------------|-------------|-----------|
-| `prod#gcc-trunk` | `prod-compilation-queue` | `prod` | `queue` | `` |
-| `winprod#msvc-19` | `` | `winprod` | `url` | `https://godbolt.org/winprod/api/compiler/msvc-19/compile` |
-| `gpu#nvcc-12` | `` | `gpu` | `url` | `https://godbolt.org/gpu/api/compiler/nvcc-12/compile` |
+| compilerId | queueName | queueEnvironment | environment | routingType | targetUrl |
+|------------|-----------|------------------|-------------|-------------|-----------|
+| `prod#gcc-trunk` | `prod-compilation-queue` | `` | `prod` | `queue` | `` |
+| `prod#vcpp_v19_51_VS18_6_x64` | `winprod-compilation-queue` | `winprod` | `prod` | `queue` | `` |
+| `prod#nvcc-12` | `gpu-compilation-queue` | `gpu` | `prod` | `queue` | `` |
+| `prod#remote-compiler` | `` | `` | `prod` | `url` | `https://godbolt.org/aarch64prod/api/compiler/remote-compiler/compile` |
 
 ### Environment Routing Strategies
 
@@ -119,10 +120,10 @@ The system supports different routing strategies based on environment characteri
 
 **Queue Environments** (SQS + WebSocket):
 - `prod`, `staging`, `beta` → Standard compilation queue routing
+- `winprod`, `winstaging`, `wintest`, `gpu` → Their own compilation queues. A remote compiler's row names the queue's
+  environment in `queueEnvironment`, so the router uses that environment's active colour, not its own
 
 **URL Environments** (Direct HTTP forwarding):
-- `winprod`, `winstaging`, `wintest` → Windows-specific direct forwarding
-- `gpu` → GPU compilation environment forwarding
 - `aarch64prod`, `aarch64staging` → ARM64-specific direct forwarding
 - `runner` → CI/testing environment forwarding
 
@@ -188,8 +189,8 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │               ▼                                   ▼                     │
 │ ┌─────────────────────┐                 ┌─────────────────────┐         │
 │ │   Queue Routing     │                 │   URL Routing       │         │
-│ │  (prod, staging,    │                 │  (winprod, wintest) │         │
-│ │   beta, gpu)        │                 │                     │         │
+│ │  (prod, staging,    │                 │  (aarch64*,         │         │
+│ │   beta, win*, gpu)  │                 │   profile*)         │         │
 │ ├─────────────────────┤                 ├─────────────────────┤         │
 │ │ • WebSocket Setup   │                 │ • Direct Forward    │         │
 │ │ • SQS Queue Send    │                 │ • HTTP Proxy        │         │
@@ -200,8 +201,8 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │           ▼                                           ▼                 │
 │ ┌─────────────────────┐                 ┌─────────────────────┐         │
 │ │   SQS FIFO Queue    │                 │  Environment URLs   │         │
-│ │ {env}-compilation-  │                 │ godbolt.org/winprod │         │
-│ │       queue         │                 │ godbolt.org/wintest │         │
+│ │ {env}-compilation-  │                 │ godbolt.org/        │         │
+│ │       queue         │                 │   aarch64prod       │         │
 │ └─────────────────────┘                 └─────────────────────┘         │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -226,7 +227,7 @@ graph TB
     end
 
     subgraph url_path [URL-Based Path]
-        ENV[Environment URLs<br/>godbolt.org/winprod]
+        ENV[Environment URLs<br/>godbolt.org/aarch64prod]
     end
 
     subgraph infra [Supporting Infrastructure]
@@ -287,12 +288,6 @@ ENVIRONMENT_NAME=prod
 RETRY_COUNT=2
 TIMEOUT_SECONDS=90
 
-# Windows Production Environment CE Router
-SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/winprod-compilation-queue.fifo
-WEBSOCKET_URL=wss://events.godbolt.org/winprod
-ENVIRONMENT_NAME=winprod
-RETRY_COUNT=2
-TIMEOUT_SECONDS=90
 
 # Beta Environment CE Router (Testing)
 SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/beta-compilation-queue.fifo
@@ -319,7 +314,8 @@ resource "aws_alb_listener_rule" "compilation_beta" {
     path_pattern {
       values = [
         "/beta/api/compiler/*/compile",
-        "/beta/api/compiler/*/cmake"
+        "/beta/api/compiler/*/cmake",
+        "/beta/api/compiler/*/build/*"
       ]
     }
   }
@@ -388,8 +384,8 @@ ce compiler-routing clear --env staging --skip-confirmation
 Current production deployment (as of documentation update):
 - **Total Compilers**: 5,156 entries across 3 environments
 - **prod**: 4,915 compilers → queue routing (`prod-compilation-queue`)
-- **winprod**: 180 compilers → URL routing (`https://godbolt.org/winprod/api/compiler/{id}/compile`)
-- **gpu**: 61 compilers → URL routing (`https://godbolt.org/gpu/api/compiler/{id}/compile`)
+- **winprod**: 180 compilers → queue routing (`winprod-compilation-queue`)
+- **gpu**: 61 compilers → queue routing (`gpu-compilation-queue`)
 
 ## Hybrid Routing Decision Visualization
 
@@ -764,16 +760,15 @@ The system includes emergency functionality to immediately disable CE Router rou
 
 ```bash
 # Disable CE Router ALB routing for an environment
-ce ce-router disable beta
-ce ce-router disable prod --skip-confirmation
+ce ce-router disable -e beta
+ce ce-router disable -e prod --skip-confirmation
 
 # Re-enable CE Router ALB routing after emergency
-ce ce-router enable beta
-ce ce-router enable prod --skip-confirmation
+ce ce-router enable -e beta
+ce ce-router enable -e prod --skip-confirmation
 
 # Check current ALB routing status (not Terraform config)
 ce ce-router status        # Shows all environments
-ce ce-router status beta   # Shows specific environment
 ```
 
 ### Emergency Operation
@@ -781,7 +776,7 @@ ce ce-router status beta   # Shows specific environment
 The disable command modifies ALB listener rules directly (bypassing Terraform) for immediate effect:
 
 1. **Disable**: Changes path pattern to `/killswitch-disabled-*` (never matches)
-2. **Enable**: Restores original path patterns (`/api/compiler/*/compile`, `/api/compiler/*/cmake`)
+2. **Enable**: Restores original path patterns (`/api/compiler/*/compile`, `/api/compiler/*/cmake`, `/api/compiler/*/build/*`, `/api/job/*`). Run it again after the patterns change in code: it updates an enabled rule whose patterns are out of date
 3. **Status**: Shows actual ALB rule state with indicators:
    - 🟢 ENABLED: CE Router routing active
    - 🚨 DISABLED: Using instance routing
@@ -792,12 +787,12 @@ The disable command modifies ALB listener rules directly (bypassing Terraform) f
 ```bash
 # 1. Detect CE Router compilation issues
 # 2. Disable CE Router for affected environment
-ce ce-router disable prod
+ce ce-router disable -e prod
 
 # 3. Traffic immediately falls back to instance routing
 # 4. Investigate and fix CE Router issues
 # 5. Re-enable when resolved
-ce ce-router enable prod
+ce ce-router enable -e prod
 
 # 6. Verify status
 ce ce-router status

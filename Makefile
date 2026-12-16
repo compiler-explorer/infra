@@ -16,7 +16,8 @@ PACKER ?= packer
 $(CURDIR)/.uv/uv:
 	@echo "Installing uv..."
 	@mkdir -p $(dir $@)
-	@curl -LsSf https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
+	@curl -LsSf --retry 3 --retry-all-errors https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
+	@test -x $@ || { echo "uv install failed: $@ is missing"; exit 1; }
 
 # Only require local uv installation if system uv is not available
 # When UV_SYSTEM is set, UV_BIN points to the system uv, so no dependency needed
@@ -189,6 +190,18 @@ terraform-apply:  upload-lambda upload-events-lambda ## Applies terraform
 .PHONY: terraform-plan
 terraform-plan:  upload-lambda upload-events-lambda ## Plans terraform changes
 	terraform -chdir=terraform plan
+
+.PHONY: grafana-init
+grafana-init:  ## Initialises the Grafana Cloud terraform root (terraform/grafana)
+	terraform -chdir=terraform/grafana init
+
+.PHONY: grafana-plan
+grafana-plan:  ## Plans Grafana Cloud changes (alert rules etc; see docs/grafana_terraform.md)
+	terraform -chdir=terraform/grafana plan
+
+.PHONY: grafana-apply
+grafana-apply:  ## Applies Grafana Cloud changes
+	terraform -chdir=terraform/grafana apply
 
 .PHONY: pre-commit
 pre-commit: ce  ## Runs all pre-commit hooks

@@ -27,7 +27,6 @@ apt-get install -y \
     libdatetime-perl \
     libelf-dev \
     libgmp3-dev \
-    libnginx-mod-http-brotli-filter \
     libnl-route-3-dev \
     libpciaccess0 \
     libprotobuf-dev \
@@ -35,7 +34,6 @@ apt-get install -y \
     linux-libc-dev \
     make \
     nfs-common \
-    nginx \
     patch \
     pkg-config \
     protobuf-compiler \
@@ -71,16 +69,20 @@ EOF
 apparmor_parser -r /etc/apparmor.d/usr.local.bin.nsjail
 popd
 
+pushd /tmp
+git clone --branch ce https://github.com/compiler-explorer/dumb-init
+cd dumb-init
+make
+cp dumb-init /usr/local/bin/dumb-init
+popd
+
 
 pushd /opt
 # node.js
 TARGET_NODE_VERSION="v$(cat "${DIR}/node-version")"
 echo "Installing node ${TARGET_NODE_VERSION}"
-curl -sL "https://nodejs.org/dist/${TARGET_NODE_VERSION}/node-${TARGET_NODE_VERSION}-linux-arm64.tar.xz" | tar xJf - && mv "node-${TARGET_NODE_VERSION}-linux-arm64" node
+curl -sL "https://nodejs.org/dist/${TARGET_NODE_VERSION}/node-${TARGET_NODE_VERSION}-linux-arm64.tar.xz" | tar --no-same-owner -xJf - && mv "node-${TARGET_NODE_VERSION}-linux-arm64" node
 popd
-
-cp nginx/nginx.conf /etc/nginx/nginx.conf
-systemctl restart nginx
 
 cp /infra/init/compiler-explorer.service /lib/systemd/system/compiler-explorer.service
 systemctl daemon-reload

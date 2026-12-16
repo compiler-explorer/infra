@@ -63,25 +63,54 @@ _SSH_COMMAND = [
     "-oUserKnownHostsFile=/dev/null",
     "-oStrictHostKeyChecking=no",
     "-oLogLevel=ERROR",
+    # ConnectTimeout only covers the TCP connect and banner; these drop a session that goes quiet after.
+    "-oServerAliveInterval=15",
+    "-oServerAliveCountMax=4",
 ]
 
+DEFAULT_SSH_USER = "ubuntu"
 
-def run_remote_shell(instance, use_mosh: bool = False):
+
+def ssh_user_for(instance) -> str:
+    """The login user for an instance; Windows instances override this with an admin user."""
+    return getattr(instance, "ssh_user", DEFAULT_SSH_USER)
+
+
+def ssh_target_for(instance) -> str:
+    return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
+
+
+def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None):
     logger.debug("Running remote shell on %s", instance)
-    ssh_command = shlex.join(_SSH_COMMAND)
+    identity_args = ["-i", identity_file] if identity_file else []
+    ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
-        ssh_command = f"mosh --ssh='{ssh_command}'"
-    os.system(f"{ssh_command} ubuntu@{ssh_address_for(instance)}")
+        # Quoted as a whole, as the identity file path may itself need quoting.
+        ssh_command = f"mosh --ssh={shlex.quote(ssh_command)}"
+    os.system(f"{ssh_command} {ssh_target_for(instance)}")
 
 
-def exec_remote(instance, command, ignore_errors: bool = False):
+def exec_remote(instance, command, ignore_errors: bool = False, timeout: float | None = None):
+    """Run command on instance and return its stdout.
+
+    A timeout kills ssh if it has not finished in that many seconds, which counts as a failure:
+    a session can stall after connecting, e.g. while a booting machine resets its firewall.
+    """
     command = shlex.join(command)
     logger.debug("Running '%s' on %s", command, instance)
-    ssh_command = _SSH_COMMAND + [f"ubuntu@{ssh_address_for(instance)}", command]
+    ssh_command = _SSH_COMMAND + [ssh_target_for(instance), command]
     with subprocess.Popen(
         args=ssh_command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8"
     ) as ssh_process:
-        stdout_text, stderr_text = ssh_process.communicate()
+        try:
+            stdout_text, stderr_text = ssh_process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            ssh_process.kill()
+            ssh_process.communicate()
+            if ignore_errors:
+                return ""
+            logger.error("Execution of '%s' timed out after %ss", command, timeout)
+            raise RuntimeError(f"Remote command execution timed out after {timeout}s") from None
     status = ssh_process.returncode
     if status != 0 and not ignore_errors:
         logger.error("Execution of '%s' failed with status %d", command, status)
@@ -94,7 +123,7 @@ def exec_remote(instance, command, ignore_errors: bool = False):
 def exec_remote_to_stdout(instance, command):
     command = shlex.join(command)
     logger.debug("Running '%s' on %s", command, instance)
-    ssh_command = _SSH_COMMAND + [f"ubuntu@{ssh_address_for(instance)}", command]
+    ssh_command = _SSH_COMMAND + [ssh_target_for(instance), command]
     with subprocess.Popen(args=ssh_command, stdin=subprocess.DEVNULL) as ssh_process:
         ssh_process.wait()
     status = ssh_process.returncode
@@ -112,7 +141,11 @@ def ssh_client_for(instance) -> paramiko.SSHClient:
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(
-        hostname=ssh_address_for(instance), username="ubuntu", timeout=0.2, banner_timeout=0.2, auth_timeout=0.2
+        hostname=ssh_address_for(instance),
+        username=ssh_user_for(instance),
+        timeout=0.2,
+        banner_timeout=0.2,
+        auth_timeout=0.2,
     )
     return client
 

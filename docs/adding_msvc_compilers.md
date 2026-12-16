@@ -53,6 +53,22 @@ Log into the admin box:
 
 Once unpacked, sync the smb server with `ce smb sync`. This will take a few minutes too.
 
+### The EDG frontend
+
+The run also uploads `opt-nonfree/msvc-edg/COMPILER.zip`: `cpfe.dll`, the EDG frontend that `cl.exe /BE` checks
+code with, and `1033/cpfeui.dll`, its message text. Visual Studio ships them with the IDE rather than the toolset.
+They only parse, so every MSVC on the site shares one copy: CE's `vcpp` and `vc` groups put it on `PATH` with
+`extraPath` in `c++.amazonwin.properties` and `c.amazonwin.properties`, and `vcpp_x86` and `vcpp_x64` repeat it in
+their own `extraPath`.
+
+You don't need to install it with every compiler. To move to a newer one, unzip it next to the old one, then point
+the properties at it, keeping the old one installed until that change is live:
+
+-   `aws s3 cp s3://compiler-explorer/opt-nonfree/msvc-edg/COMPILER.zip /tmp`
+-   `cd /efs/winshared/compilers/msvc-edg/`
+-   `unzip /tmp/COMPILER.zip`
+-   `ce smb sync`
+
 ### Configuring
 
 Add a line for the compiler in the `msvc-install/gen-props.py` script; the `MSVersionSemVer` is usually the first part of the name, the `ZIPFile` is the name

@@ -22,10 +22,15 @@ else
     INSTANCE_COLOR_ARG=""
 fi
 
+allow_unprivileged_http_port
 setup_cgroups
 mount_opt
 mount_nosym
 update_code
+
+if ! check_sandbox_preconditions; then
+    exit 1
+fi
 
 if ! sudo -u "${CE_USER}" nsjail --config /infra/.deploy/etc/nsjail/compilers-and-tools.cfg -- /bin/bash -c "echo nsjail works"; then
     echo "nsjail is not working, please check the configuration."
@@ -53,8 +58,14 @@ fi
 #      https://bugs.launchpad.net/ubuntu/+source/linux/+bug/2105471
 export UV_USE_IO_URING=0
 
+# libuv runs file system calls, DNS lookups, async zlib and crypto on a pool of 4 threads by default. An open that
+# blocks (a FIFO a user's program left where an output was expected, say) holds its thread for good, so four of them
+# stall all of that in the server. A larger pool makes one such hang cost a small fraction of capacity instead of a
+# quarter; it doesn't fix the hang. Idle pool threads cost little more than their stack's address space.
+export UV_THREADPOOL_SIZE=64
+
 # shellcheck disable=SC2086
-exec sudo -u ${CE_USER} -H --preserve-env=NODE_ENV,UV_USE_IO_URING -- \
+exec sudo -u ${CE_USER} -H --preserve-env=NODE_ENV,UV_USE_IO_URING,UV_THREADPOOL_SIZE -- \
     /opt/node/bin/node \
     -- app.js \
     --suppress-console-log \
@@ -62,7 +73,7 @@ exec sudo -u ${CE_USER} -H --preserve-env=NODE_ENV,UV_USE_IO_URING -- \
     --log-host "${LOG_DEST_HOST}" \
     --log-port "${LOG_DEST_PORT}" \
     ${CE_PROP_ENV} \
-    --port 10240 \
+    --port 80 \
     --metrics-port 10241 \
     --loki "http://127.0.0.1:3500" \
     --dist \

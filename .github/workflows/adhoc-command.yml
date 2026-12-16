@@ -29,7 +29,7 @@ on:
 jobs:
   adhoc:
     name: Run command on linux-x64
-    runs-on: ${{ inputs.size == 'large' && fromJSON('["self-hosted", "ce", "linux", "x64"]') || fromJSON(format('["self-hosted", "ce", "linux", "x64", "{0}"]', inputs.size)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted", "ce", "linux", "x64", "{0}"]', inputs.size)) }}
     # TODO in future consider github environments for this?
     if: github.actor == 'mattgodbolt' || github.actor == 'partouf'
     timeout-minutes: ${{ fromJSON(inputs.timeout_minutes) }}
@@ -39,7 +39,7 @@ jobs:
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
 
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Show runner information
         run: |
@@ -55,7 +55,7 @@ jobs:
 
       - name: Setup interactive session
         if: ${{ inputs.interactive }}
-        uses: owenthereal/action-upterm@v1
+        uses: owenthereal/action-upterm@v2
         with:
           limit-access-to-actor: true
           wait-timeout-minutes: ${{ inputs.timeout_minutes }}

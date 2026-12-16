@@ -24,13 +24,15 @@ on:
         - clang-18.04
         - clang-16.04
         - cobol
+        - compcert
         - d8
         - dotnet
+        - edg
+        - glibc
         - go
         - heaptrack
         - ispc
         - iwyu
-        - jakt
         - lfortran
         - lua
         - mads
@@ -46,6 +48,7 @@ on:
         - rust-linux
         - sfpi
         - vala
+        - vast
       version:
         description: The version to build (or architecture and version for cross)
         required: true
@@ -64,11 +67,11 @@ on:
           - large
 jobs:
   bespoke-build:
-    runs-on: ${{ inputs.size == 'large' && fromJSON('["self-hosted", "ce", "linux", "x64"]') || fromJSON(format('["self-hosted", "ce", "linux", "x64", "{0}"]', inputs.size)) }}
+    runs-on: ${{ fromJSON(format('["self-hosted", "ce", "linux", "x64", "{0}"]', inputs.size)) }}
     steps:
       - name: Clean workspace
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Build ${{ github.event.inputs.image }} ${{ github.event.inputs.version }} using ${{ github.event.inputs.command }}
         shell: bash
         id: build

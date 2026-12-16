@@ -15,8 +15,11 @@ resource "aws_sqs_queue" "compilation_queue" {
   name                        = "${var.environment}-compilation-queue-${each.value}.fifo"
   fifo_queue                  = true
   content_based_deduplication = false
-  message_retention_seconds   = 300 # 5 minutes
-  visibility_timeout_seconds  = 60  # 1 minute
+  # Matches ce-router's wait for an asynchronous request (ASYNC_TIMEOUT_SECONDS), its longest.
+  # Each message says how long its router waits (resultWaitMs), and workers drop one whose
+  # deadline has passed, so a synchronous request kept past its own 60s is never compiled.
+  message_retention_seconds  = 360
+  visibility_timeout_seconds = 60 # 1 minute
 
   tags = {
     Environment = var.environment

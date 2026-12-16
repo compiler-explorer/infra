@@ -17,8 +17,15 @@ tools:
       - 3.29.2
       - 3.30.7
       - 3.31.5
-      - name: 4.1.2
+      - 4.0.7
+      - 4.1.2
+      - 4.1.6
+      - 4.2.8
+      - 4.3.6
+      - name: 4.4.2
         symlink: cmake  # The one distinguished cmake we use for "cmake" on the site
+      - 4.4.5
+      - 4.5.1
     experimental:
       type: tarballs
       compression: gz
@@ -29,6 +36,20 @@ tools:
       check_exe: bin/cmake --help
       targets:
         - 3.29.20240506-g1ea8fa8
+  maven:
+    type: tarballs
+    compression: gz
+    url: https://archive.apache.org/dist/maven/maven-3/{{name}}/binaries/apache-maven-{{name}}-bin.tar.gz
+    dir: maven-{{name}}
+    untar_dir: apache-maven-{{name}}
+    depends:
+      - compilers/java 21.0.2
+    after_stage_script:
+      - '"{{resource_dir}}/maven/prime-repository.sh" apache-maven-{{name}} %DEP0%'
+    check_file: repository/.ce-primed-2
+    targets:
+      - name: 3.9.16
+        symlink: maven
   ninja:
     type: ziparchive
     extract_into_folder: true
@@ -162,7 +183,7 @@ tools:
     create_untar_dir: true
     compression: xz
     url: https://github.com/compiler-explorer/asm-parser/releases/latest/download/asm-parser.tar.xz
-    check_exe: asm-parser --version
+    check_file: asm-parser
     targets:
       - trunk
   xa:

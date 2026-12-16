@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 import io
 import os
+import re
+import subprocess
 from logging import Logger
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -17,10 +19,19 @@ from lib.library_builder import (
     BuildStatus,
     LibraryBuilder,
     build_timeout,
+    cmake_find_root_args,
+    cmake_system_name,
+    compiler_sysroot,
     fetch_all_annotations,
     fetch_failed_builds,
+    host_multiarch,
+    is_clang_variant,
+    is_nvhpc_compiler,
     match_conan_settings,
     match_failed_build,
+    multiarch_env,
+    read_log_tail,
+    x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
 
@@ -134,6 +145,7 @@ def create_test_build_config():
     config.postbuild_script = []
     config.configure_flags = []
     config.extra_cmake_arg = []
+    config.build_types = ["Debug"]
     config.extra_make_arg = []
     config.make_targets = []
     config.make_utility = "make"
@@ -187,6 +199,62 @@ def test_can_write_conan_file(requests_mock):
         'self.cpp_info.libs = ["static1","static2","static1d","static2d","shared1","shared2","shared1d","shared2d"]'
         in lines
     )
+
+
+def test_liblinks_from_properties_keep_their_order(requests_mock):
+    # The order ends up in the exported conanfile.py; if it varied between processes, two runs
+    # building the same library would export different recipes and conan would refuse the
+    # second upload with "Remote recipe is newer than local recipe".
+    requests_mock.get(
+        f"{BASE}liblinkorder.amazon.properties",
+        text="libs.somelib.liblink=tbb\nlibs.somelib.versions.v1.version=1.0\n"
+        "libs.somelib.versions.v1.liblink=tbb_debug:tbbmalloc_debug:tbb:tbbmalloc_proxy_debug\n",
+    )
+    build_config = create_test_build_config()
+    build_config.lib_type = "shared"
+    build_config.staticliblink = []
+    build_config.sharedliblink = []
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "liblinkorder",
+        "somelib",
+        "1.0",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        build_config,
+        False,
+        LibraryPlatform.Linux,
+    )
+    assert lb.buildconfig.sharedliblink == [
+        "tbb",
+        "tbb_debug",
+        "tbbmalloc_debug",
+        "tbbmalloc_proxy_debug",
+        "tbbd",
+        "tbb_debugd",
+        "tbbmalloc_debugd",
+        "tbbmalloc_proxy_debugd",
+    ]
+
+
+@patch("subprocess.check_output", return_value=b"")
+def test_compiler_support_probe_leaves_process_environment_alone(mock_check_output, monkeypatch, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/original")
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "target",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    lb.get_compiler_support_output("/opt/probe-env-test/bin/g++", "", "/compiler/lib")
+    assert mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"] == "/compiler/lib"
+    assert os.environ["LD_LIBRARY_PATH"] == "/original"
 
 
 def test_script_run_logged_linux_uses_bash_failure_handling(requests_mock):
@@ -401,8 +469,612 @@ def test_writebuildscript_nvcc_without_wrapper_uses_native_cuda(tmp_path, reques
     assert 'export PATH="/opt/compiler-explorer/cuda/13.3.0/bin:$PATH"' in script
     assert 'export CUDACXX="/opt/compiler-explorer/cuda/13.3.0/bin/nvcc"' in script
     assert 'export CXX="/opt/compiler-explorer/gcc-14.1.0/bin/g++"' in script
-    assert "CMAKE_CUDA_FLAGS" in script
+    cuda_flags = re.search(r'"-DCMAKE_CUDA_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert cuda_flags.endswith(" -g")
     assert "nvcc_wrapper" not in script
+
+
+def _write_buildscript_for(
+    tmp_path,
+    requests_mock,
+    *,
+    compiler,
+    exe,
+    compiler_type,
+    toolchain,
+    options="",
+    stdlib="",
+    platform=LibraryPlatform.Linux,
+    buildtype="Debug",
+    build_system="cmake",
+    compiler_props=None,
+    arch="x86_64",
+    make_targets=("all",),
+):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    build_config.make_targets = list(make_targets)
+    build_config.build_type = build_system
+    builder = LibraryBuilder(
+        logger,
+        "cpp",
+        "googletest",
+        "trunk",
+        "/src/googletest",
+        install_context,
+        build_config,
+        False,
+        platform,
+    )
+    builder.writebuildscript(
+        str(tmp_path),
+        str(tmp_path / "install"),
+        "/src/googletest",
+        compiler,
+        options,
+        exe,
+        compiler_type,
+        toolchain,
+        "Linux",
+        buildtype,
+        arch,
+        "",
+        stdlib,
+        [""],
+        "",
+        compiler_props or {},
+    )
+    return builder, (tmp_path / builder.script_filename).read_text(encoding="utf-8")
+
+
+def test_writebuildscript_edg_leaves_c_compiler_undefined(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="edg69",
+        exe="/opt/compiler-explorer/edg-6.9-gcc-16/eccp-scripts/eccp-gcc",
+        compiler_type="edg",
+        toolchain="/opt/compiler-explorer/edg-6.9-gcc-16",
+    )
+    assert 'export CXX="/opt/compiler-explorer/edg-6.9-gcc-16/eccp-scripts/eccp-gcc"' in script
+    assert "export CC=" not in script
+
+
+def test_writebuildscript_gcc_defines_c_compiler(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert 'export CC="/opt/compiler-explorer/gcc-15.1.0/bin/gcc"' in script
+    assert 'export CXX="/opt/compiler-explorer/gcc-15.1.0/bin/g++"' in script
+
+
+@mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value="x86_64-linux-gnu")
+def test_writebuildscript_x86_links_libatomic_without_compiling_with_it(_mock_target, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="clang1910",
+        exe="/opt/compiler-explorer/clang-19.1.0/bin/clang++",
+        compiler_type="clang",
+        toolchain="/opt/compiler-explorer/clang-19.1.0",
+        arch="x86",
+    )
+    ldflags = re.search(r'export LDFLAGS="([^"]*)"', script).group(1)
+    assert "-latomic" in ldflags.split()
+    assert script.count("-latomic") == 1
+
+
+def test_writebuildscript_icx_uses_icx_as_c_compiler(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="icx202620",
+        exe="/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icpx",
+        compiler_type="gcc",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert 'export CC="/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icx"' in script
+
+
+def test_multiarch_env_for_needs_multi_compiler():
+    assert multiarch_env({"needsMulti": "true"}, "x86_64-linux-gnu") == {
+        "LIBRARY_PATH": "/usr/lib/x86_64-linux-gnu",
+        "C_INCLUDE_PATH": "/usr/include/x86_64-linux-gnu",
+        "CPLUS_INCLUDE_PATH": "/usr/include/x86_64-linux-gnu",
+    }
+
+
+def test_multiarch_env_empty_without_needs_multi():
+    assert multiarch_env({}, "x86_64-linux-gnu") == {}
+    assert multiarch_env({"needsMulti": "false"}, "x86_64-linux-gnu") == {}
+
+
+def test_multiarch_env_empty_without_host_multiarch():
+    assert multiarch_env({"needsMulti": "true"}, "") == {}
+
+
+def test_cmake_system_name_is_empty_for_the_hosts_processor():
+    assert not cmake_system_name("x86_64-pc-linux-gnu", "x86_64")
+
+
+def test_cmake_system_name_for_cross_targets():
+    assert cmake_system_name("aarch64-unknown-linux-gnu", "x86_64") == "Linux"
+    assert cmake_system_name("arm-none-eabi", "x86_64") == "Generic"
+    assert cmake_system_name("riscv64-unknown-elf", "x86_64") == "Generic"
+
+
+def test_compiler_sysroot_normalises_the_path(tmp_path):
+    (tmp_path / "bin").mkdir()
+    with mock.patch("lib.library_builder.subprocess.check_output", return_value=f"{tmp_path}/bin/../sysroot\n"):
+        assert not compiler_sysroot("g++")
+        (tmp_path / "sysroot").mkdir()
+        assert compiler_sysroot("g++") == str(tmp_path / "sysroot")
+
+
+@pytest.mark.parametrize(
+    "result", [{"return_value": "\n"}, {"side_effect": subprocess.CalledProcessError(1, ["clang"])}]
+)
+def test_compiler_sysroot_empty_without_one(result):
+    with mock.patch("lib.library_builder.subprocess.check_output", **result):
+        assert not compiler_sysroot("g++")
+
+
+def test_cmake_find_root_args_keeps_the_build_and_named_dependencies_findable():
+    args = cmake_find_root_args(
+        "/sysroot",
+        ["/src", "/build", "/build/install"],
+        ["-DZLIB_ROOT=/tmp/zlib", "-DCMAKE_PREFIX_PATH=/a;/b -DX=relative", "-DBUILD_TZ_LIB=ON", "-DY=/src"],
+    )
+    assert '"-DCMAKE_FIND_ROOT_PATH=/sysroot;/src;/build;/build/install;/tmp/zlib;/a;/b"' in args
+    assert '"-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"' in args
+    for kind in ("LIBRARY", "INCLUDE", "PACKAGE"):
+        assert f'"-DCMAKE_FIND_ROOT_PATH_MODE_{kind}=ONLY"' in args
+
+
+@mock.patch("lib.library_builder.subprocess.check_output", return_value="x86_64-linux-gnu\n")
+def test_host_multiarch_strips_gcc_output(_mock_check_output):
+    host_multiarch.cache_clear()
+    try:
+        assert host_multiarch() == "x86_64-linux-gnu"
+    finally:
+        host_multiarch.cache_clear()
+
+
+@pytest.mark.parametrize("error", [OSError("no gcc"), subprocess.CalledProcessError(1, ["gcc"])])
+def test_host_multiarch_empty_when_gcc_unusable(error):
+    host_multiarch.cache_clear()
+    try:
+        with mock.patch("lib.library_builder.subprocess.check_output", side_effect=error):
+            assert not host_multiarch()
+    finally:
+        host_multiarch.cache_clear()
+
+
+@mock.patch("lib.library_builder.host_multiarch", return_value="x86_64-linux-gnu")
+def test_writebuildscript_needs_multi_sets_multiarch_paths(_mock_multiarch, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g72",
+        exe="/opt/compiler-explorer/gcc-7.2.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-7.2.0",
+        compiler_props={"needsMulti": "true"},
+    )
+    assert 'export LIBRARY_PATH="/usr/lib/x86_64-linux-gnu"' in script
+    assert 'export C_INCLUDE_PATH="/usr/include/x86_64-linux-gnu"' in script
+    assert 'export CPLUS_INCLUDE_PATH="/usr/include/x86_64-linux-gnu"' in script
+
+
+@mock.patch("lib.library_builder.host_multiarch", return_value="x86_64-linux-gnu")
+def test_writebuildscript_without_needs_multi_leaves_paths_alone(_mock_multiarch, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert "export LIBRARY_PATH=" not in script
+    assert "INCLUDE_PATH" not in script
+
+
+def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files, extra_cmake_arg=()):
+    source = tmp_path / "src"
+    for name in source_files:
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        (source / name).write_text("", encoding="utf-8")
+    build = tmp_path / "build"
+    build.mkdir()
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    build_config = create_test_build_config()
+    build_config.lib_type = lib_type
+    build_config.staticliblink = [] if lib_type == "headeronly" else ["testlib"]
+    build_config.extra_cmake_arg = list(extra_cmake_arg)
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "somelib",
+        "1.0",
+        str(source),
+        mock.Mock(spec_set=InstallationContext),
+        build_config,
+        False,
+        LibraryPlatform.Windows,
+    )
+    builder.writebuildscript(
+        str(build),
+        str(tmp_path / "install"),
+        str(source),
+        "mingw64_ucrt_gcc_1220",
+        "",
+        "C:/mingw/bin/g++.exe",
+        "",
+        "C:/mingw",
+        "Windows",
+        "Debug",
+        "x86_64",
+        "",
+        "",
+        [""],
+        "",
+        {},
+    )
+    return source, (build / builder.script_filename).read_text(encoding="utf-8")
+
+
+def test_windows_headeronly_guards_cmake_and_copies_source_root(tmp_path, requests_mock):
+    source, script = _write_windows_buildscript(
+        tmp_path, requests_mock, lib_type="headeronly", source_files=["hedley.h"]
+    )
+    assert f'if (Test-Path "{source}/CMakeLists.txt") {{' in script
+    assert script.index("Test-Path") < script.index("cmake --install-prefix") < script.index("Copy-Item")
+    assert f'Get-ChildItem -Path "{source}" -Force | Where-Object Name -ne ".git"' in script
+    assert "exit 1" not in script
+
+
+def test_windows_headeronly_copies_include_dir_when_present(tmp_path, requests_mock):
+    source, script = _write_windows_buildscript(
+        tmp_path, requests_mock, lib_type="headeronly", source_files=["CMakeLists.txt", "include/lib/lib.hpp"]
+    )
+    assert f'Get-ChildItem -Path "{source / "include"}" -Force' in script
+
+
+def test_windows_compiled_library_cmake_steps_unchanged(tmp_path, requests_mock):
+    _, script = _write_windows_buildscript(tmp_path, requests_mock, lib_type="static", source_files=["CMakeLists.txt"])
+    assert "Test-Path" not in script
+    assert "Copy-Item" not in script
+    assert "Get-Content -Tail 200 cecmakelog.txt; exit 1 }" in script
+    assert "Get-Content -Tail 200 ceinstall_0.txt; exit 1 }" in script
+
+
+def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
+    """Unquoted, PowerShell would pass -DSOME_VERSION=3.5 to CMake as "...=3" and ".5"."""
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        extra_cmake_arg=["-DSOME_VERSION=3.5", "-DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF"],
+    )
+    assert '"-DSOME_VERSION=3.5"' in script
+    assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
+    assert " -DSOME_VERSION" not in script
+
+
+def test_windows_cmake_policy_version_minimum_can_be_raised_by_the_library(tmp_path, requests_mock):
+    _, script = _write_windows_buildscript(
+        tmp_path,
+        requests_mock,
+        lib_type="static",
+        source_files=["CMakeLists.txt"],
+        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.10"],
+    )
+    assert script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"') < script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.10"')
+
+
+def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
+
+
+def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="nvcxx_x86_cxx26_5",
+        exe="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers",
+    )
+    assert 'export CC="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc"' in script
+    assert "COMPILER_EXTERNAL_TOOLCHAIN" not in script
+
+
+def test_writebuildscript_gcc_keeps_external_toolchain(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert '"-DCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN=/opt/compiler-explorer/gcc-15.1.0"' in script
+    assert '"-DCMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN=/opt/compiler-explorer/gcc-15.1.0"' in script
+
+
+def test_writebuildscript_clang_cuda_omits_external_toolchain(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="cuclang1910",
+        exe="/opt/compiler-explorer/clang-19.1.0/bin/clang++",
+        compiler_type="clang-cuda",
+        toolchain="/opt/compiler-explorer/clang-19.1.0",
+        options="--cuda-path=/opt/compiler-explorer/cuda/12.5.1 --cuda-gpu-arch=sm_90 --cuda-device-only",
+    )
+    assert "COMPILER_EXTERNAL_TOOLCHAIN" not in script
+
+
+def test_writebuildscript_clang_cuda_keeps_explicit_external_toolchain(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="cuclang900",
+        exe="/opt/compiler-explorer/clang-9.0.0/bin/clang++",
+        compiler_type="clang-cuda",
+        toolchain="/opt/compiler-explorer/gcc-9.2.0",
+        options="--gcc-toolchain=/opt/compiler-explorer/gcc-9.2.0 --cuda-gpu-arch=sm_75 --cuda-device-only",
+    )
+    assert '"-DCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN=/opt/compiler-explorer/gcc-9.2.0"' in script
+    assert '"-DCMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN=/opt/compiler-explorer/gcc-9.2.0"' in script
+
+
+def test_writebuildscript_clang_cuda_fixed_libcxx_is_tagged_libcxx(tmp_path, requests_mock):
+    # Runtime reads -stdlib= straight out of the compiler options with no compilerType check, so a
+    # clang-cuda built against libc++ must be uploaded as libcxx=libc++ or the lookup never matches.
+    builder, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="cuclang1810",
+        exe="/opt/compiler-explorer/clang-18.1.0/bin/clang++",
+        compiler_type="clang-cuda",
+        toolchain="/opt/compiler-explorer/clang-18.1.0",
+        options="--cuda-device-only -stdlib=libc++ -D_ALLOW_UNSUPPORTED_LIBCPP",
+        stdlib="libc++",
+    )
+    assert builder.current_buildparameters_obj["libcxx"] == "libc++"
+    assert "-s compiler.libcxx=libc++" in " ".join(builder.current_buildparameters)
+    # -stdlib is already in the compiler options, so it must not be appended a second time.
+    cxx_flags = re.search(r'-DCMAKE_CXX_FLAGS_INIT=([^"]*)', script).group(1)
+    assert cxx_flags.count("-stdlib=libc++") == 1
+
+
+def test_writebuildscript_clang_cuda_names_the_cuda_toolkit_root(tmp_path, requests_mock):
+    # find_package(CUDAToolkit) does not look at --cuda-path, so it needs the root spelled out.
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="cuclang1910",
+        exe="/opt/compiler-explorer/clang-19.1.0/bin/clang++",
+        compiler_type="clang-cuda",
+        toolchain="/opt/compiler-explorer/clang-19.1.0",
+        options="--cuda-path=/opt/compiler-explorer/cuda/12.5.1 --cuda-gpu-arch=sm_90 --cuda-device-only",
+    )
+    assert '"-DCUDAToolkit_ROOT=/opt/compiler-explorer/cuda/12.5.1"' in script
+
+
+def test_writebuildscript_without_cuda_path_omits_the_toolkit_root(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+    )
+    assert "CUDAToolkit_ROOT" not in script
+
+
+def test_writebuildscript_defaults_to_the_package_buildtype(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        options="-march=x86-64",
+    )
+    assert '"-DCMAKE_BUILD_TYPE=Debug"' in script
+    # Not CMAKE_CXX_FLAGS_DEBUG: that would replace CMake's own Debug flags, including its -g.
+    assert "CMAKE_CXX_FLAGS_DEBUG" not in script
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert "-march=x86-64" in cxx_flags
+    assert cxx_flags.endswith(" -g")
+    assert "-DNDEBUG" not in cxx_flags
+
+
+def test_writebuildscript_release_uses_cmake_release_plus_g(tmp_path, requests_mock):
+    # Release builds CMake's own Release configuration, so CMake and the project's CMakeLists.txt pick the
+    # optimisation. The builder's flags plus -g seed the config-independent variable, or arch, -stdlib
+    # and the compiler's own options are lost.
+    builder, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="clang1810",
+        exe="/opt/compiler-explorer/clang-18.1.0/bin/clang++",
+        compiler_type="clang",
+        toolchain="/opt/compiler-explorer/gcc-13.2.0",
+        options="--gcc-toolchain=/opt/compiler-explorer/gcc-13.2.0",
+        stdlib="libc++",
+        buildtype="Release",
+    )
+    assert '"-DCMAKE_BUILD_TYPE=Release"' in script
+    assert "CMAKE_CXX_FLAGS_RELEASE" not in script
+    assert "CMAKE_C_FLAGS_RELEASE" not in script
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert "--gcc-toolchain=/opt/compiler-explorer/gcc-13.2.0" in cxx_flags
+    assert "-stdlib=libc++" in cxx_flags
+    assert cxx_flags.endswith(" -g")
+    assert "-O" not in cxx_flags
+    c_flags = re.search(r'"-DCMAKE_C_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert c_flags.endswith(" -g")
+    asm_flags = re.search(r'"-DCMAKE_ASM_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert asm_flags.endswith(" -g")
+    assert builder.current_buildparameters_obj["buildtype"] == "Release"
+
+
+def test_writebuildscript_msvc_release_keeps_cmakes_release_flags(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="vcpp_v19_40_VS17_10_x64",
+        exe="C:/msvc/bin/Hostx64/x64/cl.exe",
+        compiler_type="win32-vc",
+        toolchain="",
+        platform=LibraryPlatform.Windows,
+        buildtype="Release",
+        compiler_props={"libPath": "C:/msvc/lib/x64", "includePath": "C:/msvc/include"},
+    )
+    assert "-DCMAKE_BUILD_TYPE=Release" in script
+    assert "CMAKE_CXX_FLAGS_RELEASE" not in script
+    assert "CMAKE_C_FLAGS_RELEASE" not in script
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert "-g" not in cxx_flags
+
+
+def test_writebuildscript_release_make_library_gets_release_flags(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        options="-march=x86-64",
+        buildtype="Release",
+        build_system="make",
+    )
+    cxxflags = re.search(r'export CXXFLAGS="([^"]*)"', script).group(1)
+    assert cxxflags.startswith("-O2 -g -DNDEBUG ")
+    assert "-march=x86-64" in cxxflags
+    cflags = re.search(r'export CFLAGS="([^"]*)"', script).group(1)
+    assert cflags.startswith("-O2 -g -DNDEBUG ")
+
+
+def test_writebuildscript_debug_make_library_gets_debug_info(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system="make",
+    )
+    cxxflags = re.search(r'export CXXFLAGS="([^"]*)"', script).group(1)
+    assert cxxflags.split()[0] == "-g"
+    assert "NDEBUG" not in cxxflags
+    assert "-O2" not in cxxflags
+
+
+def test_writebuildscript_make_target_failure_prints_log_tail(tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system="make",
+    )
+    assert "make all failed:' >&2; tail -200 cemakelog_0.txt >&2; }" in script
+
+
+@pytest.mark.parametrize(
+    "build_system, target_step, whole_step",
+    [
+        (
+            "cmake",
+            "cmake --build . -j$NUMCPUS --target=testlib > cemakelog_0.txt 2>&1 || { echo 'cmake --build testlib failed:'",
+            "cmake --build . -j$NUMCPUS > cemakelog_2.txt 2>&1 || { echo 'cmake --build failed:'",
+        ),
+        (
+            "make",
+            "make -j$NUMCPUS testlib > cemakelog_0.txt 2>&1 || { echo 'make testlib failed:'",
+            "make -j$NUMCPUS all > cemakelog_2.txt 2>&1 || { echo 'make all failed:'",
+        ),
+    ],
+)
+def test_writebuildscript_fallback_build_failures_print_log_tail(
+    tmp_path, requests_mock, build_system, target_step, whole_step
+):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g151",
+        exe="/opt/compiler-explorer/gcc-15.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-15.1.0",
+        build_system=build_system,
+        make_targets=(),
+    )
+    assert target_step in script
+    assert whole_step in script
+
+
+def test_get_cuda_path_from_options(requests_mock):
+    requests_mock.get(f"{BASE}cuda.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    builder = LibraryBuilder(
+        logger,
+        "cuda",
+        "testlib",
+        "1.0.0",
+        "/tmp/source",
+        install_context,
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    assert builder.getCudaPathFromOptions("--cuda-path=/opt/cuda/12.5.1 --cuda-device-only") == "/opt/cuda/12.5.1"
+    assert builder.getCudaPathFromOptions("--compiler-bindir /opt/gcc/bin") is False
+
+
+def test_is_clang_variant():
+    assert is_clang_variant("clang")
+    assert is_clang_variant("clang-cuda")
+    assert is_clang_variant("clang-hip")
+    assert is_clang_variant("win32-mingw-clang")
+    assert not is_clang_variant("gcc")
+    assert not is_clang_variant("nvcc")
+    assert not is_clang_variant("win32-mingw-gcc")
+
+
+def test_is_nvhpc_compiler():
+    assert is_nvhpc_compiler("/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc++")
+    assert is_nvhpc_compiler("/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc")
+    assert not is_nvhpc_compiler("/opt/compiler-explorer/gcc-15.1.0/bin/g++")
+    assert not is_nvhpc_compiler("/opt/compiler-explorer/cuda/13.3.0/bin/nvcc")
 
 
 def test_get_sysroot_path_from_options(requests_mock):
@@ -878,6 +1550,80 @@ def test_does_compiler_support_fixed_target_mismatch(requests_mock):
     assert result is False
 
 
+def _link_probe_builder(platform: LibraryPlatform, compiler_type: str) -> LibraryBuilder:
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "testlib",
+        "1.0.0",
+        "/tmp/source",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        platform,
+    )
+    builder.compilerprops = {
+        "cc": {
+            "exe": "/opt/cc/bin/c++",
+            "options": "--gcc-toolchain=/opt/gcc",
+            "ldPath": "",
+            "compilerType": compiler_type,
+        }
+    }
+    return builder
+
+
+@pytest.mark.parametrize(
+    "compiler_type, arch, stdlib, flags",
+    [
+        ("clang", "x86_64", "libc++", ["-stdlib=libc++"]),
+        ("clang", "x86", "libc++", ["-m32", "-stdlib=libc++"]),
+        ("", "x86", "", x86_32_arch_flag("").split()),
+    ],
+)
+def test_can_link_runtime_probes_with_the_build_flags(requests_mock, compiler_type, arch, stdlib, flags):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = _link_probe_builder(LibraryPlatform.Linux, compiler_type)
+    with (
+        patch.dict("lib.library_builder._can_link", clear=True),
+        patch("lib.library_builder.host_multiarch", return_value=""),
+        patch("lib.library_builder.subprocess.run", return_value=mock.Mock(returncode=1)) as run,
+    ):
+        assert builder.can_link_runtime("cc", arch, stdlib) is False
+        assert builder.can_link_runtime("cc", arch, stdlib) is False
+    run.assert_called_once()
+    command = run.call_args.args[0]
+    assert command[:2] == ["/opt/cc/bin/c++", "--gcc-toolchain=/opt/gcc"]
+    assert command[2:-3] == flags
+
+
+@pytest.mark.parametrize(
+    "platform, arch, stdlib",
+    [(LibraryPlatform.Linux, "x86_64", ""), (LibraryPlatform.Windows, "x86", "libc++")],
+)
+def test_can_link_runtime_does_not_probe_native_or_windows_builds(requests_mock, platform, arch, stdlib):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = _link_probe_builder(platform, "clang")
+    with patch("lib.library_builder.subprocess.run") as run:
+        assert builder.can_link_runtime("cc", arch, stdlib) is True
+    run.assert_not_called()
+
+
+def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(
+        logger, "cpp", "testlib", "1.0.0", "/tmp/source", install_context, build_config, False, LibraryPlatform.Linux
+    )
+
+    exe = "/opt/compiler-explorer/intel-cpp-2026.2.0.612/compiler/latest/bin/icpx"
+    assert builder.does_compiler_support(exe, "gcc", "x86", "", "") is True
+    assert builder.does_compiler_support(exe, "gcc", "x86_64", "", "") is True
+    assert builder.does_compiler_support(exe, "gcc", "arm64", "", "") is False
+
+
 def test_script_env_linux(requests_mock):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
@@ -1161,3 +1907,106 @@ def test_is_already_uploaded_returns_false_when_hash_missing_from_bulk(requests_
     requests_mock.get(SEARCH_URL, json={"hash1": {"settings": _matched_settings_dict()}})
     requests_mock.get(_ANNOTATIONS_BULK_URL, json=[])
     assert builder.is_already_uploaded("/tmp/buildfolder") is False
+
+
+@pytest.mark.parametrize("compiler_type", [None, "", "gcc", "win32-mingw-gcc"])
+def test_x86_32_arch_flag_gcc_has_inline_atomics(compiler_type):
+    """i386 has no inline atomics, which leaves undefined __atomic_* references in the static library."""
+    flag = x86_32_arch_flag(compiler_type)
+    assert "-m32" in flag
+    assert "-march=i386" not in flag
+    assert "-march=i686" in flag
+
+
+@pytest.mark.parametrize("compiler_type", ["clang", "win32-mingw-clang"])
+def test_x86_32_arch_flag_clang_uses_its_default_arch(compiler_type):
+    assert x86_32_arch_flag(compiler_type) == "-m32"
+
+
+def test_x86_32_arch_flag_other_compilers_get_no_flag():
+    assert not x86_32_arch_flag("nvcc")
+
+
+@pytest.mark.parametrize(
+    "options, expected_cxx, expected_c",
+    [
+        ("-std=c++2d -stdlib=libc++ -fpattern-matching", "-std=c++2d -stdlib=libc++", "-stdlib=libc++"),
+        ("-std=c++2a -Xclang -fconcepts-ts -stdlib=libc++", "-std=c++2a -stdlib=libc++", "-stdlib=libc++"),
+        ("-fplugin=/opt/clad.so", "-fplugin=/opt/clad.so", "-fplugin=/opt/clad.so"),
+    ],
+)
+def test_writebuildscript_drops_dialect_feature_flags(tmp_path, requests_mock, options, expected_cxx, expected_c):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="clang_patmat",
+        exe="/opt/compiler-explorer/clang-patmat-trunk/bin/clang++",
+        compiler_type="clang",
+        toolchain="/opt/compiler-explorer/clang-patmat-trunk",
+        options=options,
+    )
+    cxx_flags = re.search(r'"-DCMAKE_CXX_FLAGS_INIT=([^"]*)"', script).group(1)
+    c_flags = re.search(r'"-DCMAKE_C_FLAGS_INIT=([^"]*)"', script).group(1)
+    assert cxx_flags.split() == [*expected_cxx.split(), "-g"]
+    assert c_flags.split() == [*expected_c.split(), "-g"]
+
+
+def test_read_log_tail_keeps_small_logs_whole(tmp_path):
+    log = tmp_path / "cemakelog_0.txt"
+    log.write_text("all of it\n")
+    assert read_log_tail(str(log), 100) == "all of it\n"
+
+
+def test_read_log_tail_cuts_large_logs_to_their_tail(tmp_path):
+    log = tmp_path / "cemakelog_0.txt"
+    log.write_text("x" * 1000 + "error: the end\n")
+    assert read_log_tail(str(log), 15) == f"[{log}: first 1000 bytes cut]\nerror: the end\n"
+
+
+def _write_cross_buildscript(tmp_path, requests_mock, *, target, sysroot, options=""):
+    with (
+        mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value=target),
+        mock.patch("lib.library_builder.compiler_sysroot", return_value=sysroot),
+        mock.patch("lib.library_builder.platform.machine", return_value="x86_64"),
+    ):
+        _, script = _write_buildscript_for(
+            tmp_path,
+            requests_mock,
+            compiler="cross",
+            exe=f"/opt/compiler-explorer/cross/bin/{target}-g++",
+            compiler_type="",
+            toolchain="/opt/compiler-explorer/cross",
+            options=options,
+        )
+    return script
+
+
+def test_writebuildscript_cross_build_searches_only_the_sysroot(tmp_path, requests_mock):
+    script = _write_cross_buildscript(
+        tmp_path, requests_mock, target="aarch64-unknown-linux-gnu", sysroot="/opt/compiler-explorer/cross/sysroot"
+    )
+    assert f'"-DCMAKE_FIND_ROOT_PATH=/opt/compiler-explorer/cross/sysroot;/src/googletest;{tmp_path};' in script
+    assert '"-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY"' in script
+    assert 'export PKG_CONFIG_SYSROOT_DIR="/opt/compiler-explorer/cross/sysroot"' in script
+    assert "CMAKE_SYSROOT" not in script
+
+
+def test_writebuildscript_cross_build_prefers_the_options_sysroot(tmp_path, requests_mock):
+    script = _write_cross_buildscript(
+        tmp_path, requests_mock, target="aarch64-unknown-linux-gnu", sysroot="/derived", options="--sysroot=/given"
+    )
+    assert '"-DCMAKE_SYSROOT=/given"' in script
+    assert '"-DCMAKE_FIND_ROOT_PATH=/given;' in script
+    assert "/derived" not in script
+
+
+def test_writebuildscript_bare_metal_build_searches_only_the_toolchain(tmp_path, requests_mock):
+    script = _write_cross_buildscript(tmp_path, requests_mock, target="sh-unknown-elf", sysroot="")
+    assert '"-DCMAKE_FIND_ROOT_PATH=/opt/compiler-explorer/cross;' in script
+    assert "CMAKE_SYSROOT" not in script
+
+
+def test_writebuildscript_native_build_searches_the_host(tmp_path, requests_mock):
+    script = _write_cross_buildscript(tmp_path, requests_mock, target="x86_64-linux-gnu", sysroot="/sysroot")
+    assert "CMAKE_FIND_ROOT_PATH" not in script
+    assert "PKG_CONFIG" not in script

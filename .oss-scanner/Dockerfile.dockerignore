@@ -1,0 +1,7 @@
+# Used instead of the repository's .dockerignore for this image only: the scanner should see terraform/ too.
+.env
+.venv
+.uv
+.mypy_cache
+.pytest_cache
+config.json

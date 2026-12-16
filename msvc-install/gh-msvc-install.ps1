@@ -7,6 +7,7 @@ $ErrorActionPreference = "Stop"
 $download_path = "$Env:TEMP\download"
 $full_install_root = "$Env:TEMP\full"
 $archives = "$Env:TEMP\archives"
+$edg_staging = "$Env:TEMP\edg"
 
 function Download
 {
@@ -29,13 +30,45 @@ function Install
 
     New-Item -ItemType Directory -Force "$full_install_root"
     Write-Host "Installating in : $full_install_root"
+    # The VCTools workload is only here for cpfe.dll (see ZipAndUploadEdgFrontend): its required dependencies include
+    # the IDE language service package that ships it, which none of the components below pull in.
     Start-Process -Wait -FilePath "$installer" -ArgumentList @("--quiet",
         "--installPath", "$full_install_root",
+        "--add", "Microsoft.VisualStudio.Workload.VCTools",
         "--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
         "--add", "Microsoft.VisualStudio.Component.VC.Tools.ARM64",
         "--add", "Microsoft.VisualStudio.Component.VC.Tools.ARM",
         "--add", "Microsoft.VisualStudio.Component.VC.ASAN"
     )
+}
+
+# cl.exe /BE checks the source with the EDG frontend, cpfe.dll, which Visual Studio ships with the IDE in
+# Common7/IDE/VC/vcpackages rather than with the toolset. cl.exe finds it on PATH: vcvars puts that directory
+# there, and CE's MSVC groups put the unpacked copy of this archive there with extraPath. cpfe.dll reads its
+# message text from 1033/cpfeui.dll beside it: without that, diagnostics come out with blank messages.
+function ZipAndUploadEdgFrontend
+{
+    Param (
+        [string] $name
+    )
+
+    $vcpackages = "$full_install_root/Common7/IDE/VC/vcpackages"
+    if (!(Test-Path -Path "$vcpackages/cpfe.dll") -or !(Test-Path -Path "$vcpackages/1033/cpfeui.dll"))
+    {
+        Write-Warning "No EDG frontend in this install, not packaging one"
+        return
+    }
+
+    $staging = "$edg_staging/$name"
+    New-Item -ItemType Directory -Force "$staging/1033"
+    Copy-Item -Path "$vcpackages/cpfe.dll" -Destination $staging
+    Copy-Item -Path "$vcpackages/1033/cpfeui.dll" -Destination "$staging/1033"
+
+    New-Item -ItemType Directory -Force "$archives"
+    & "7z.exe" a "$archives/edg-$name.zip" "$staging"
+    Write-Host "Uploading EDG frontend $name ..."
+    Write-S3Object -BucketName compiler-explorer -Key "opt-nonfree/msvc-edg/$name.zip" -File "$archives/edg-$name.zip"
+    Write-Host "Uploaded EDG frontend $name !"
 }
 
 function ZipAndUpload
@@ -67,4 +100,5 @@ Get-ChildItem $dir | Foreach-Object {
     Write-Host "Compiler exe version: $compilerExeProductVersion"
 
     ZipAndUpload -compilerVersion $compilerVersion -productVersion $compilerExeProductVersion
+    ZipAndUploadEdgFrontend -name "$compilerVersion-$compilerExeProductVersion"
 }

@@ -251,6 +251,52 @@ resource "aws_alb_listener_rule" "compiler-explorer-alb-listen-https-aarch64stag
   listener_arn = aws_alb_listener.compiler-explorer-alb-listen-https.arn
 }
 
+resource "aws_alb_listener_rule" "compiler-explorer-alb-listen-https-profileprod" {
+  lifecycle {
+    # Ignore changes to the action since it's managed by blue-green deployment
+    ignore_changes = [action]
+  }
+
+  priority = 211
+  action {
+    type = "forward"
+    # This target group ARN is managed by blue-green deployment process
+    # The initial value doesn't matter as it will be overridden
+    target_group_arn = module.profileprod_blue_green.target_group_arns["blue"]
+  }
+  condition {
+    path_pattern {
+      values = [
+        "/profileprod*"
+      ]
+    }
+  }
+  listener_arn = aws_alb_listener.compiler-explorer-alb-listen-https.arn
+}
+
+resource "aws_alb_listener_rule" "compiler-explorer-alb-listen-https-profilestaging" {
+  lifecycle {
+    # Ignore changes to the action since it's managed by blue-green deployment
+    ignore_changes = [action]
+  }
+
+  priority = 221
+  action {
+    type = "forward"
+    # This target group ARN is managed by blue-green deployment process
+    # The initial value doesn't matter as it will be overridden
+    target_group_arn = module.profilestaging_blue_green.target_group_arns["blue"]
+  }
+  condition {
+    path_pattern {
+      values = [
+        "/profilestaging*"
+      ]
+    }
+  }
+  listener_arn = aws_alb_listener.compiler-explorer-alb-listen-https.arn
+}
+
 resource "aws_alb_listener" "ceconan-alb-listen-http" {
   default_action {
     type             = "forward"

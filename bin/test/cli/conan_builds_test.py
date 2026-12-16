@@ -24,6 +24,12 @@ class TestClearForCompiler(unittest.TestCase):
         self.assertEqual(result.exit_code, 0)
         mock_clear.assert_called_once_with("clang", "clang1400")
 
+    @patch("lib.cli.conan_builds.clear_build_status_for_compiler")
+    def test_explicit_family(self, mock_clear):
+        result = self.runner.invoke(build_status, ["clear-for-compiler", "icx202620", "--family", "gcc"])
+        self.assertEqual(result.exit_code, 0)
+        mock_clear.assert_called_once_with("gcc", "icx202620")
+
     def test_unknown_compiler_family(self):
         result = self.runner.invoke(build_status, ["clear-for-compiler", "msvc19"])
         self.assertNotEqual(result.exit_code, 0)

@@ -17,6 +17,13 @@ Each connection can now subscribe to multiple GUIDs simultaneously:
 - Cache uses composite key format: `connectionId:subscription`
 - Partial unsubscription is supported (remove individual subscriptions while keeping others)
 
+## Acknowledged subscriptions
+
+`subscribe-with-ack: <guid>` subscribes like `subscribe: <guid>`, then replies `subscribed: <guid>` once the
+subscription is stored. A requester that waits for that reply before queueing its job knows the subscription is stored
+before the worker can answer. Plain `subscribe:` gets no reply, because older requesters
+treat any frame they receive as their result.
+
 ## Scenario
 
 Client A is a x86 compilation instance Client B is a aarch64 execution instance

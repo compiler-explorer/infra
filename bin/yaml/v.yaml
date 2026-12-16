@@ -19,5 +19,12 @@ compilers:
       # Without this, the root-owned cache from the install blocks non-root check_exe.
       - mkdir -p /tmp/.vmodules/cache
       - chmod 777 /tmp/.vmodules /tmp/.vmodules/cache
+      # V builds each backend's builder program (js, wasm, native, ...) into
+      # cmd/tools/builders/ the first time that backend is used. The install is
+      # read-only on CE hosts, so build them all now, and touch the file V checks
+      # (as package managers do) so it never tries to rebuild them.
+      - VMODULES=$(mktemp -d); export VMODULES; trap 'rm -rf "$VMODULES"' EXIT
+      - for builder in cmd/tools/builders/*_builder.v; do ./v "$builder"; done
+      - touch cmd/tools/.disable_autorecompilation
     targets:
       - '2023.30'

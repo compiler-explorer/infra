@@ -380,11 +380,29 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
     actions = [
       "sqs:SendMessage",
       "sqs:ReceiveMessage",
-      "sqs:DeleteMessage"
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility"
     ]
     resources = [
       aws_sqs_queue.prod-execqueue-aarch64-linux-cpu.arn,
       aws_sqs_queue.staging-execqueue-aarch64-linux-cpu.arn,
+    ]
+  }
+  # CE reads the depth of every execution queue, to tell a user how many runs are ahead of theirs and to turn
+  # benchmarks away while the profile queue is full (benchmarkMaxQueued). It only reveals counts, so it covers every
+  # queue named like one, and a new execution queue needs nothing here.
+  statement {
+    sid       = "CeSqsExecQueueDepth"
+    actions   = ["sqs:GetQueueAttributes"]
+    resources = ["arn:aws:sqs:us-east-1:${data.aws_caller_identity.current.account_id}:*-execqueue-*"]
+  }
+  # CE hosts only hand benchmarks to the profile hosts; only those hosts take them off the queue.
+  statement {
+    sid     = "CeSqsPushProfile"
+    actions = ["sqs:SendMessage"]
+    resources = [
+      aws_sqs_queue.prod-execqueue-amd64-linux-profile.arn,
+      aws_sqs_queue.staging-execqueue-amd64-linux-profile.arn,
     ]
   }
   statement {
@@ -393,6 +411,7 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       "sqs:SendMessage",
       "sqs:ReceiveMessage",
       "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
       "sqs:GetQueueAttributes"
     ]
     resources = [
@@ -402,6 +421,8 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
       module.staging_blue_green.sqs_queue_green_arn,
       module.prod_blue_green.sqs_queue_blue_arn,
       module.prod_blue_green.sqs_queue_green_arn,
+      module.gpu_blue_green.sqs_queue_blue_arn,
+      module.gpu_blue_green.sqs_queue_green_arn,
     ]
   }
 }
@@ -524,6 +545,32 @@ resource "aws_iam_policy" "AccessCeParams" {
   policy      = data.aws_iam_policy_document.AccessCeParams.json
 }
 
+// Attached to the ce-ci runner roles (compiler-explorer/ce-ci data-infra-policies.tf)
+data "aws_iam_policy_document" "CeCiRunnerParameterAccess" {
+  statement {
+    sid     = "OnlyRunnerParameters"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter*"]
+    not_resources = [
+      "arn:aws:ssm:us-east-1:052730242331:parameter/github-action-runners/ce-ci/*/runners/*",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/conanpwd",
+      "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer/smbserverProd",
+    ]
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "CeCiRunnerParameterAccess" {
+  name        = "CeCiRunnerParameterAccess"
+  description = "Limits CI runners to the parameters they use"
+  policy      = data.aws_iam_policy_document.CeCiRunnerParameterAccess.json
+}
+
 data "aws_iam_policy_document" "ReadS3Minimal" {
   statement {
     actions = ["s3:Get*"]
@@ -618,6 +665,36 @@ resource "aws_iam_role_policy_attachment" "CeRouterRole_attach_AmazonSSMManagedI
 }
 
 // CompilerExplorerRole but for Windows machines
+data "aws_iam_policy_document" "CeWindowsCompilationQueues" {
+  statement {
+    actions = [
+      "sqs:ReceiveMessage",
+      "sqs:DeleteMessage",
+      "sqs:ChangeMessageVisibility",
+      "sqs:GetQueueAttributes"
+    ]
+    resources = [
+      module.winprod_blue_green.sqs_queue_blue_arn,
+      module.winprod_blue_green.sqs_queue_green_arn,
+      module.winstaging_blue_green.sqs_queue_blue_arn,
+      module.winstaging_blue_green.sqs_queue_green_arn,
+      module.wintest_blue_green.sqs_queue_blue_arn,
+      module.wintest_blue_green.sqs_queue_green_arn,
+    ]
+  }
+}
+
+resource "aws_iam_policy" "CeWindowsCompilationQueues" {
+  name        = "CeWindowsCompilationQueues"
+  description = "Windows compile nodes take compilations from their environments' compilation queues"
+  policy      = data.aws_iam_policy_document.CeWindowsCompilationQueues.json
+}
+
+resource "aws_iam_role_policy_attachment" "CompilerExplorerWindowsRole_attach_CeWindowsCompilationQueues" {
+  role       = aws_iam_role.CompilerExplorerWindowsRole.name
+  policy_arn = aws_iam_policy.CeWindowsCompilationQueues.arn
+}
+
 resource "aws_iam_role_policy_attachment" "CompilerExplorerWindowsRole_attach_CloudWatchAgentServerPolicy" {
   role       = aws_iam_role.CompilerExplorerWindowsRole.name
   policy_arn = data.aws_iam_policy.CloudWatchAgentServerPolicy.arn
@@ -873,8 +950,7 @@ resource "aws_security_group_rule" "WinBuilder_SmbLocally" {
   description              = "Allow SMB access from Windows builder"
 }
 
-# Read-only IAM user for Molty (AI assistant) to monitor CE infrastructure and AWS usage.
-# Grants read-only access to EC2, ALB/ELB, AutoScaling, CloudWatch, Billing, SQS, and S3, with no write permissions.
+# Read-only IAM user for Molty (AI assistant) to monitor and debug CE infrastructure and AWS usage.
 # Access key is managed outside Terraform.
 # force_destroy allows terraform destroy to succeed even if an access key exists.
 resource "aws_iam_user" "molty" {
@@ -888,13 +964,7 @@ resource "aws_iam_user" "molty" {
 locals {
   molty_readonly_policy_arns = toset([
     "arn:aws:iam::aws:policy/AWSBillingReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonDynamoDBReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonS3ReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AmazonSQSReadOnlyAccess",
-    "arn:aws:iam::aws:policy/AutoScalingReadOnlyAccess",
-    "arn:aws:iam::aws:policy/CloudWatchReadOnlyAccess",
-    "arn:aws:iam::aws:policy/ElasticLoadBalancingReadOnly",
+    "arn:aws:iam::aws:policy/ReadOnlyAccess",
   ])
 }
 
@@ -903,4 +973,37 @@ resource "aws_iam_user_policy_attachment" "molty_readonly" {
 
   user       = aws_iam_user.molty.name
   policy_arn = each.value
+}
+
+resource "aws_iam_user_policy" "molty_readonly_extras" {
+  name = "molty-readonly-extras"
+  user = aws_iam_user.molty.name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "NoSecrets"
+        Effect   = "Deny"
+        Action   = ["ssm:GetParameter*", "secretsmanager:GetSecretValue"]
+        Resource = "*"
+      },
+      {
+        Sid    = "AthenaQueries"
+        Effect = "Allow"
+        Action = [
+          "athena:StartQueryExecution",
+          "athena:StopQueryExecution",
+          "athena:GetQueryExecution",
+          "athena:GetQueryResults",
+        ]
+        Resource = aws_athena_workgroup.molty.arn
+      },
+      {
+        Sid      = "AthenaResultsOutput"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject", "s3:AbortMultipartUpload"]
+        Resource = "${aws_s3_bucket.compiler-explorer-logs.arn}/athena-results/molty/*"
+      },
+    ]
+  })
 }

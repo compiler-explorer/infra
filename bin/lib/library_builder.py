@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import functools
 import glob
 import itertools
 import json
 import os
+import platform
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -27,7 +30,7 @@ from lib.amazon import get_ssm_param
 from lib.amazon_properties import get_properties_compilers_and_libraries, get_specific_library_version_details
 from lib.binary_info import BinaryInfo
 from lib.installation_context import FetchFailure, PostFailure
-from lib.library_build_config import LibraryBuildConfig
+from lib.library_build_config import MAKE_BUILD_TYPE_FLAGS, LibraryBuildConfig
 from lib.library_build_history import LibraryBuildHistory
 from lib.library_platform import LibraryPlatform
 from lib.staging import StagingDir
@@ -76,17 +79,109 @@ disable_compiler_ids = [
     "icc202180",
     "icc202190",
     "icc2021100",
+    "g127",
 ]
 
 _propsandlibs: dict[str, Any] = defaultdict(lambda: [])
 _supports_x86: dict[str, Any] = defaultdict(lambda: [])
 _compiler_support_output: dict[str, Any] = defaultdict(lambda: [])
+_can_link: dict[str, bool] = {}
 
 GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
 
+def x86_32_arch_flag(compiler_type: str | None) -> str:
+    """Flags selecting a 32-bit x86 target for a library build.
+
+    gcc is pinned to i686 rather than its i386 default: i386 has no inline atomics, so every std::atomic access
+    becomes a call to libatomic (__atomic_fetch_add_4 and friends). A static library built that way cannot be
+    linked without an extra -latomic, which users linking against the package do not pass. i686 has inline 4 and
+    8 byte atomics (cmpxchg8b), and unlike i586 it accepts -fcf-protection, which some libraries (oneTBB) add.
+    """
+    if compiler_type in ("clang", "win32-mingw-clang"):
+        return "-m32"
+    if not compiler_type or compiler_type in ("gcc", "win32-mingw-gcc"):
+        return "-march=i686 -m32"
+    return ""
+
+
 def _quote(string: str) -> str:
     return f'"{string}"'
+
+
+@functools.cache
+def host_multiarch() -> str:
+    """The build host's Debian multiarch tuple (e.g. x86_64-linux-gnu), found the way CE's compilation-env.ts does."""
+    try:
+        return subprocess.check_output(["gcc", "-print-multiarch"], stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def cmake_system_name(target: str, host_cpu: str) -> str:
+    """The CMAKE_SYSTEM_NAME for a build for `target`, or "" when it targets the host's processor.
+
+    Without CMAKE_SYSTEM_NAME, CMake doesn't treat a build as a cross build and replaces the
+    CMAKE_SYSTEM_PROCESSOR we pass with the host's, so libraries configure themselves for x86_64.
+    """
+    if target.split("-", maxsplit=1)[0] == host_cpu:
+        return ""
+    return "Linux" if "-linux" in target else "Generic"
+
+
+def compiler_sysroot(exe: str) -> str:
+    """The sysroot `exe` was configured with, or "" when it has none (bare metal) or can't say (clang)."""
+    try:
+        output = subprocess.check_output([exe, "-print-sysroot"], stderr=subprocess.DEVNULL, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    return os.path.normpath(output) if output and os.path.isdir(output) else ""
+
+
+def cmake_find_root_args(target_root: str, build_dirs: list[str], cmake_args: list[str]) -> str:
+    """CMake arguments that confine a cross build's find_* calls to `target_root`.
+
+    Without them, find_package(CURL) and friends find the build host's packages, and their include
+    directories put the host's glibc headers in front of the target's. In ONLY mode CMake re-roots every
+    search path under each root, except paths already inside one, so the build's own directories and
+    every absolute path a library's extra_cmake_arg names (e.g. -DZLIB_ROOT=/tmp/zlib) are roots too.
+    Programs (pkg-config, python, ...) still come from the host.
+    """
+    roots = [target_root, *build_dirs]
+    for arg in cmake_args:
+        roots += re.findall(r'(?<=[=;])(/[^\s";]+)', arg)
+    root_path = ";".join(dict.fromkeys(roots))
+    return (
+        f' "-DCMAKE_FIND_ROOT_PATH={root_path}" "-DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER"'
+        ' "-DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY" "-DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY"'
+        ' "-DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=ONLY"'
+    )
+
+
+def pkg_config_env(target_root: str) -> dict[str, str]:
+    """Environment that points pkg-config at `target_root`'s .pc files instead of the build host's."""
+    return {
+        "PKG_CONFIG_LIBDIR": f"{target_root}/usr/lib/pkgconfig:{target_root}/usr/share/pkgconfig",
+        "PKG_CONFIG_SYSROOT_DIR": target_root,
+    }
+
+
+def multiarch_env(compiler_props: dict[str, Any], multiarch: str) -> dict[str, str]:
+    """Environment for a compiler marked `needsMulti=true`, matching what CE sets when it compiles with it.
+
+    CE treats a missing needsMulti as true, but the C and C++ properties default it to false, so only the
+    compilers that set it explicitly get this. Other languages' builders don't use this.
+
+    Some gcc builds (the gcc_ld-fix 6.3, 7.1 and 7.2) don't search the multiarch directories, so without this
+    they can't find crt1.o and the system headers, and CMake's compiler check fails.
+    """
+    if compiler_props.get("needsMulti") != "true" or not multiarch:
+        return {}
+    return {
+        "LIBRARY_PATH": f"/usr/lib/{multiarch}",
+        "C_INCLUDE_PATH": f"/usr/include/{multiarch}",
+        "CPLUS_INCLUDE_PATH": f"/usr/include/{multiarch}",
+    }
 
 
 class ConanSearchEntry(TypedDict, total=False):
@@ -402,6 +497,30 @@ class BuildStatus(Enum):
 build_timeout = 1200
 
 conanserver_url = "https://conan.compiler-explorer.com"
+# The conan proxy rejects request bodies over 10 MB, which would lose the whole build result, so each log file
+# sent with a result is cut to its tail, where the errors are.
+build_log_max_bytes = 256 * 1024
+
+
+def read_log_tail(path: str, max_bytes: int) -> str:
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        if size <= max_bytes:
+            f.seek(0)
+            return f.read().decode("utf-8", "replace")
+        f.seek(size - max_bytes)
+        tail = f.read().decode("utf-8", "replace")
+    return f"[{path}: first {size - max_bytes} bytes cut]\n{tail}"
+
+
+def is_nvhpc_compiler(exe: str) -> bool:
+    """The nvhpc compilers have no compilerType of their own, so identify them by executable name."""
+    return os.path.basename(exe) in ("nvc", "nvc++", "nvc.exe", "nvc++.exe")
+
+
+def is_clang_variant(compiler_type: str) -> bool:
+    """Clang under a compilerType of its own: the cuda, hip and mingw drivers are all clang."""
+    return compiler_type in ("clang", "win32-mingw-clang") or compiler_type.startswith("clang-")
 
 
 @contextlib.contextmanager
@@ -476,24 +595,24 @@ class LibraryBuilder:
 
         if "staticliblink" in self.libraryprops[self.libid]:
             self.buildconfig.staticliblink = list(
-                set(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
+                dict.fromkeys(self.buildconfig.staticliblink + self.libraryprops[self.libid]["staticliblink"])
             )
 
         if "liblink" in self.libraryprops[self.libid]:
             self.buildconfig.sharedliblink = list(
-                set(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
+                dict.fromkeys(self.buildconfig.sharedliblink + self.libraryprops[self.libid]["liblink"])
             )
 
         specificVersionDetails = get_specific_library_version_details(self.libraryprops, self.libid, self.target_name)
         if specificVersionDetails:
             if "staticliblink" in specificVersionDetails:
                 self.buildconfig.staticliblink = list(
-                    set(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
+                    dict.fromkeys(self.buildconfig.staticliblink + specificVersionDetails["staticliblink"])
                 )
 
             if "liblink" in specificVersionDetails:
                 self.buildconfig.sharedliblink = list(
-                    set(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
+                    dict.fromkeys(self.buildconfig.sharedliblink + specificVersionDetails["liblink"])
                 )
 
         if self.buildconfig.lib_type == "headeronly":
@@ -558,6 +677,12 @@ class LibraryBuilder:
             return match[1]
         return False
 
+    def getCudaPathFromOptions(self, options):
+        match = re.search(r"--cuda-path=(\S*)", options)
+        if match:
+            return match[1]
+        return False
+
     def getStdVerFromOptions(self, options):
         match = re.search(r"-std=(\S*)", options)
         if match:
@@ -578,7 +703,10 @@ class LibraryBuilder:
 
     def getDefaultTargetFromCompiler(self, exe):
         try:
-            return subprocess.check_output([exe, "-dumpmachine"]).decode("utf-8", "ignore").strip()
+            # Compilers that don't know -dumpmachine (e.g. nvc) complain on stderr; we only care
+            # whether we got a triple back.
+            output = subprocess.check_output([exe, "-dumpmachine"], stderr=subprocess.DEVNULL)
+            return output.decode("utf-8", "ignore").strip()
         except:  # noqa: E722
             return False
 
@@ -586,15 +714,14 @@ class LibraryBuilder:
         if exe in _compiler_support_output:
             return _compiler_support_output[exe]
 
-        fullenv = os.environ
-        fullenv["LD_LIBRARY_PATH"] = ldPath
+        fullenv = os.environ | {"LD_LIBRARY_PATH": ldPath}
         output = ""
 
         if not compilerType or compilerType == "win32-mingw-gcc":
             if "icc" in exe:
                 output = subprocess.check_output([exe, "--help"], env=fullenv).decode("utf-8", "ignore")
             else:
-                if "zapcc" not in exe and "icpx" not in exe:
+                if "zapcc" not in exe:
                     try:
                         output = subprocess.check_output([exe, "--target-help"], env=fullenv).decode("utf-8", "ignore")
                     except subprocess.CalledProcessError as e:
@@ -638,12 +765,13 @@ class LibraryBuilder:
         if fixedTarget:
             return fixedTarget == arch
 
+        # icx's compilerType is remapped to gcc, so check for icpx before looking at the type.
+        if "icpx" in exe:
+            return arch == "x86" or arch == "x86_64"
+
         output = self.get_compiler_support_output(exe, compilerType, ldPath)
-        if not compilerType:
-            if "icpx" in exe:
-                return arch == "x86" or arch == "x86_64"
-            elif "zapcc" in exe:
-                return arch == "x86" or arch == "x86_64"
+        if not compilerType and "zapcc" in exe:
+            return arch == "x86" or arch == "x86_64"
 
         check_text = self.get_support_check_text(exe, compilerType, arch)
         if check_text in output:
@@ -661,6 +789,38 @@ class LibraryBuilder:
 
     def does_compiler_support_amd64(self, exe, compilerType, options, ldPath):
         return self.does_compiler_support(exe, compilerType, "x86_64", options, ldPath)
+
+    def can_link_runtime(self, compiler: str, arch: str, stdlib: str) -> bool:
+        """Whether the compiler can link a trivial program for this arch and stdlib.
+
+        Generating code for 32-bit x86, or compiling against libc++, is not enough: the runtime has to be installed
+        too, and often isn't. CE's clangs ship libc++ for x86_64 only, and a clang without --gcc-toolchain links
+        against the host gcc, which has no 32-bit runtime. Every library build for such a combination fails.
+        """
+        compiler_type = self.get_compiler_type(compiler)
+        flags = []
+        if arch == "x86":
+            flags += x86_32_arch_flag(compiler_type).split()
+        if stdlib and is_clang_variant(compiler_type):
+            flags.append(f"-stdlib={stdlib}")
+        if self.platform != LibraryPlatform.Linux or not flags:
+            return True
+
+        props = self.compilerprops[compiler]
+        exe = props["exe"]
+        flagstr = " ".join(flags)
+        cachekey = f"{exe}|{props['options']}|{flagstr}"
+        if cachekey not in _can_link:
+            ld_library_path = props["ldPath"].replace("${exePath}", os.path.dirname(exe)).replace("|", ":")
+            env = os.environ | {"LD_LIBRARY_PATH": ld_library_path} | multiarch_env(props, host_multiarch())
+            with tempfile.TemporaryDirectory() as tmpdir:
+                # Probe in the library's language: a C compiler's options may set a C -std=, which C++ rejects.
+                source = Path(tmpdir) / ("probe.c" if self.language == "c" else "probe.cpp")
+                source.write_text("int main() { return 0; }\n")
+                command = [exe, *shlex.split(props["options"]), *flags, str(source), "-o", str(Path(tmpdir) / "probe")]
+                result = subprocess.run(command, env=env, capture_output=True, check=False, timeout=60)
+            _can_link[cachekey] = result.returncode == 0
+        return _can_link[cachekey]
 
     def replace_optional_arg(self, arg, name, value):
         self.logger.debug(f"replace_optional_arg('{arg}', '{name}', '{value}')")
@@ -729,20 +889,40 @@ class LibraryBuilder:
             escaped_var_value = var_value.replace('"', '`"')
             return f'$env:{var_name}="$env:{var_name};{escaped_var_value}"\n'
 
-    def script_run_logged(self, command: str, log_file: str, failure_message: str) -> str:
+    def script_run_logged(self, command: str, log_file: str, failure_message: str, abort: bool = True) -> str:
         """Run a command, redirect its output to log_file, and surface the log tail on failure.
 
         Emitted in the right shell dialect per platform: bash for Linux (cebuild.sh) and
         PowerShell for Windows (cebuild.ps1). The bash `|| { ...; }` form is not valid
         PowerShell, so Windows gets an explicit $LASTEXITCODE check instead.
+        With abort false, the script carries on after a failure.
         """
         if self.platform == LibraryPlatform.Windows:
+            # Header-only packages fall back to copying the source headers, so a failing cmake step must not abort.
+            exit_on_failure = "; exit 1" if abort and self.buildconfig.lib_type != "headeronly" else ""
             return (
                 f"{command} > {log_file} 2>&1\n"
                 f"if ($LASTEXITCODE -ne 0) {{ Write-Host '{failure_message}'; "
-                f"Get-Content -Tail 200 {log_file}; exit 1 }}\n"
+                f"Get-Content -Tail 200 {log_file}{exit_on_failure} }}\n"
             )
-        return f"{command} > {log_file} 2>&1 || {{ echo '{failure_message}' >&2; tail -200 {log_file} >&2; exit 1; }}\n"
+        exit_on_failure = " exit 1;" if abort else ""
+        return (
+            f"{command} > {log_file} 2>&1 || "
+            f"{{ echo '{failure_message}' >&2; tail -200 {log_file} >&2;{exit_on_failure} }}\n"
+        )
+
+    def headeronly_copy_fallback(self, installfolder, sourcefolder) -> str:
+        """PowerShell that copies the source headers into install/include when cmake installed none."""
+        include_dir = os.path.join(sourcefolder, "include")
+        copy_from = include_dir if os.path.isdir(include_dir) else sourcefolder
+        return (
+            f'$ceinclude = "{installfolder}/include"\n'
+            "if (-not (Get-ChildItem -Path $ceinclude -Recurse -File -Include *.h,*.hpp -ErrorAction SilentlyContinue)) {\n"
+            "  New-Item -ItemType Directory -Force -Path $ceinclude | Out-Null\n"
+            f'  Get-ChildItem -Path "{copy_from}" -Force | Where-Object Name -ne ".git" | '
+            "Copy-Item -Destination $ceinclude -Recurse -Force\n"
+            "}\n"
+        )
 
     def writebuildscript(
         self,
@@ -773,8 +953,12 @@ class LibraryBuilder:
                     compilerexecc = f"{compilerexecc}"
                 elif compilerexe.endswith("g++"):
                     compilerexecc = f"{compilerexecc}cc"
+                elif compilerexe.endswith("icpx"):
+                    compilerexecc = f"{compilerexe[:-4]}icx"
                 elif compilerType == "edg":
-                    compilerexecc = compilerexe
+                    # EDG only accepts C++; leave CC unset so CMake finds a working system C compiler
+                    # instead of failing its "can the compiler compile a simple C program" check.
+                    compilerexecc = ""
 
             elif self.platform == LibraryPlatform.Windows:
                 compilerexecc = compilerexe.replace("++.exe", "")
@@ -783,7 +967,7 @@ class LibraryBuilder:
                 elif compilerexe.endswith("g++.exe"):
                     compilerexecc = f"{compilerexecc}cc.exe"
                 elif compilerType == "edg":
-                    compilerexecc = compilerexe
+                    compilerexecc = ""
                 else:
                     if not compilerexecc.endswith(".exe"):
                         compilerexecc = compilerexecc + ".exe"
@@ -808,7 +992,8 @@ class LibraryBuilder:
                         f.write(self.script_env("CXX", os.path.join(host_bindir, "g++")))
                     f.write(self.script_env("CUDACXX", compilerexe))
             else:
-                f.write(self.script_env("CC", compilerexecc))
+                if compilerexecc:
+                    f.write(self.script_env("CC", compilerexecc))
                 f.write(self.script_env("CXX", compilerexe))
 
             is_msvc = compilerType == "win32-vc"
@@ -830,10 +1015,7 @@ class LibraryBuilder:
                     if os.path.exists(f"{toolchain}/lib32"):
                         libparampaths.append(f"{toolchain}/lib32")
 
-                    if compilerType == "clang" or compilerType == "win32-mingw-clang":
-                        archflag = "-m32"
-                    elif not compilerType or compilerType == "gcc" or compilerType == "win32-mingw-gcc":
-                        archflag = "-march=i386 -m32"
+                    archflag = x86_32_arch_flag(compilerType)
 
             rpathflags = ""
             ldflags = ""
@@ -869,7 +1051,7 @@ class LibraryBuilder:
             if target:
                 triplearr = target.split("-")
             else:
-                if not is_msvc:
+                if not is_msvc and compilerexecc:
                     target = self.getDefaultTargetFromCompiler(compilerexecc)
                     if target:
                         triplearr = target.strip().split("-")
@@ -891,17 +1073,22 @@ class LibraryBuilder:
                 if shorttarget == "x86_64" and arch == "x86":
                     boosttarget = "i386"
 
+            if boosttarget == "i386":
+                ldflags += "-latomic "
+
             f.write(self.script_env("LD_LIBRARY_PATH", ldlibpathsstr))
             f.write(self.script_env("LDFLAGS", f"{ldflags} {rpathflags}"))
             if self.platform == LibraryPlatform.Linux:
                 f.write(self.script_env("NUMCPUS", "$(nproc)"))
+                for var_name, var_value in multiarch_env(compiler_props, host_multiarch()).items():
+                    f.write(self.script_env(var_name, var_value))
 
             stdverflag = ""
             if stdver:
                 stdverflag = f"-std={stdver}"
 
             stdlibflag = ""
-            if stdlib and compilerType == "clang":
+            if stdlib and is_clang_variant(compilerType):
                 libcxx = stdlib
                 stdlibflag = f"-stdlib={stdlib}"
                 if stdlibflag in compileroptions:
@@ -916,9 +1103,6 @@ class LibraryBuilder:
             if is_msvc:
                 compileroptions = compileroptions.replace("/source-charset:utf-8", "")
 
-            if boosttarget == "i386":
-                compileroptions += " -latomic"
-
             cuda_flags = ""
             if compilerType == "nvcc":
                 # nvcc-only options (e.g. --compiler-bindir) belong to the CUDA flags; the host
@@ -927,6 +1111,14 @@ class LibraryBuilder:
                 host_compileroptions = re.sub(r"--compiler-bindir[= ]\S+", "", compileroptions).strip()
             else:
                 host_compileroptions = compileroptions
+
+            if re.search(r"-std=c\+\+", host_compileroptions):
+                # In CE's configuration today, the compilers whose options pin a C++ standard are the
+                # experimental ones, and their -f options turn on a feature that needs that standard
+                # (-freflection, -fpattern-matching, ...). Those compilers reject the flags in C, and under
+                # the older -std a library may set, so leave them out. A future compiler that pins -std
+                # and also needs an ABI-relevant -f option would lose it here.
+                host_compileroptions = re.sub(r"(?<!\S)(-Xclang\s+)?-f\S+\s*", "", host_compileroptions).strip()
 
             cxx_flags = f"{host_compileroptions} {archflag} {stdverflag} {stdlibflag} {extraflags}"
             c_compileroptions = re.sub(r"-std=c\+\+\w+\s*", "", host_compileroptions).strip()
@@ -948,11 +1140,24 @@ class LibraryBuilder:
                 ]
 
                 if self.platform == LibraryPlatform.Windows:
-                    expanded_cmake_args = expanded_cmake_args + ["-D", f'"CMAKE_C_COMPILER={compilerexecc}"']
+                    # PowerShell splits an unquoted argument that starts with "-" at its first ".", so
+                    # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 reaches CMake as "...=3" and ".5". Quote every
+                    # word; an entry may hold several arguments separated by spaces.
+                    expanded_cmake_args = [" ".join(f'"{word}"' for word in arg.split()) for arg in expanded_cmake_args]
+                    if compilerexecc:
+                        expanded_cmake_args = expanded_cmake_args + ["-D", f'"CMAKE_C_COMPILER={compilerexecc}"']
                     expanded_cmake_args = expanded_cmake_args + ["-D", f'"CMAKE_CXX_COMPILER={compilerexe}"']
 
                 extracmakeargs = " ".join(expanded_cmake_args)
-                if compilerTypeOrGcc == "clang" and "--gcc-toolchain=" not in compileroptions:
+                # CMake turns EXTERNAL_TOOLCHAIN into --gcc-toolchain= for clang and nvhpc. Both locate
+                # their own gcc -- nvhpc's is baked into its localrc by makelocalrc at install time --
+                # and the toolchain we derive for them is their own install root, which holds no gcc.
+                # Only pass one when the compiler options name a specific one. win32-mingw-clang is
+                # the exception: its install root is the mingw toolchain, so the derived path is right.
+                picks_own_gcc = (
+                    is_clang_variant(compilerTypeOrGcc) and compilerTypeOrGcc != "win32-mingw-clang"
+                ) or is_nvhpc_compiler(compilerexe)
+                if picks_own_gcc and "--gcc-toolchain=" not in compileroptions:
                     toolchainparam = ""
                 else:
                     toolchainparam = f'"-DCMAKE_CXX_COMPILER_EXTERNAL_TOOLCHAIN={toolchain}" "-DCMAKE_C_COMPILER_EXTERNAL_TOOLCHAIN={toolchain}"'
@@ -970,6 +1175,18 @@ class LibraryBuilder:
                                 ' "-DBOOST_IOSTREAMS_ENABLE_BZIP2=OFF" "-DBOOST_IOSTREAMS_ENABLE_LZMA=OFF" '
                                 '"-DBOOST_IOSTREAMS_ENABLE_ZSTD=OFF" "-DBOOST_LOCALE_ENABLE_ICU=OFF" '
                             )
+                    # Windows reports its processor as AMD64, which no triple uses, and has no cross builds.
+                    system_name = cmake_system_name(target, platform.machine())
+                    if self.platform == LibraryPlatform.Linux and system_name:
+                        targetparams += f' "-DCMAKE_SYSTEM_NAME={system_name}"'
+                        # A bare-metal compiler has no sysroot, so its own install root stands in: a
+                        # library then finds no packages at all, rather than the host's.
+                        target_root = sysrootpath or compiler_sysroot(compilerexe) or toolchain
+                        targetparams += cmake_find_root_args(
+                            target_root, [sourcefolder, buildfolder, installfolder], expanded_cmake_args
+                        )
+                        for var_name, var_value in pkg_config_env(target_root).items():
+                            f.write(self.script_env(var_name, var_value))
 
                 generator = ""
                 if self.platform == LibraryPlatform.Linux:
@@ -993,19 +1210,49 @@ class LibraryBuilder:
                     )
                     f.write(f"{expanded_line}\n")
 
-                # Use appropriate CMAKE_*_FLAGS based on build type
-                cmake_flags_suffix = "_DEBUG" if buildtype == "Debug" else "_RELEASE"
+                # Our flags (arch, -stdlib, toolchain, the compiler's own options) apply whatever the
+                # build type, so they seed CMAKE_<LANG>_FLAGS via its _INIT variable. CMake adds its own
+                # platform defaults to that, and CMAKE_BUILD_TYPE picks the per-config flags: CMake's
+                # defaults (-g for Debug, -O3 -DNDEBUG for Release) or whatever the library's
+                # CMakeLists.txt sets. Setting CMAKE_<LANG>_FLAGS_<CONFIG> ourselves would replace
+                # those, which is how Debug packages used to lose -g. We add -g for every build type
+                # because CE needs the debug info (objdump, separating library from user code) and it
+                # doesn't change code generation.
+                # MSVC gets the same treatment, so Release keeps CMake's /MD /O2 /Ob2 /DNDEBUG. Replacing
+                # them left Release packages unoptimised and without NDEBUG, so Google Benchmark
+                # warned that it was built as DEBUG. cl has no -g, and /Z7 is not needed here.
+                cmake_flags_suffix = "_INIT"
+                debug_info_flag = "" if is_msvc else " -g"
                 cudaflagsparam = ""
                 if compilerType == "nvcc" and not self.buildconfig.cxx_compiler_wrapper:
-                    cudaflagsparam = f'"-DCMAKE_CUDA_FLAGS{cmake_flags_suffix}={cuda_flags}"'
+                    cudaflagsparam = f'"-DCMAKE_CUDA_FLAGS{cmake_flags_suffix}={cuda_flags}{debug_info_flag}"'
+
+                # clang finds the toolkit through --cuda-path, which find_package(CUDAToolkit) does
+                # not read, so name the root for it. nvcc builds don't need this: their toolkit is
+                # already on PATH because nvcc itself lives in it.
+                cuda_path = self.getCudaPathFromOptions(compileroptions)
+                cudatoolkitparam = f'"-DCUDAToolkit_ROOT={cuda_path}"' if cuda_path else ""
+
+                # CMake 4 refuses to configure a project whose cmake_minimum_required is older than 3.5,
+                # which rules out older releases of many libraries. CMAKE_POLICY_VERSION_MINIMUM only
+                # raises a policy version that is below it, so projects that ask for 3.5 or later are
+                # unaffected. It comes before the library's own arguments so that one can raise it.
                 cmakecmd = (
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
+                    '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5" '
                     f'{targetparams} "-DCMAKE_BUILD_TYPE={buildtype}" {toolchainparam} {sysrootparam} '
-                    f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}" "-DCMAKE_C_FLAGS{cmake_flags_suffix}={c_flags}" '
-                    f'"-DCMAKE_ASM_FLAGS{cmake_flags_suffix}={asm_flags}" {cudaflagsparam} {extracmakeargs} {sourcefolder}'
+                    f"{cudatoolkitparam} "
+                    f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '
+                    f'"-DCMAKE_C_FLAGS{cmake_flags_suffix}={c_flags}{debug_info_flag}" '
+                    f'"-DCMAKE_ASM_FLAGS{cmake_flags_suffix}={asm_flags}{debug_info_flag}" {cudaflagsparam} {extracmakeargs} {sourcefolder}'
                 )
                 cmakeline = self.script_run_logged(cmakecmd, "cecmakelog.txt", "cmake configure failed:")
                 self.logger.debug(cmakeline)
+                windows_headeronly = (
+                    self.platform == LibraryPlatform.Windows and self.buildconfig.lib_type == "headeronly"
+                )
+                if windows_headeronly:
+                    f.write(f'if (Test-Path "{sourcefolder}/CMakeLists.txt") {{\n')
                 f.write(cmakeline)
 
                 par_args = []
@@ -1039,10 +1286,25 @@ class LibraryBuilder:
                             )
                 else:
                     lognum = 0
+                    # A failing step here never stops the build: a library name need not be a target, and the
+                    # whole-project build below runs when the per-library targets produced nothing.
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
-                        f.write(f"cmake --build . {extramakeargs} --target={lib} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"cmake --build . {extramakeargs} --target={lib}",
+                                f"cemakelog_{lognum}.txt",
+                                f"cmake --build {lib} failed:",
+                                abort=False,
+                            )
+                        )
                         lognum += 1
 
+                    fallback_build = self.script_run_logged(
+                        f"cmake --build . {extramakeargs}",
+                        f"cemakelog_{lognum}.txt",
+                        "cmake --build failed:",
+                        abort=False,
+                    )
                     if self.platform == LibraryPlatform.Linux:
                         if len(self.buildconfig.staticliblink) != 0:
                             f.write("libsfound=$(find . -iname 'lib*.a')\n")
@@ -1050,23 +1312,28 @@ class LibraryBuilder:
                             f.write("libsfound=$(find . -iname 'lib*.so*')\n")
 
                         f.write('if [ "$libsfound" = "" ]; then\n')
-                        f.write(f"  cmake --build . {extramakeargs} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(fallback_build)
                         f.write("fi\n")
                     elif self.platform == LibraryPlatform.Windows:
                         f.write("$libs = Get-Childitem -Path ./**.lib -Recurse -ErrorAction SilentlyContinue\n")
                         f.write("if ($libs.count -eq 0) {\n")
-                        f.write(f"  cmake --build . {extramakeargs} > cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(fallback_build)
                         f.write("}\n")
 
                 if self.buildconfig.package_install:
                     f.write(self.script_run_logged("cmake --install .", "ceinstall_0.txt", "cmake --install failed:"))
+
+                if windows_headeronly:
+                    f.write("}\n")
+                    f.write(self.headeronly_copy_fallback(installfolder, sourcefolder))
             else:
                 if os.path.exists(os.path.join(sourcefolder, "Makefile")):
                     f.write("make clean > cemakeclean.txt 2>&1 || /bin/true\n")
                 f.write("rm -f *.so*\n")
                 f.write("rm -f *.a\n")
-                f.write(self.script_env("CXXFLAGS", cxx_flags))
-                f.write(self.script_env("CFLAGS", c_flags))
+                make_flags = "" if is_msvc else MAKE_BUILD_TYPE_FLAGS.get(buildtype, "")
+                f.write(self.script_env("CXXFLAGS", f"{make_flags} {cxx_flags}".strip()))
+                f.write(self.script_env("CFLAGS", f"{make_flags} {c_flags}".strip()))
                 logdir = ""
                 if self.buildconfig.source_folder:
                     f.write("LOGDIR=$(pwd)/\n")
@@ -1103,14 +1370,36 @@ class LibraryBuilder:
 
                 if len(self.buildconfig.make_targets) != 0:
                     for lognum, target in enumerate(self.buildconfig.make_targets):
-                        f.write(f"{make_utility} {extramakeargs} {target} > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"{make_utility} {extramakeargs} {target}",
+                                f"{logdir}cemakelog_{lognum}.txt",
+                                f"{make_utility} {target} failed:",
+                                # A failing make step has never stopped the build, and some libraries (protobuf's
+                                # "check" target) rely on that to package what was built, so only log it.
+                                abort=False,
+                            )
+                        )
                 else:
                     lognum = 0
                     for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
-                        f.write(f"{make_utility} {extramakeargs} {lib} > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                        f.write(
+                            self.script_run_logged(
+                                f"{make_utility} {extramakeargs} {lib}",
+                                f"{logdir}cemakelog_{lognum}.txt",
+                                f"{make_utility} {lib} failed:",
+                                abort=False,
+                            )
+                        )
                         lognum += 1
 
                     if not self.buildconfig.package_install:
+                        fallback_build = self.script_run_logged(
+                            f"{make_utility} {extramakeargs} all",
+                            f"{logdir}cemakelog_{lognum}.txt",
+                            f"{make_utility} all failed:",
+                            abort=False,
+                        )
                         if self.platform == LibraryPlatform.Linux:
                             if len(self.buildconfig.staticliblink) != 0:
                                 f.write("libsfound=$(find . -iname 'lib*.a')\n")
@@ -1118,16 +1407,23 @@ class LibraryBuilder:
                                 f.write("libsfound=$(find . -iname 'lib*.so*')\n")
 
                             f.write('if [ "$libsfound" = "" ]; then\n')
-                            f.write(f"  {make_utility} {extramakeargs} all > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                            f.write(fallback_build)
                             f.write("fi\n")
                         elif self.platform == LibraryPlatform.Windows:
                             f.write("$libs = Get-Childitem -Path ./**.lib -Recurse -ErrorAction SilentlyContinue\n")
                             f.write("if ($libs.count -eq 0) {\n")
-                            f.write(f"  {make_utility} {extramakeargs} all > {logdir}cemakelog_{lognum}.txt 2>&1\n")
+                            f.write(fallback_build)
                             f.write("}\n")
 
                 if self.buildconfig.package_install:
-                    f.write(f"{make_utility} install > {logdir}ceinstall_0.txt 2>&1\n")
+                    f.write(
+                        self.script_run_logged(
+                            f"{make_utility} install",
+                            f"{logdir}ceinstall_0.txt",
+                            f"{make_utility} install failed:",
+                            abort=False,
+                        )
+                    )
 
             if not self.buildconfig.package_install:
                 for lib in self.buildconfig.staticliblink:
@@ -1447,7 +1743,7 @@ class LibraryBuilder:
 
         logging_data = ""
         for logfile in loggingfiles:
-            logging_data += Path(logfile).read_text(encoding="utf-8")
+            logging_data += read_log_tail(logfile, build_log_max_bytes)
 
         if builtok == BuildStatus.TimedOut:
             logging_data = logging_data + "\n\n" + "BUILD TIMED OUT!!"
@@ -1803,7 +2099,7 @@ class LibraryBuilder:
         checkcompiler = ""
 
         build_supported_os = [self.platform.value]
-        build_supported_buildtype = ["Debug"]
+        build_supported_buildtype = list(self.buildconfig.build_types)
         build_supported_arch = ["x86_64", "x86"]
         build_supported_stdver = [""]
         build_supported_stdlib = ["", "libc++"]
@@ -1982,6 +2278,11 @@ class LibraryBuilder:
             ):
                 iteration += 1
                 try:
+                    _, _, arch, _, stdlib, _ = args
+                    if not self.can_link_runtime(compiler, arch, stdlib):
+                        self.logger.info(f"Skipping {compiler} {arch} {stdlib}: it cannot link a program for them")
+                        builds_skipped = builds_skipped + 1
+                        continue
                     with self.install_context.new_staging_dir() as staging:
                         buildstatus = self.makebuildfor(
                             compiler,

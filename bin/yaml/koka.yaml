@@ -1,0 +1,10 @@
+compilers:
+  koka:
+    type: tarballs
+    compression: gz
+    dir: koka-{{name}}
+    create_untar_dir: true
+    check_exe: bin/koka --version
+    url: https://github.com/koka-lang/koka/releases/download/v{{name}}/koka-v{{name}}-linux-x64.tar.gz
+    targets:
+      - 3.2.9

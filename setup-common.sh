@@ -11,10 +11,24 @@ systemctl disable apt-daily{,-upgrade}.{service,timer} unattended-upgrades.servi
 # Disable installing recommended packages by default
 echo 'APT::Install-Recommends "false";' > /etc/apt/apt.conf.d/99-no-install-recommends
 
+# apt demotes a failed index fetch to a warning, so an install then resolves
+# against whatever pockets did come down. Retry, and stop on a partial index.
+echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/99-retries
+
+# The regional ec2 ports mirrors front an often-empty backend pool, and arm64
+# has no second tier to fall back on.
+if [ "$(dpkg --print-architecture)" = arm64 ]; then
+  for sources in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+    if [ -f "${sources}" ]; then
+      sed -i -E 's|https?://[a-z0-9.-]+\.ec2\.ports\.ubuntu\.com/|http://ports.ubuntu.com/|g' "${sources}"
+    fi
+  done
+fi
+
 # Disable unattended upgrades
 apt purge -y --auto-remove unattended-upgrades
 
-apt-get -y update
+apt-get -y -o APT::Update::Error-Mode=any update
 apt-get -y dist-upgrade --force-yes
 
 apt-get -y install \
@@ -72,6 +86,20 @@ locale-gen
 
 apt-get autoremove --purge -y
 
+# Crashes inside a jail must not start a helper process on the host, which runs outside the jail's
+# limits. apport installs a piped core_pattern at boot; ubuntu-server depends on apport, so mask it
+# rather than purge it, and pin a plain core_pattern. init/start.sh checks this at start-up.
+systemctl mask --now apport.service
+echo 'kernel.core_pattern=core' >/etc/sysctl.d/99-ce-core-pattern.conf
+sysctl -p /etc/sysctl.d/99-ce-core-pattern.conf
+
+# Keep unprivileged users, and so everything inside nsjail, from opening performance counters:
+# perf_event_open is a large kernel attack surface, and counters are a side channel. 4 is Ubuntu's
+# default; pin it so that does not rest on the distro.
+# init/start.sh checks this at start-up.
+echo 'kernel.perf_event_paranoid=4' >/etc/sysctl.d/99-ce-perf-paranoid.conf
+sysctl -p /etc/sysctl.d/99-ce-perf-paranoid.conf
+
 # This returns amd64 or arm64
 ARCH=$(dpkg --print-architecture)
 
@@ -108,6 +136,25 @@ if [ "$ARCH" == 'amd64' ]; then
   rm -rf /tmp/libtinfo5
 fi
 
+# Qt's Conan packages are built against ICU 70. ICU version-suffixes every
+# exported symbol and bumps its soname each release, so the 74 that 24.04 ships
+# cannot satisfy their libicu*.so.70 needs -- there is no symbol overlap at all.
+# The two are co-installable by design, so put our mirror of the jammy package
+# next to the default one on both architectures.
+if [ "$ARCH" == 'amd64' ]; then
+  ICU_TRIPLET=x86_64-linux-gnu
+else
+  ICU_TRIPLET=aarch64-linux-gnu
+fi
+mkdir -p /tmp/libicu70
+pushd /tmp/libicu70
+aws s3 cp "s3://compiler-explorer/dependencies/libicu70_70.1-2_${ARCH}.deb" libicu70.deb
+dpkg-deb -x libicu70.deb extracted
+cp -a "extracted/usr/lib/${ICU_TRIPLET}"/libicu*.so.70* "/usr/lib/${ICU_TRIPLET}/"
+ldconfig
+popd
+rm -rf /tmp/libicu70
+
 get_conf() {
   aws ssm get-parameter --name "$1" | jq -r .Parameter.Value
 }
@@ -129,45 +176,6 @@ if \$programname == 'rsyslogd' and (\$msg contains 'write error' or \$msg contai
 *.*          @${LOG_DEST_HOST}:${LOG_DEST_PORT}
 RSYSLOG_EOF
 service rsyslog restart
-pushd /tmp
-
-if [ "$ARCH" == 'amd64' ]; then
-  curl -sL 'https://github.com/papertrail/remote_syslog2/releases/download/v0.21/remote_syslog_linux_amd64.tar.gz' | tar zxf -
-else
-  curl -sL 'https://github.com/papertrail/remote_syslog2/releases/download/v0.21/remote_syslog_linux_arm64.tar.gz' | tar zxf -
-fi
-
-cp remote_syslog/remote_syslog /usr/local/bin/
-popd
-
-cat >/etc/log_files.yml <<EOF
-files:
-    - /var/log/nginx/*.err
-exclude_patterns:
-    - smbd_calculate_access_mask_fsp
-destination:
-    host: ${LOG_DEST_HOST}
-    port: ${LOG_DEST_PORT}
-    protocol: tls
-EOF
-
-cat >/lib/systemd/system/remote-syslog.service <<EOF
-[Unit]
-Description=remote_syslog2
-Documentation=https://github.com/papertrail/remote_syslog2
-After=network-online.target
-
-[Service]
-ExecStartPre=/usr/bin/test -e /etc/log_files.yml
-ExecStart=/usr/local/bin/remote_syslog -D
-Restart=always
-User=root
-Group=root
-
-[Install]
-WantedBy=multi-user.target
-EOF
-systemctl enable remote-syslog
 
 cp /infra/init/log-instance-id.service /lib/systemd/system/log-instance-id.service
 systemctl enable log-instance-id
@@ -234,15 +242,12 @@ EOF
     # To save us having to install `uv` etc in our packer stages we duplicate
     # the setup here.
     mkdir /cefs
-    echo "* -fstype=autofs program:/etc/auto.cefs.sub" > /etc/auto.cefs
-    cat > /etc/auto.cefs.sub << 'EOF'
-#!/bin/bash
-key="$1"
-subdir="${key:0:2}"
-echo "-fstype=squashfs,loop,nosuid,nodev,ro :/efs/cefs-images/${subdir}/${key}.sqfs"
-EOF
-    chmod +x /etc/auto.cefs.sub
-    echo "/cefs /etc/auto.cefs --negative-timeout 1" > /etc/auto.master.d/cefs.autofs
+    # One line per two-hex-digit prefix, never a `*` wildcard: see FIRST_LEVEL_PREFIXES in
+    # bin/lib/cefs/autofs.py for why. autofs_test.py checks this matches make_first_level_map.
+    printf '%s -fstype=autofs program:/etc/auto.cefs.sub\n' {{0..9},{a..f}}{{0..9},{a..f}} > /etc/auto.cefs
+    # init/start.sh compares the installed script against this file at start-up.
+    install -o root -g root -m 755 /infra/init/auto.cefs.sub /etc/auto.cefs.sub
+    echo "/cefs /etc/auto.cefs" > /etc/auto.master.d/cefs.autofs
     service autofs restart
 }
 

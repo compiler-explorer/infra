@@ -124,4 +124,6 @@ CLOUDFRONT_INVALIDATION_CONFIG: dict[Environment, list[dict[str, Any]]] = {
     Environment.WINTEST: [],
     Environment.AARCH64PROD: [],
     Environment.AARCH64STAGING: [],
+    Environment.PROFILEPROD: [],
+    Environment.PROFILESTAGING: [],
 }

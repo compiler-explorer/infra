@@ -47,6 +47,26 @@ resource "aws_cloudfront_cache_policy" "ce-app" {
   }
 }
 
+# What reaches the ALB on top of the cache key's own headers. Prefer (RFC 7240) asks for an asynchronous answer to a
+# compile; it changes how the request is answered, not what's in the response, so it stays out of the cache key.
+resource "aws_cloudfront_origin_request_policy" "ce-app" {
+  name    = "CompilerExplorerAppOriginRequestPolicy"
+  comment = "Default CE app behavior: forward Prefer to the origin"
+
+  cookies_config {
+    cookie_behavior = "none"
+  }
+  headers_config {
+    header_behavior = "whitelist"
+    headers {
+      items = ["Prefer"]
+    }
+  }
+  query_strings_config {
+    query_string_behavior = "none"
+  }
+}
+
 resource "aws_cloudfront_distribution" "ce-godbolt-org" {
   comment = "CE on godbolt.org"
   origin {
@@ -147,26 +167,6 @@ resource "aws_cloudfront_distribution" "ce-godbolt-org" {
     viewer_protocol_policy = "redirect-to-https"
   }
 
-  ordered_cache_behavior {
-    allowed_methods = [
-      "GET",
-      "HEAD"
-    ]
-    cache_policy_id = "ce5806f2-1018-4efc-9127-db3038758622"
-    cached_methods = [
-      "GET",
-      "HEAD"
-    ]
-    compress                 = true
-    origin_request_policy_id = "216adef6-5c7f-47e4-b989-5492eafa07d3"
-    path_pattern             = "/client-options.js"
-    smooth_streaming         = false
-    target_origin_id         = "ALB-compiler-explorer"
-    trusted_key_groups       = []
-    trusted_signers          = []
-    viewer_protocol_policy   = "allow-all"
-  }
-
   default_cache_behavior {
     allowed_methods = [
       "HEAD",
@@ -181,10 +181,11 @@ resource "aws_cloudfront_distribution" "ce-godbolt-org" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {
@@ -298,26 +299,6 @@ resource "aws_cloudfront_distribution" "compiler-explorer-com" {
     viewer_protocol_policy = "redirect-to-https"
   }
 
-  ordered_cache_behavior {
-    allowed_methods = [
-      "GET",
-      "HEAD"
-    ]
-    cache_policy_id = "ce5806f2-1018-4efc-9127-db3038758622"
-    cached_methods = [
-      "GET",
-      "HEAD"
-    ]
-    compress                 = true
-    origin_request_policy_id = "216adef6-5c7f-47e4-b989-5492eafa07d3"
-    path_pattern             = "/client-options.js"
-    smooth_streaming         = false
-    target_origin_id         = "ALB-compiler-explorer"
-    trusted_key_groups       = []
-    trusted_signers          = []
-    viewer_protocol_policy   = "allow-all"
-  }
-
   default_cache_behavior {
     allowed_methods = [
       "HEAD",
@@ -332,10 +313,11 @@ resource "aws_cloudfront_distribution" "compiler-explorer-com" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {
@@ -447,26 +429,6 @@ resource "aws_cloudfront_distribution" "godbo-lt" {
     viewer_protocol_policy = "redirect-to-https"
   }
 
-  ordered_cache_behavior {
-    allowed_methods = [
-      "GET",
-      "HEAD"
-    ]
-    cache_policy_id = "ce5806f2-1018-4efc-9127-db3038758622"
-    cached_methods = [
-      "GET",
-      "HEAD"
-    ]
-    compress                 = true
-    origin_request_policy_id = "216adef6-5c7f-47e4-b989-5492eafa07d3"
-    path_pattern             = "/client-options.js"
-    smooth_streaming         = false
-    target_origin_id         = "ALB-compiler-explorer"
-    trusted_key_groups       = []
-    trusted_signers          = []
-    viewer_protocol_policy   = "allow-all"
-  }
-
   default_cache_behavior {
     allowed_methods = [
       "HEAD",
@@ -481,10 +443,11 @@ resource "aws_cloudfront_distribution" "godbo-lt" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id        = aws_cloudfront_cache_policy.ce-app.id
-    target_origin_id       = "ALB-compiler-explorer"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
+    target_origin_id         = "ALB-compiler-explorer"
+    viewer_protocol_policy   = "redirect-to-https"
+    compress                 = true
   }
 
   custom_error_response {
@@ -655,6 +618,167 @@ resource "aws_wafv2_web_acl" "compiler-explorer" {
     }
   }
 
+  # Scanners hit *.godbolt.org with multi-label hosts (dev.app.godbolt.org etc); CloudFront
+  # then fails origin TLS against the ALB's *.godbolt.org cert and synthesises 502s that trip
+  # High5xx (infra#2310). Costs $1/month; consider removing if the scanner traffic goes away.
+  rule {
+    name     = "deny-bogus-host"
+    priority = 3
+    action {
+      block {}
+    }
+    statement {
+      not_statement {
+        statement {
+          regex_match_statement {
+            regex_string = "^([a-z0-9_-]+\\.)?(godbolt\\.org|compiler-explorer\\.com|godbo\\.lt)(:[0-9]+)?$"
+            field_to_match {
+              single_header {
+                name = "host"
+              }
+            }
+            text_transformation {
+              priority = 0
+              type     = "LOWERCASE"
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "deny-bogus-host"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Nothing legitimate claims a loopback address in X-Forwarded-For.
+  rule {
+    name     = "deny-loopback-forwarded-for"
+    priority = 4
+    action {
+      block {}
+    }
+    statement {
+      regex_match_statement {
+        regex_string = "(^|[, \\t])(127\\.[0-9]+\\.[0-9]+\\.[0-9]+|::ffff:127\\.[0-9]+\\.[0-9]+\\.[0-9]+|::1|localhost)($|[, \\t])"
+        field_to_match {
+          single_header {
+            name = "x-forwarded-for"
+          }
+        }
+        text_transformation {
+          priority = 0
+          type     = "LOWERCASE"
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "deny-loopback-forwarded-for"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # AWS-maintained bot classification, in count mode: per-rule metrics and labels only. To block, set
+  # override_action to none and keep any rule you still only want counted with rule_action_override.
+  rule {
+    name     = "bot-control-observe"
+    priority = 10
+    override_action {
+      count {}
+    }
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesBotControlRuleSet"
+        managed_rule_group_configs {
+          aws_managed_rules_bot_control_rule_set {
+            inspection_level = "COMMON"
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "bot-control-observe"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Burst limit for unrecognised non-browser clients, keyed by TLS fingerprint rather than IP. Polls of asynchronous
+  # jobs don't count: we tell clients to poll every second, so a few jobs at once would otherwise use up the limit, and
+  # a poll is only an S3 read (compiler-explorer/ce-router#31).
+  rule {
+    name     = "rate-limit-non-browser"
+    priority = 11
+    action {
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "blocked-ratelimit"
+          response_header {
+            name  = "Retry-After"
+            value = "60"
+          }
+        }
+      }
+    }
+    statement {
+      rate_based_statement {
+        limit                 = 100
+        evaluation_window_sec = 60
+        aggregate_key_type    = "CUSTOM_KEYS"
+        custom_key {
+          ja4_fingerprint {
+            fallback_behavior = "NO_MATCH"
+          }
+        }
+        scope_down_statement {
+          and_statement {
+            statement {
+              label_match_statement {
+                scope = "LABEL"
+                key   = "awswaf:managed:aws:bot-control:signal:non_browser_user_agent"
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  label_match_statement {
+                    scope = "LABEL"
+                    key   = "awswaf:managed:aws:bot-control:bot:category:http_library"
+                  }
+                }
+              }
+            }
+            statement {
+              not_statement {
+                statement {
+                  regex_match_statement {
+                    regex_string = "^(/beta|/staging)?/api/job/[0-9a-f-]+$"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-limit-non-browser"
+      sampled_requests_enabled   = true
+    }
+  }
+
   custom_response_body {
     content      = "Your request has hit our rate limit. Please reduce the load you're putting on our site. Contact us on Discord if you feel this is in error."
     content_type = "TEXT_PLAIN"
@@ -673,7 +797,9 @@ resource "aws_wafv2_ip_set" "banned-ipv4" {
   description        = "Banned ipv4"
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
-  addresses          = []
+  addresses = [
+    "104.32.46.240/28" // Anomalous behaviour; flood of long-running executions on 2026/12/05
+  ]
 }
 
 resource "aws_wafv2_ip_set" "banned-ipv6" {

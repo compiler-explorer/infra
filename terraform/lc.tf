@@ -1,14 +1,16 @@
 locals {
-  prod_image_id           = "ami-0995b109b88158c4a"
-  staging_image_id        = "ami-0995b109b88158c4a"
-  beta_image_id           = "ami-0995b109b88158c4a"
-  gpu_image_id            = "ami-06ec75448944956cb"
-  aarch64prod_image_id    = "ami-0a3feaf88b426390e"
-  aarch64staging_image_id = "ami-0a3feaf88b426390e"
-  winprod_image_id        = "ami-05ba079ae5ca85ba9"
-  winstaging_image_id     = "ami-05ba079ae5ca85ba9"
-  wintest_image_id        = "ami-0807541f025aad832"
-  ce_router_image_id      = "ami-0d57d7a6a221012c5"
+  prod_image_id           = "ami-01db92de4822df9cc"
+  staging_image_id        = "ami-01db92de4822df9cc"
+  beta_image_id           = local.staging_image_id
+  gpu_image_id            = "ami-0ea97f90d246cd55c"
+  aarch64prod_image_id    = "ami-0076b7a38bb610dfb"
+  aarch64staging_image_id = "ami-0076b7a38bb610dfb"
+  profileprod_image_id    = local.prod_image_id
+  profilestaging_image_id = local.staging_image_id
+  winprod_image_id        = "ami-097d27b7157bf04ef"
+  winstaging_image_id     = "ami-097d27b7157bf04ef"
+  wintest_image_id        = local.winstaging_image_id
+  ce_router_image_id      = "ami-08b2577033ad9e522"
 
   launch_templates = {
     prod = {
@@ -36,25 +38,45 @@ locals {
       image_id      = local.aarch64staging_image_id
       instance_type = "c7g.xlarge"
     }
+    # Dedicated benchmarking hosts: one thread per core, so a benchmark never shares its core
+    # with another hyperthread (that cost 40-65% when the sibling was busy).
+    profileprod = {
+      image_id         = local.profileprod_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = aws_iam_instance_profile.CeProfile["profileprod"].arn
+      security_group   = aws_security_group.ProfileWorker.id
+    }
+    profilestaging = {
+      image_id         = local.profilestaging_image_id
+      instance_type    = "c8i.xlarge"
+      cpu_options      = { core_count = 2, threads_per_core = 1 }
+      instance_profile = aws_iam_instance_profile.CeProfile["profilestaging"].arn
+      security_group   = aws_security_group.ProfileWorker.id
+    }
 
-    // Windows machines - ensure the key starts with "win"
+    // Windows machines
     wintest = {
-      image_id      = local.wintest_image_id
-      instance_type = "c5ad.large"
+      image_id         = local.wintest_image_id
+      instance_type    = "c5ad.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
     winstaging = {
-      image_id      = local.winstaging_image_id
-      instance_type = "m6i.large"
+      image_id         = local.winstaging_image_id
+      instance_type    = "m6i.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
     winprod = {
-      image_id      = local.winprod_image_id
-      instance_type = "m6i.large"
+      image_id         = local.winprod_image_id
+      instance_type    = "m6i.large"
+      instance_profile = aws_iam_instance_profile.CompilerExplorerWindowsRole.arn
     }
 
     // CE Router instances for compilation routing
     router = {
-      image_id      = local.ce_router_image_id
-      instance_type = "t4g.medium"
+      image_id         = local.ce_router_image_id
+      instance_type    = "t4g.medium"
+      instance_profile = aws_iam_instance_profile.CeRouterRole.arn
     }
   }
 }
@@ -67,12 +89,20 @@ resource "aws_launch_template" "ce" {
   ebs_optimized = true
 
   iam_instance_profile {
-    arn = startswith(each.key, "win") ? aws_iam_instance_profile.CompilerExplorerWindowsRole.arn : (each.key == "router" ? aws_iam_instance_profile.CeRouterRole.arn : aws_iam_instance_profile.CompilerExplorerRole.arn)
+    arn = lookup(each.value, "instance_profile", aws_iam_instance_profile.CompilerExplorerRole.arn)
+  }
+
+  dynamic "cpu_options" {
+    for_each = lookup(each.value, "cpu_options", null) == null ? [] : [each.value.cpu_options]
+    content {
+      core_count       = cpu_options.value.core_count
+      threads_per_core = cpu_options.value.threads_per_core
+    }
   }
 
   image_id               = each.value.image_id
   key_name               = "mattgodbolt"
-  vpc_security_group_ids = [aws_security_group.CompilerExplorer.id]
+  vpc_security_group_ids = [lookup(each.value, "security_group", aws_security_group.CompilerExplorer.id)]
   instance_type          = each.value.instance_type
   metadata_options {
     http_tokens                 = "required"

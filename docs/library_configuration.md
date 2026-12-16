@@ -48,6 +48,7 @@ These apply to all library entries regardless of language or build system.
 | `depends` | list | | Other installables this library requires, e.g. `libraries/c++/openssl 1_1_1g`. Resolved paths available as `%DEP0%`, `%DEP1%`, etc. |
 | `if` | string | | Conditional flag. Library is only installed when `--enable <flag>` is passed. Common values: `nightly`, `non-free`. |
 | `install_always` | bool | `false` | Force reinstall every time (bypasses check_file/check_exe). |
+| `library_name` | string | (the library's group) | Name the library is built and published to conan under, which CE looks it up by. Only needed when built versions sit in a subgroup, as EASTL's do under `eastl.built`. |
 
 ## Library Types
 
@@ -220,6 +221,7 @@ from the library's YAML dict.
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `extra_cmake_arg` | list | `[]` | Additional arguments passed to `cmake`. Supports build-time variable expansion. |
+| `build_types` | list | `[Debug]` | Build types to build and publish, each as its own conan package (`build_type=<name>`): `Debug` and/or `Release`. CMake libraries build CMake's own configuration of that name, so they get whatever CMake and their CMakeLists.txt ask for (CMake's defaults are `-g` for Debug and `-O3 -DNDEBUG` for Release); the builder's flags plus `-g` seed the config-independent `CMAKE_<LANG>_FLAGS` through `CMAKE_<LANG>_FLAGS_INIT`, so CMake still adds its platform defaults. Make libraries have no build type, so they get `-g` (Debug) or `-O2 -g -DNDEBUG` (Release) ahead of the builder's `CXXFLAGS`/`CFLAGS`. `-g` is always there because CE needs the debug info and it doesn't change code generation. MSVC on Windows always builds `Release` only, and likewise seeds `CMAKE_<LANG>_FLAGS_INIT` (without `-g`), so it keeps CMake's `/MD /O2 /Ob2 /DNDEBUG`. CE links the Debug package unless the compile request asks for Release per library. Prefer this to `-DCMAKE_BUILD_TYPE` in `extra_cmake_arg`, which would publish a package labelled with the wrong build type. |
 | `extra_make_arg` | list | `[]` | Additional arguments passed to `make` or `ninja`. |
 | `make_targets` | list | `[]` | Specific build targets (e.g. `all`, `bal`, `bsl`). If empty, builds the default target. |
 | `make_utility` | string | `make` | Build tool: `make` or `ninja`. |
@@ -274,12 +276,23 @@ Build-time variable expansion is available in `prebuild_script` and
 
 | Variable | Description |
 |---|---|
-| `%compiler%` | Compiler executable path |
+| `%compiler%` | Compiler id, e.g. `g142`. This is what the Conan download endpoints expect. |
+| `%compilerexe%` | Compiler executable path |
+| `%compilerTypeOrGcc%` | Compiler family, e.g. `gcc`, `clang` |
 | `%arch%` | Target architecture |
 | `%libcxx%` | C++ standard library |
 | `%stdver%` | C++ standard version |
+| `%buildos%` | Build OS (`Linux` or `Windows`) |
 | `%buildtype%` | Build configuration (Release/Debug) |
-| `%DEP0%`, `%DEP1%`, ... | Install paths of entries in `depends` list |
+| `%extraflags%` | Extra flags collection for this build |
+
+Writing a variable as `%name?%` makes the whole line conditional: if the value is
+empty, the line is dropped from the generated build script instead of expanding
+to nothing.
+
+`%DEP0%`, `%DEP1%`, ... (install paths of entries in `depends`) are *not*
+available here. They are substituted at installable level, in `after_stage_script`,
+`check_file`, `check_call` and `check_env`.
 
 ### Miscellaneous Build Properties
 

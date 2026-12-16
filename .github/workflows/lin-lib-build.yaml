@@ -72,14 +72,18 @@ jobs:
           echo "Detected language: $LANGUAGE, library: $LIBRARY_NAME"
 
       - name: Download build script
-        run: curl -sL "https://raw.githubusercontent.com/compiler-explorer/infra/refs/heads/${{ inputs.branch || 'main' }}/init/start-builder.sh" -o "/tmp/start-builder.sh"
+        run: curl -fsSL --retry 3 --retry-all-errors "https://raw.githubusercontent.com/compiler-explorer/infra/refs/heads/${{ inputs.branch || 'main' }}/init/start-builder.sh" -o "/tmp/start-builder.sh"
 
       - name: Build libraries
         run: cd /tmp && chmod +x start-builder.sh && ./start-builder.sh "${{ secrets.CONAN_PASSWORD }}" "${{ steps.extract.outputs.language }}" "${{ steps.extract.outputs.library_name }}" "${{ inputs.compiler }}" "${{ inputs.branch || 'main' }}"
 
+      # Compiler crash reproducers land in /tmp. Build logs are not here: ce_install removes each staging
+      # directory before this step runs. The job log shows the tail of a failed step's log, and the conan
+      # server keeps every failed build's script and log tails
+      # (https://conan.compiler-explorer.com/failedbuilds.html).
       - name: Upload build failure artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-failure-${{ inputs.compiler }}-${{ steps.extract.outputs.library_safe }}-${{ github.run_id }}
           path: |
@@ -88,10 +92,5 @@ jobs:
             /tmp/*.c
             /tmp/*.s
             /tmp/*.sh
-            /tmp/ce-cefs-temp/staging/**/cemakelog*.txt
-            /tmp/ce-cefs-temp/staging/**/cecmakelog.txt
-            /tmp/ce-cefs-temp/staging/**/ceconfiglog.txt
-            /tmp/ce-cefs-temp/staging/**/cemakeclean.txt
-            /tmp/ce-cefs-temp/staging/**/ceinstall_*.txt
           if-no-files-found: warn
           retention-days: 14

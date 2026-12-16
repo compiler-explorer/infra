@@ -10,11 +10,11 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Install Node.js
         # Pin Node for the events-lambda lint/build/test steps; matches the
         # nodejs22.x lambda runtime and the package.json engines requirement.
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install uv
@@ -29,8 +29,18 @@ jobs:
       - name: Validate YAML configurations
         run: bin/ce_install --yaml-dir bin/yaml validate
       - name: Setup ozy for unified terraform versions etc
+        # The default run shell has no pipefail, so set it: otherwise a failed
+        # download feeds bash an empty script and the step passes. install.sh
+        # fetches the ozy binary itself with no retry or --fail, so retry the
+        # whole install too.
         run: |
-          curl -sL https://raw.githubusercontent.com/aquanauts/ozy/main/conf/install.sh | bash
+          set -o pipefail
+          for attempt in 1 2 3; do
+            curl -fsSL --retry 3 --retry-all-errors https://raw.githubusercontent.com/aquanauts/ozy/main/conf/install.sh | bash && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "ozy install attempt $attempt failed, retrying"
+            sleep 10
+          done
           echo "$HOME/.ozy/bin" >> $GITHUB_PATH
       - name: Check static
         run: make static-checks
@@ -43,3 +53,6 @@ jobs:
       - name: Test events-lambda
         working-directory: events-lambda
         run: npm ci && npm test
+      - name: Test quick-bench.com redirect function
+        working-directory: terraform/modules/quick_bench_redirect
+        run: node --test

@@ -57,8 +57,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(instances, ["isolate"], obj=self.cfg)
+        result = runner.invoke(instances, ["isolate"], obj=self.cfg)
 
         # Verify EC2 protection calls
         mock_ec2_client.modify_instance_attribute.assert_has_calls([
@@ -101,8 +100,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            runner.invoke(instances, ["isolate"], obj=self.cfg)
+        runner.invoke(instances, ["isolate"], obj=self.cfg)
 
         # Verify are_you_sure was not called
         mock_are_you_sure.assert_not_called()
@@ -126,8 +124,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(instances, ["terminate-isolated"], obj=self.cfg)
+        result = runner.invoke(instances, ["terminate-isolated"], obj=self.cfg)
 
         # Verify protection removal
         mock_ec2_client.modify_instance_attribute.assert_has_calls([
@@ -162,8 +159,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(instances, ["terminate-isolated"], obj=self.cfg)
+        result = runner.invoke(instances, ["terminate-isolated"], obj=self.cfg)
 
         # Verify are_you_sure was not called
         mock_are_you_sure.assert_not_called()
@@ -200,8 +196,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            result = runner.invoke(instances, ["isolate"], obj=self.cfg)
+        result = runner.invoke(instances, ["isolate"], obj=self.cfg)
 
         # Verify error handling
         assert result.exit_code == 1
@@ -238,8 +233,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Call the function using Click's test runner
         runner = CliRunner()
-        with runner.isolated_filesystem():
-            runner.invoke(instances, ["isolate"], obj=self.cfg)
+        runner.invoke(instances, ["isolate"], obj=self.cfg)
 
         # Verify it waited for deregistration
         assert mock_elb_client.describe_target_health.call_count == 3

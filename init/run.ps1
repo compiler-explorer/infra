@@ -63,7 +63,7 @@ function Wait-ForDrive {
     }
 }
 
-if ($CeEnv -eq "winstaging") {
+if ($CeEnv -eq "winstaging" -or $CeEnv -eq "winprod") {
   MountY
   Start-Process "C:\tmp\cewinfilecache\CeWinFileCacheFS.exe" -WorkingDirectory "C:\tmp\cewinfilecache" -ArgumentList "--mount Z: --log-level debug --config compilers.production.json" -RedirectStandardOutput "C:\tmp\cewinfilecache\output.log" -RedirectStandardError "C:\tmp\cewinfilecache\error.log" -NoNewWindow
   Wait-ForDrive -DriveLetter 'Z' -CheckIntervalSeconds 1
@@ -78,7 +78,7 @@ $nodeargs = @(
     "--max_old_space_size=6000", "--", "app.js",
 #    "--debug", "--prop-debug",
     "--dist",
-    "--port", "10240",
+    "--port", "80",
     "--metrics-port", "10241",
     "--suppress-console-log",
     "--log-host", $LogHost,
@@ -86,9 +86,9 @@ $nodeargs = @(
     "--hostname-for-logging", $HostnameForLogging
 )
 
-# if ($InstanceColor) {
-    # $nodeargs += @("--instance-color", $InstanceColor)
-# }
+if ($InstanceColor) {
+    $nodeargs += @("--instance-color", $InstanceColor)
+}
 
 $nodeargs += @(
     "--env", "amazonwin",
@@ -97,6 +97,14 @@ $nodeargs += @(
     "--language", "c++",
     "--language", "hlsl"
 )
+
+# Written by init/start.ps1 when a discovery exists for this build. Without it Compiler Explorer
+# runs every compiler itself before it will serve anything.
+$compilersFile = "C:\compilerexplorer\discovered-compilers.json"
+if (Test-Path $compilersFile) {
+    Write-Host "Using prediscovered compilers from $compilersFile"
+    $nodeargs += @("--prediscovered", $compilersFile)
+}
 
 Set-Location -Path "C:\compilerexplorer"
 

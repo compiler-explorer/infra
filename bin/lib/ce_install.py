@@ -441,7 +441,8 @@ def cli(
     context = InstallationContext(
         destination=dest,
         staging_root=staging_dir,
-        s3_url=f"https://s3.amazonaws.com/{s3_bucket}/{s3_dir}",
+        s3_bucket=s3_bucket,
+        s3_dir=s3_dir,
         dry_run=dry_run,
         is_nightly_enabled="nightly" in enable,
         only_nightly=only_nightly,
@@ -464,7 +465,7 @@ def cli(
 
 
 # Import CLI modules to register commands
-from lib.cli import cefs, conan_builds, cpp_libraries, fortran_libraries  # noqa: F401, E402
+from lib.cli import cefs, conan_builds, cpp_libraries, fortran_libraries, nightly_prune  # noqa: F401, E402
 
 
 def get_exe_path_for_installable(installable, destination) -> str | None:
@@ -756,8 +757,14 @@ def install(context: CliContext, filter_: list[str], force: bool):
     num_skipped = 0
     failed = []
 
+    installables = context.get_installables(filter_)
+    if not installables:
+        hint = " (filters are ANDed: run one install per installable)" if len(filter_) > 1 else ""
+        _LOGGER.error("No installables match %s%s", " ".join(repr(f) for f in filter_), hint)
+        sys.exit(1)
+
     with context.pool() as pool:
-        to_do = pool.map(partial(should_install_helper, force), context.get_installables(filter_))
+        to_do = pool.map(partial(should_install_helper, force), installables)
 
     for installable, should_install in to_do:
         print(f"Installing {installable.name}")
@@ -851,15 +858,11 @@ def build(
                 try:
                     # Pass "forceall" to force rebuild when --force is specified without --buildfor
                     effective_buildfor = buildfor if buildfor else ("forceall" if force else "")
-                    [num_installed, num_skipped, num_failed] = installable.build(
-                        effective_buildfor, popular_compilers_only, platform
-                    )
-                    if num_installed > 0:
-                        _LOGGER.info("%s built OK", installable.name)
-                    elif num_failed:
-                        _LOGGER.info("%s failed to build", installable.name)
-                    elif num_skipped == 0:
-                        _LOGGER.info("%s hit a BUG", installable.name)
+                    built, skipped, failed = installable.build(effective_buildfor, popular_compilers_only, platform)
+                    print(f"{installable.name}: {built} built OK, {skipped} skipped, {failed} failed")
+                    num_installed += built
+                    num_skipped += skipped
+                    num_failed += failed
                 except RuntimeError as e:
                     if buildfor:
                         raise e

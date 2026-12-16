@@ -30,7 +30,7 @@ jobs:
         run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
 
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Show runner information
         run: |
@@ -46,7 +46,7 @@ jobs:
 
       - name: Setup interactive session
         if: ${{ inputs.interactive }}
-        uses: owenthereal/action-upterm@v1
+        uses: owenthereal/action-upterm@v2
         with:
           limit-access-to-actor: true
           wait-timeout-minutes: ${{ inputs.timeout_minutes }}

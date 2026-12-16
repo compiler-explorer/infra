@@ -2,11 +2,16 @@
 # Auto Scaling Group and Load Balancer Target Group for CE Router instances
 
 resource "aws_autoscaling_group" "ce_router" {
-  name                      = "ce-router-${var.environment}"
-  vpc_zone_identifier       = var.subnet_ids
-  target_group_arns         = [aws_alb_target_group.ce_router.arn]
-  health_check_type         = "ELB"
-  health_check_grace_period = 300
+  name                = "ce-router-${var.environment}"
+  vpc_zone_identifier = var.subnet_ids
+  target_group_arns   = [aws_alb_target_group.ce_router.arn]
+  health_check_type   = "ELB"
+  # A router answers /healthcheck about 45s after launch and the target group calls it
+  # healthy at ~95s (interval 30 x healthy_threshold 2). One that is not up by 150s is
+  # not coming up, so replace it. This is also what an instance refresh inherits as its
+  # instance warmup -- a refresh spends that long per instance idle after the new one is
+  # already serving -- so it sets the floor on how long `ce ce-router refresh` takes.
+  health_check_grace_period = 150
 
   min_size         = var.min_size
   max_size         = var.max_size
@@ -41,12 +46,27 @@ resource "aws_autoscaling_group" "ce_router" {
   }
 }
 
+# A router finishes the asynchronous jobs it has accepted before it goes, which can take up to
+# ASYNC_TIMEOUT_SECONDS (the heartbeat must be longer), but scale-in and instance refresh would terminate it with them still
+# running. Nothing completes the hook: the router just keeps running, already out of the target group,
+# until the timeout lets the termination go ahead.
+resource "aws_autoscaling_lifecycle_hook" "ce_router_drain" {
+  name                   = "ce-router-${var.environment}-drain"
+  autoscaling_group_name = aws_autoscaling_group.ce_router.name
+  lifecycle_transition   = "autoscaling:EC2_INSTANCE_TERMINATING"
+  heartbeat_timeout      = 380
+  default_result         = "CONTINUE"
+}
+
 # Target group for CE Router instances
 resource "aws_alb_target_group" "ce_router" {
   name     = "ce-router-${var.environment}"
   port     = 80
   protocol = "HTTP"
   vpc_id   = var.vpc_id
+  # Long enough for a synchronous request (TIMEOUT_SECONDS) to finish. Asynchronous jobs hold no connection, so the
+  # lifecycle hook above covers them instead.
+  deregistration_delay = 70
 
   health_check {
     enabled             = true
