@@ -6,10 +6,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from lib.user_agent import ce_user_agent
+
 LOGGER = logging.getLogger(__name__)
 
 OWNER_REPO = "compiler-explorer/compiler-explorer"
-USER_AGENT = "CE Live Now Notification Bot"
+USER_AGENT = ce_user_agent("CE Live Now Notification Bot")
 
 NOW_LIVE_LABEL = "live"
 NOW_LIVE_MESSAGE = "This is now live"

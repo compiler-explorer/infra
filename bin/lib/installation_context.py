@@ -33,18 +33,10 @@ from lib.config_safe_loader import ConfigSafeLoader
 from lib.library_platform import LibraryPlatform
 from lib.squashfs import create_squashfs_image
 from lib.staging import StagingDir
+from lib.user_agent import ce_user_agent
 
 _LOGGER = logging.getLogger(__name__)
 PathOrString = Path | str
-
-_CE_USER_AGENT_COMMENT = "Compiler Explorer"
-
-
-def _ce_user_agent(agent: str | None = None) -> str:
-    base = (agent or "").strip()
-    if not base:
-        base = f"python-requests/{requests.__version__}"
-    return f"{base} ({_CE_USER_AGENT_COMMENT})"
 
 
 def is_windows():
@@ -207,14 +199,14 @@ class InstallationContext:
 
     def fetch_rest_query(self, url: str) -> dict:
         _LOGGER.debug("Fetching %s", url)
-        headers = {"User-Agent": _ce_user_agent()}
+        headers = {"User-Agent": ce_user_agent()}
         return yaml.load(self.fetcher.get(url, headers=headers).text, Loader=ConfigSafeLoader)
 
     def fetch_to(self, url: str, fd: IO[bytes], agent: str = "", sha256: str | None = None) -> None:
         _LOGGER.debug("Fetching %s", url)
         hasher = hashlib.sha256()
 
-        headers = {"User-Agent": _ce_user_agent(agent)}
+        headers = {"User-Agent": ce_user_agent(agent)}
         if self.allow_unsafe_ssl:
             request = self.fetcher.get(url, stream=True, verify=False, allow_redirects=True, headers=headers)
         else:

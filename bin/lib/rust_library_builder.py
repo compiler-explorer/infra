@@ -35,7 +35,7 @@ from lib.library_builder import (
     resil_post,
 )
 from lib.library_platform import LibraryPlatform
-from lib.rust_crates import RustCrate, get_builder_user_agent_id
+from lib.rust_crates import BUILDER_AGENT, RustCrate
 from lib.staging import StagingDir
 
 _TIMEOUT = 600
@@ -512,12 +512,12 @@ class RustLibraryBuilder:
             if self.buildconfig.repo:
                 self.clone_branch(source_folder, staging)
             else:
-                crate = RustCrate(self.libname, self.target_name, get_builder_user_agent_id())
+                crate = RustCrate(self.libname, self.target_name, BUILDER_AGENT)
                 url = crate.GetDownloadUrl()
                 tar_cmd = ["tar", "zxf", "-"]
                 tar_cmd += ["--strip-components", "1"]
                 self.install_context.fetch_url_and_pipe_to(
-                    staging, url, command=tar_cmd, subdir=source_folder, agent=get_builder_user_agent_id()
+                    staging, url, command=tar_cmd, subdir=source_folder, agent=BUILDER_AGENT
                 )
 
     def get_source_folder(self, source_staging: StagingDir):
