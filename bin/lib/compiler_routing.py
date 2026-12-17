@@ -104,6 +104,17 @@ def construct_environment_url(compiler_id: str, environment: str, is_cmake: bool
     return f"{base_url}/api/compiler/{compiler_id}/{endpoint}"
 
 
+def compilers_by_id(compilers_list: Any) -> dict[str, dict[str, Any]]:
+    """Key a decoded /api/compilers reply by compiler id, skipping entries without one.
+
+    Raises:
+        CompilerRoutingError: If the reply is not a list of objects
+    """
+    if not isinstance(compilers_list, list) or not all(isinstance(c, dict) for c in compilers_list):
+        raise CompilerRoutingError("Compiler list is not a list of objects")
+    return {c["id"]: c for c in compilers_list if c.get("id")}
+
+
 def fetch_compilers_from_instance(instance_ip: str, environment: str) -> dict[str, dict[str, Any]]:
     """Fetch compiler data directly from a specific instance via private IP.
 
@@ -135,17 +146,7 @@ def fetch_compilers_from_instance(instance_ip: str, environment: str) -> dict[st
         response = requests.get(url, headers=headers, timeout=30)
         response.raise_for_status()
 
-        compilers_list = response.json()
-
-        # Convert list to dictionary keyed by compiler ID
-        compilers = {}
-
-        for compiler in compilers_list:
-            compiler_id = compiler.get("id", "")
-            if not compiler_id:
-                continue
-
-            compilers[compiler_id] = compiler
+        compilers = compilers_by_id(response.json())
 
         LOGGER.info(f"Fetched {len(compilers)} compilers from instance {instance_ip}")
         return compilers
@@ -223,14 +224,7 @@ def fetch_discovery_compilers(environment: str, version: str | None = None) -> d
             if last_exception:
                 raise last_exception
 
-        compilers_list = response.json()
-
-        # Convert list to dictionary keyed by compiler ID
-        compilers = {}
-        for compiler_data in compilers_list:
-            compiler_id = compiler_data.get("id")
-            if compiler_id:
-                compilers[compiler_id] = compiler_data
+        compilers = compilers_by_id(response.json())
 
         LOGGER.info(f"Found {len(compilers)} compilers from API")
         return compilers
