@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import datetime
 import os
-import subprocess
 import tempfile
 
 import requests
 from botocore.exceptions import ClientError
 
 from lib.amazon import (
-    download_release_file,
     download_release_fileobj,
     find_latest_release,
     find_release,
@@ -24,20 +22,6 @@ from lib.cdn import DeploymentJob
 from lib.cli.runner import runner_discoveryexists
 from lib.env import Config
 from lib.releases import Release, Version
-
-
-def old_deploy_staticfiles(branch: str | None, versionfile: str) -> None:
-    """Deploy static files using the old method (for releases without static_key)."""
-    print("Deploying static files")
-    downloadfile = versionfile
-    filename = "deploy.tar.xz"
-    remotefile = (branch + "/" if branch else "") + downloadfile
-    download_release_file(remotefile[1:], filename)
-    os.mkdir("deploy")
-    subprocess.call(["tar", "-C", "deploy", "-Jxf", filename])
-    os.remove(filename)
-    subprocess.call(["aws", "s3", "sync", "deploy/out/dist/dist", "s3://compiler-explorer/dist/cdn"])
-    subprocess.call(["rm", "-Rf", "deploy"])
 
 
 def print_missing_version_hint(cfg: Config) -> None:
@@ -155,22 +139,18 @@ def set_version_for_deployment(cfg: Config, release: Release, ignore_hash_mismat
         return False
 
     # Deploy static files
-    if release.static_key:
-        try:
-            if cfg.env.is_windows:
-                if not deploy_staticfiles_windows(release, ignore_hash_mismatch=ignore_hash_mismatch):
-                    print("Failed to deploy static files (Windows)")
-                    return False
-            else:
-                if not deploy_staticfiles(release, ignore_hash_mismatch=ignore_hash_mismatch):
-                    print("Failed to deploy static files")
-                    return False
-        except (ClientError, OSError) as e:
-            print(f"Failed to deploy static files: {e}")
-            return False
-    else:
-        # Use old deploy method if no static_key
-        old_deploy_staticfiles(None, to_set)
+    try:
+        if cfg.env.is_windows:
+            if not deploy_staticfiles_windows(release, ignore_hash_mismatch=ignore_hash_mismatch):
+                print("Failed to deploy static files (Windows)")
+                return False
+        else:
+            if not deploy_staticfiles(release, ignore_hash_mismatch=ignore_hash_mismatch):
+                print("Failed to deploy static files")
+                return False
+    except (ClientError, OSError) as e:
+        print(f"Failed to deploy static files: {e}")
+        return False
 
     # Set the current key
     try:
