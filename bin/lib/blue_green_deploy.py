@@ -344,9 +344,6 @@ class BlueGreenDeployment:
         # partway may already be sending traffic to the new colour, which must then not be
         # scaled down or have the version rolled back under it.
         traffic_switch_started = False
-        # Once step 5.5 has set the old active ASG's minimum to 0, step 7 must keep it there
-        # rather than restore the minimum it had before the deployment.
-        active_min_reset = False
 
         self._in_deployment = True
         old_sigint = signal.signal(signal.SIGINT, self._cleanup_on_signal)
@@ -500,11 +497,6 @@ class BlueGreenDeployment:
             )
             reset_asg_min_size(inactive_asg, min_size=min_size_after_deploy)
 
-            # Step 5.5: Reset old active ASG minimum size to 0 (it's now inactive)
-            print(f"\nStep 5.5: Resetting minimum size of {active_asg} to 0 (now inactive)")
-            reset_asg_min_size(active_asg, min_size=0)
-            active_min_reset = True
-
             # Step 6: Update compiler routing table
             print(f"\nStep 6: Updating compiler routing table for {self.env}")
             try:
@@ -548,11 +540,13 @@ class BlueGreenDeployment:
             # place until the end, so an interrupt during cleanup still runs the later steps.
             try:
                 try:
-                    # Always restore active ASG capacity settings, regardless of success or failure
+                    # Always restore the old colour's original capacity settings, on success too. Its
+                    # minimum keeps it running after the switch, so that `rollback` has instances to
+                    # go back to: its scaling policy would otherwise scale it in once its queue goes
+                    # quiet. `cleanup` is what scales it down.
                     if active_original_min is not None and active_original_max is not None:
-                        restore_min = 0 if active_min_reset else active_original_min
                         print(f"\nStep 7: Restoring original capacity settings for {active_asg}")
-                        restore_asg_capacity_protection(active_asg, restore_min, active_original_max)
+                        restore_asg_capacity_protection(active_asg, active_original_min, active_original_max)
                 finally:
                     if not deployment_succeeded:
                         if traffic_switch_started:

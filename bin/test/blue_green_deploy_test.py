@@ -202,14 +202,15 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
         self.set_key.assert_not_called()
         self.assertNotIn(call("staging-green", 0, set_min_size=True), self.scale.mock_calls)
 
-    def test_success_leaves_the_old_colour_minimum_at_zero(self):
-        """Step 7 must not undo step 5.5 by restoring the old colour's pre-deploy minimum."""
+    def test_success_keeps_the_old_colour_minimum_for_rollback(self):
+        """The old colour must stay up until `cleanup`, so that `rollback` has instances to switch to."""
         self._patch("protect_asg_capacity", return_value=(2, 4))
         self.wait.return_value = ["i-new1", "i-new2"]
 
         self._deploy()
 
-        self.restore.assert_called_once_with("staging-blue", 0, 4)
+        self.restore.assert_called_once_with("staging-blue", 2, 4)
+        self.assertNotIn(call("staging-blue", min_size=0), self.reset_min.mock_calls)
 
     def test_failure_before_the_switch_restores_the_old_colour_minimum(self):
         self._patch("protect_asg_capacity", return_value=(2, 4))
