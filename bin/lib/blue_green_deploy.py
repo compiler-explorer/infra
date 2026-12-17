@@ -497,10 +497,6 @@ class BlueGreenDeployment:
             )
             reset_asg_min_size(inactive_asg, min_size=min_size_after_deploy)
 
-            # Step 5.5: Reset old active ASG minimum size to 0 (it's now inactive)
-            print(f"\nStep 5.5: Resetting minimum size of {active_asg} to 0 (now inactive)")
-            reset_asg_min_size(active_asg, min_size=0)
-
             # Step 6: Update compiler routing table
             print(f"\nStep 6: Updating compiler routing table for {self.env}")
             try:
@@ -539,34 +535,45 @@ class BlueGreenDeployment:
             deployment_succeeded = True
 
         finally:
-            # Always restore active ASG capacity settings, regardless of success or failure
-            if active_original_min is not None and active_original_max is not None:
-                print(f"\nStep 7: Restoring original capacity settings for {active_asg}")
-                restore_asg_capacity_protection(active_asg, active_original_min, active_original_max)
+            # Each cleanup step runs even if an earlier one raises. No error is swallowed: a
+            # later one carries the earlier one as its context. The signal handlers stay in
+            # place until the end, so an interrupt during cleanup still runs the later steps.
+            try:
+                try:
+                    # Always restore the old colour's original capacity settings, on success too. Its
+                    # minimum keeps it running after the switch, so that `rollback` has instances to
+                    # go back to: its scaling policy would otherwise scale it in once its queue goes
+                    # quiet. `cleanup` is what scales it down.
+                    if active_original_min is not None and active_original_max is not None:
+                        print(f"\nStep 7: Restoring original capacity settings for {active_asg}")
+                        restore_asg_capacity_protection(active_asg, active_original_min, active_original_max)
+                finally:
+                    if not deployment_succeeded:
+                        if traffic_switch_started:
+                            self._report_failure_after_switch(inactive_color)
+                        else:
+                            rollback_key = original_version_key if version_was_changed else None
+                            self._clean_up_failed_deployment(inactive_asg, inactive_scaled_up, rollback_key)
+            finally:
+                signal.signal(signal.SIGINT, old_sigint)
+                signal.signal(signal.SIGTERM, old_sigterm)
+                self._in_deployment = False
 
-            if not deployment_succeeded:
-                if traffic_switch_started:
-                    self._report_failure_after_switch(inactive_color)
-                else:
-                    self._clean_up_failed_deployment(inactive_asg, inactive_scaled_up)
-                    if version_was_changed and original_version_key:
-                        self._roll_back_version(original_version_key)
-
-            signal.signal(signal.SIGINT, old_sigint)
-            signal.signal(signal.SIGTERM, old_sigterm)
-            self._in_deployment = False
-
-    def _clean_up_failed_deployment(self, inactive_asg: str, scaled_up: bool) -> None:
-        """Leave the colour that never received traffic as it was before the deployment."""
-        if scaled_up:
-            # As `cleanup` does: a minimum of 0 alone leaves the instances that did start
-            # running, and the ASG keeps launching the rest. It would also make the next
-            # `deploy --skip-confirmation` refuse to run until someone ran `cleanup`.
-            print(f"\nCleaning up: Scaling {inactive_asg} to 0 after failed deployment")
-            scale_asg(inactive_asg, 0, set_min_size=True)
-        else:
-            print(f"\nCleaning up: Resetting minimum size of {inactive_asg} to 0 after failed deployment")
-            reset_asg_min_size(inactive_asg, min_size=0)
+    def _clean_up_failed_deployment(self, inactive_asg: str, scaled_up: bool, rollback_key: str | None) -> None:
+        """Leave the colour that never received traffic, and the version, as they were before the deployment."""
+        try:
+            if scaled_up:
+                # As `cleanup` does: a minimum of 0 alone leaves the instances that did start
+                # running, and the ASG keeps launching the rest. It would also make the next
+                # `deploy --skip-confirmation` refuse to run until someone ran `cleanup`.
+                print(f"\nCleaning up: Scaling {inactive_asg} to 0 after failed deployment")
+                scale_asg(inactive_asg, 0, set_min_size=True)
+            else:
+                print(f"\nCleaning up: Resetting minimum size of {inactive_asg} to 0 after failed deployment")
+                reset_asg_min_size(inactive_asg, min_size=0)
+        finally:
+            if rollback_key:
+                self._roll_back_version(rollback_key)
 
     def _roll_back_version(self, original_version_key: str) -> None:
         print(f"\nRolling back version to {original_version_key}")
