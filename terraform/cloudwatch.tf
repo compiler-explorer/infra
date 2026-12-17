@@ -2,6 +2,60 @@ data "aws_sns_topic" "alert" {
   name = "CompilerExplorerAlert"
 }
 
+data "aws_sns_topic" "notify_me" {
+  name = "NotifyMe"
+}
+
+data "aws_iam_policy_document" "notify_me" {
+  policy_id = "__default_policy_ID"
+
+  statement {
+    sid = "__default_statement_ID"
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    actions = [
+      "SNS:GetTopicAttributes",
+      "SNS:SetTopicAttributes",
+      "SNS:AddPermission",
+      "SNS:RemovePermission",
+      "SNS:DeleteTopic",
+      "SNS:Subscribe",
+      "SNS:ListSubscriptionsByTopic",
+      "SNS:Publish",
+      "SNS:Receive",
+    ]
+    resources = [data.aws_sns_topic.notify_me.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceOwner"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+
+  # Cost Anomaly Detection
+  statement {
+    sid = "AWSAnomalyDetectionSNSPublishingPermissions"
+    principals {
+      type        = "Service"
+      identifiers = ["costalerts.amazonaws.com"]
+    }
+    actions   = ["SNS:Publish"]
+    resources = [data.aws_sns_topic.notify_me.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "notify_me" {
+  arn    = data.aws_sns_topic.notify_me.arn
+  policy = data.aws_iam_policy_document.notify_me.json
+}
+
 locals {
   approx_monthly_budget = 3000
   alert_every           = 250
