@@ -13,6 +13,10 @@ working around it.
 If SSH fails with `Permission denied (publickey)` or status 255, run `ssh-add -l`
 first. No identities usually means a password manager holding the key is locked;
 ask the user to unlock it and retry, rather than concluding they have no access.
+If the agent only holds keys admin doesn't accept, `CE_ADMIN_SSH_KEY` should name
+the private key file to use; check whether it is set, and ask the user for the
+right key if not. `admin exec` also takes `--identity-file KEYFILE`, before the
+command. There is no short `-i`, unlike `admin login`.
 
 Work from the infra repo root; `bin/ce` is a relative path. If local `bin/ce`
 prints "python environment is out of date", run `make ce` locally. The message
