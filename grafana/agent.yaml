@@ -78,7 +78,7 @@ loki:
     positions:
       filename: /tmp/positions.yaml
     clients:
-      - url: https://logs-prod-us-central1.grafana.net/api/prom/push
+      - url: https://logs-prod-us-central1.grafana.net/loki/api/v1/push
         basic_auth:
           username: "7398"
           password: '@LOKI_PASSWORD@'
