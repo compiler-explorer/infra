@@ -1,10 +1,10 @@
 locals {
-  prod_image_id           = "ami-0d70539a4b8cfa6e8"
-  staging_image_id        = "ami-0d70539a4b8cfa6e8"
+  prod_image_id           = "ami-0f5f49a83cae04e61"
+  staging_image_id        = "ami-0f5f49a83cae04e61"
   beta_image_id           = local.staging_image_id
-  gpu_image_id            = "ami-0f127f70694d9416e"
-  aarch64prod_image_id    = "ami-06304e5c2c3e1f278"
-  aarch64staging_image_id = "ami-06304e5c2c3e1f278"
+  gpu_image_id            = "ami-09501b45d72f7de00"
+  aarch64prod_image_id    = "ami-06b5e82c409bc95f6"
+  aarch64staging_image_id = "ami-06b5e82c409bc95f6"
   profileprod_image_id    = local.prod_image_id
   profilestaging_image_id = local.staging_image_id
   winprod_image_id        = "ami-097d27b7157bf04ef"
