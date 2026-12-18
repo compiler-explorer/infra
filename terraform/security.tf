@@ -571,6 +571,71 @@ resource "aws_iam_policy" "CeCiRunnerParameterAccess" {
   policy      = data.aws_iam_policy_document.CeCiRunnerParameterAccess.json
 }
 
+# Machines that run user code, or sit next to ones that do, get only the parameters they read.
+# AmazonSSMManagedInstanceCore (for Run Command) and CloudWatchAgentServerPolicy both allow
+# ssm:GetParameter on "*", and AccessCeParams allows all of /compiler-explorer/*; without an
+# explicit deny, anything that gets hold of a node's credentials can read every secret we store.
+# Each list is what that role's start-up scripts and server actually fetch.
+locals {
+  ce_parameter_prefix = "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer"
+  node_parameters = {
+    # Linux nodes (init/start.sh, lib/aws.ts in compiler-explorer). The conan node shares this
+    # role, hence its two secrets (init/start-conan.sh); it should get a role of its own.
+    CompilerExplorerRole = [
+      "${local.ce_parameter_prefix}/logDestHost",
+      "${local.ce_parameter_prefix}/logDestPort",
+      "${local.ce_parameter_prefix}/sentryDsn",
+      "${local.ce_parameter_prefix}/conanproxysecret",
+      "${local.ce_parameter_prefix}/conanpwd",
+    ]
+    # init/start.ps1, init/start-builder.ps1, init/do-discovery.ps1
+    CompilerExplorerWindowsRole = [
+      "${local.ce_parameter_prefix}/logDestHost",
+      "${local.ce_parameter_prefix}/logDestPort",
+      "${local.ce_parameter_prefix}/sentryDsn",
+      "${local.ce_parameter_prefix}/promPassword",
+      "${local.ce_parameter_prefix}/smbserverProd",
+      "${local.ce_parameter_prefix}/smbserverStaging",
+      "${local.ce_parameter_prefix}/smbserverTest",
+    ]
+    # init/start-router.sh, and ce-router's active colour lookup per environment
+    CeRouterRole = [
+      "${local.ce_parameter_prefix}/logDestHostRouter",
+      "${local.ce_parameter_prefix}/logDestPortRouter",
+      "${local.ce_parameter_prefix}/*/active-color",
+    ]
+  }
+}
+
+data "aws_iam_policy_document" "NodeParameterAccess" {
+  for_each = local.node_parameters
+  statement {
+    sid           = "NoOtherParameters"
+    effect        = "Deny"
+    actions       = ["ssm:GetParameter*", "ssm:DescribeParameters"]
+    not_resources = each.value
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "NodeParameterAccess" {
+  for_each    = local.node_parameters
+  name        = "${each.key}ParameterAccess"
+  description = "Limits ${each.key} to the parameters it reads"
+  policy      = data.aws_iam_policy_document.NodeParameterAccess[each.key].json
+}
+
+resource "aws_iam_role_policy_attachment" "NodeParameterAccess" {
+  for_each   = local.node_parameters
+  role       = each.key
+  policy_arn = aws_iam_policy.NodeParameterAccess[each.key].arn
+}
+
 data "aws_iam_policy_document" "ReadS3Minimal" {
   statement {
     actions = ["s3:Get*"]
