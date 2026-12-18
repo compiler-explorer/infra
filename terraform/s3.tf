@@ -53,6 +53,20 @@ resource "aws_s3_bucket_lifecycle_configuration" "compiler-explorer" {
   }
 
   rule {
+    # Discovery files are only needed to deploy or roll back to a release, and we
+    # deploy far more often than yearly. Deleted files stay recoverable for 7 days
+    # through expire_deleted_files below.
+    id     = "expire_old_discovery"
+    status = "Enabled"
+    expiration {
+      days = 365
+    }
+    filter {
+      prefix = "dist/discovery/"
+    }
+  }
+
+  rule {
     id     = "expire_deleted_files"
     status = "Enabled"
     noncurrent_version_expiration {
@@ -239,6 +253,13 @@ resource "aws_s3_bucket_acl" "storage-godbolt-org" {
   acl    = "private"
 }
 
+resource "aws_s3_bucket_versioning" "storage-godbolt-org" {
+  bucket = aws_s3_bucket.storage-godbolt-org.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "storage-godbolt-org" {
   bucket = aws_s3_bucket.storage-godbolt-org.id
   rule {
@@ -265,6 +286,23 @@ resource "aws_s3_bucket_lifecycle_configuration" "storage-godbolt-org" {
     }
     filter {
       prefix = "wincache/"
+    }
+  }
+  rule {
+    # Covers compiler-info-cache/ and compiler-info-wincache/. Only dead versions
+    # expire: current entries stay, since re-probing every compiler is slow. This is
+    # deliberately not bucket-wide, because versioning is the only undelete for the
+    # short links in state/ and the Quick Bench results in bench/.
+    id     = "Remove old compiler info versions"
+    status = "Enabled"
+    expiration {
+      expired_object_delete_marker = true
+    }
+    noncurrent_version_expiration {
+      noncurrent_days = 7
+    }
+    filter {
+      prefix = "compiler-info-"
     }
   }
 }
