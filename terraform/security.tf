@@ -765,6 +765,24 @@ resource "aws_iam_role_policy_attachment" "CeSmbServerRole_attach_AmazonSSMManag
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# AmazonSSMManagedInstanceCore allows ssm:GetParameter on "*". The SMB server reads no parameters,
+# so deny them all (the other roles get a per-role allow-list from NodeParameterAccess instead).
+resource "aws_iam_role_policy" "CeSmbServerRole_NoParameters" {
+  name = "NoParametersOrSecrets"
+  role = aws_iam_role.CeSmbServerRole.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "NoParametersOrSecrets"
+        Effect   = "Deny"
+        Action   = ["ssm:GetParameter*", "ssm:DescribeParameters", "secretsmanager:GetSecretValue"]
+        Resource = "*"
+      },
+    ]
+  })
+}
+
 // CE Router Role policy attachments
 resource "aws_iam_role_policy_attachment" "CeRouterRole_attach_CeRouterDynamoDB" {
   role       = aws_iam_role.CeRouterRole.name
