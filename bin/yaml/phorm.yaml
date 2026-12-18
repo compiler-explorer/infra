@@ -1,0 +1,13 @@
+compilers:
+  phorm:
+    type: tarballs
+    compression: gz
+    dir: phorm-{{name}}
+    untar_dir: phorm-{{name}}
+    create_untar_dir: true
+    strip_components: 1
+    check_exe: bin/phorm --version
+    url: https://github.com/versed-tech/PhormLang/releases/download/{{name}}/phorm-{{name}}-linux-x64-noble.tar.gz
+    targets:
+      - name: "2026.12"
+        sha256: 79252970d6aef3f76646aa6b5d4801912c33dce1ad92ae4b4dd26ec13b56b859
