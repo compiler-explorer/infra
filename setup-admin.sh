@@ -44,12 +44,10 @@ cd /home/ubuntu/infra
 # Setup the fish prompt
 ln -sf admin/fish_prompt.fish ~/.config/fish/fish_prompt.fish
 
-# Install private and public keys
-aws ssm get-parameter --name /admin/ce_private_key | jq -r .Parameter.Value >/home/ubuntu/.ssh/id_rsa
-
-chmod 600 /home/ubuntu/.ssh/id_rsa
-aws s3 cp s3://compiler-explorer/authorized_keys/admin.key /home/ubuntu/.ssh/id_rsa.pub
-mkdir /home/ubuntu/.ssh/controlmasters
+# No ssh key is installed here: this script also runs inside the packer build, and a key made
+# there would be baked into the image. The node's key is made on the node itself and never
+# leaves it; run init-admin-ssh-key.sh once after first boot.
+mkdir -p /home/ubuntu/.ssh/controlmasters
 cat > /home/ubuntu/.ssh/config <<EOF
 Host *
   ControlMaster auto
@@ -61,6 +59,23 @@ chown -R ubuntu:ubuntu /home/ubuntu/infra
 
 sudo -u ubuntu fish setup.fish
 crontab -u ubuntu crontab.admin
+
+# GitHub Actions runner software for the "admin" label (deploy checks, compiler discovery, nightly
+# installs). Only the software goes in the image: registering needs a short-lived token and
+# leaves credentials on disk, so that is done on the node by init-admin-actions-runner.sh.
+# The runner keeps itself up to date once registered, so the pin only matters for the first run.
+ACTIONS_RUNNER_VERSION=2.339.1
+ACTIONS_RUNNER_SHA256=54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f
+if [[ ! -d /home/ubuntu/actions-runner ]]; then
+  curl -sfL -o /tmp/actions-runner.tar.gz \
+    "https://github.com/actions/runner/releases/download/v${ACTIONS_RUNNER_VERSION}/actions-runner-linux-x64-${ACTIONS_RUNNER_VERSION}.tar.gz"
+  echo "${ACTIONS_RUNNER_SHA256}  /tmp/actions-runner.tar.gz" | sha256sum -c -
+  mkdir /home/ubuntu/actions-runner
+  tar -xzf /tmp/actions-runner.tar.gz -C /home/ubuntu/actions-runner
+  rm /tmp/actions-runner.tar.gz
+  /home/ubuntu/actions-runner/bin/installdependencies.sh
+  chown -R ubuntu:ubuntu /home/ubuntu/actions-runner
+fi
 
 echo admin-node >/etc/hostname
 hostname admin-node

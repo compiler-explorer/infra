@@ -12,9 +12,6 @@ usermod -aG docker ubuntu
 apt -y install mosh fish cronic subversion upx gdb cron make
 chsh ubuntu -s /usr/bin/fish
 
-aws ssm get-parameter --name /admin/ce_private_key | jq -r .Parameter.Value >/home/ubuntu/.ssh/id_rsa
-chmod 600 /home/ubuntu/.ssh/id_rsa
-aws s3 cp s3://compiler-explorer/authorized_keys/admin.key /home/ubuntu/.ssh/id_rsa.pub
 chown -R ubuntu:ubuntu /home/ubuntu/.ssh
 
 sudo -u ubuntu fish setup.fish
