@@ -290,7 +290,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "storage-godbolt-org" {
   }
   rule {
     # This bucket is versioned, so overwriting or deleting a file keeps the old copy.
-    # This rule deletes those old copies 7 days after they are replaced, but only under
+    # This rule deletes those old copies a day after they are replaced, but only under
     # compiler-info-cache/ and compiler-info-wincache/. The current files are never
     # touched. We keep old copies everywhere else in the bucket, because they are the
     # only way to undo an accidental delete of a short link (state/) or a Quick Bench
@@ -301,7 +301,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "storage-godbolt-org" {
       expired_object_delete_marker = true
     }
     noncurrent_version_expiration {
-      noncurrent_days = 7
+      noncurrent_days = 1
     }
     filter {
       prefix = "compiler-info-"
