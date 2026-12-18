@@ -2,10 +2,23 @@
 
 import shlex
 import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from lib.ssh import DEFAULT_SSH_USER, exec_remote, run_remote_shell, ssh_target_for, ssh_user_for
+from lib.ssh import (
+    DEFAULT_SSH_USER,
+    SSM_CONNECT_TIMEOUT,
+    exec_remote,
+    find_aws_cli,
+    remote_shell_command,
+    run_remote_shell,
+    ssh_target_for,
+    ssh_user_for,
+    ssm_proxy_command,
+)
+from lib.ssm_plugin import BUNDLED_DIR
 
 
 class FakeInstance:
@@ -111,3 +124,79 @@ def test_run_remote_shell_without_identity_file(_mock_address, mock_system):
     run_remote_shell(FakeInstance())
 
     assert "-i" not in shlex.split(mock_system.call_args.args[0])
+
+
+class FakeEc2Instance:
+    def __init__(self):
+        self.instance_id = "i-0123456789abcdef0"
+        self.meta = SimpleNamespace(client=SimpleNamespace(meta=SimpleNamespace(region_name="us-east-1")))
+
+
+class FakeSsmInstance(FakeInstance):
+    def __init__(self):
+        super().__init__()
+        self.instance = FakeEc2Instance()
+
+
+def test_ssm_proxy_command():
+    command = ssm_proxy_command("/usr/bin/aws", "i-123", "us-east-1", "/usr/bin:/bin", plugin_dir=Path("/repo/.smp"))
+    assert shlex.split(command) == [
+        "env",
+        "PATH=/repo/.smp:/usr/bin:/bin",
+        "/usr/bin/aws",
+        "ssm",
+        "start-session",
+        "--target",
+        "i-123",
+        "--document-name",
+        "AWS-StartSSHSession",
+        "--parameters",
+        "portNumber=%p",
+        "--region",
+        "us-east-1",
+    ]
+
+
+def test_ssm_proxy_command_defaults_to_bundled_plugin():
+    args = shlex.split(ssm_proxy_command("/usr/bin/aws", "i-123", "us-east-1", "/bin"))
+    assert args[1] == f"PATH={BUNDLED_DIR}:/bin"
+
+
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_remote_shell_command_over_ssm(_aws):
+    args = shlex.split(remote_shell_command(FakeSsmInstance(), identity_file="/keys/my key", use_ssm=True))
+    assert args[0] == "ssh"
+    assert args[-1] == "ubuntu@i-0123456789abcdef0"
+    assert args[args.index("-i") + 1] == "/keys/my key"
+    assert f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}" in args
+    assert "-oConnectTimeout=1" not in args
+    proxy = [arg for arg in args if arg.startswith("-oProxyCommand=")]
+    assert len(proxy) == 1
+    assert shlex.split(proxy[0].removeprefix("-oProxyCommand=")) == shlex.split(
+        ssm_proxy_command("/usr/bin/aws", "i-0123456789abcdef0", "us-east-1", "/usr/bin")
+    )
+
+
+@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
+def test_remote_shell_command_direct_has_no_proxy(_address):
+    args = shlex.split(remote_shell_command(FakeInstance()))
+    assert args[-1] == "ubuntu@10.0.0.1"
+    assert "-oConnectTimeout=1" in args
+    assert not any(arg.startswith("-oProxyCommand") for arg in args)
+
+
+def test_remote_shell_command_rejects_mosh_over_ssm():
+    with pytest.raises(ValueError, match="mosh"):
+        remote_shell_command(FakeSsmInstance(), use_mosh=True, use_ssm=True)
+
+
+@patch("lib.ssh.shutil.which", return_value=None)
+def test_find_aws_cli_explains_missing_aws_cli(_which):
+    with pytest.raises(RuntimeError, match="AWS CLI"):
+        find_aws_cli()
+
+
+@patch("lib.ssh.shutil.which", return_value="/usr/bin/aws")
+def test_find_aws_cli_returns_path(_which):
+    assert find_aws_cli() == "/usr/bin/aws"

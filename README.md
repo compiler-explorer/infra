@@ -19,6 +19,21 @@ To list installation candidates, use `./bin/ce_install list`. A single installat
 
 More info can be found [here](https://github.com/compiler-explorer/infra/blob/main/docs/installing_compilers.md)
 
+# Logging in to the admin node
+
+`ce admin login` opens a shell on the admin node. It uses your ssh key (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE`
+for one that isn't in your agent) and logs in as `ubuntu`.
+
+By default it connects to the node's public IP on port 22. Add `--ssm` to go through AWS Session Manager instead,
+addressing the node by instance id; your normal AWS credentials authorise the session. `make ce` fetches a pinned,
+checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce` uses that copy, so there's
+nothing to install by hand except the AWS CLI v2 itself
+(https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The plugin version and checksums live
+in `bin/lib/ssm_plugin.py`.
+
+`--mosh` only works on the direct path (mosh needs its own UDP ports, which Session Manager can't carry), so
+`--ssm --mosh` is an error. Once the admin node's inbound ports close, mosh goes away.
+
 # Built compilers
 
 Status page to our daily built compilers https://compiler-explorer.github.io/compiler-workflows/build-status

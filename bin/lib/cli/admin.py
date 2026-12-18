@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import datetime
-import os
-import subprocess
 import sys
 from collections.abc import Callable
 
@@ -13,7 +11,7 @@ from lib import ami_cleanup
 from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
-from lib.ssh import exec_remote_to_stdout, run_remote_shell
+from lib.ssh import exec_remote_to_stdout, find_aws_cli, run_remote_shell
 
 
 @cli.group()
@@ -23,8 +21,12 @@ def admin():
     """
 
 
+_SSM_HELP = "Connect over AWS Session Manager (by instance id) instead of ssh to the public IP"
+
+
 @admin.command(name="login")
-@click.option("--mosh/--ssh", help="Use mosh to connect")
+@click.option("--mosh/--ssh", help="Use mosh to connect (direct path only; not with --ssm)")
+@click.option("--ssm", is_flag=True, help=_SSM_HELP)
 @click.option(
     "-i",
     "--identity-file",
@@ -33,9 +35,17 @@ def admin():
     type=click.Path(exists=True, dir_okay=False),
     help="Private key to log in with",
 )
-def admin_login(mosh: bool, identity_file: str | None):
+def admin_login(mosh: bool, ssm: bool, identity_file: str | None):
     """Log in to the administrative instance."""
-    run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file)
+    if ssm and mosh:
+        raise click.UsageError("--mosh cannot run over Session Manager; drop --ssm to use mosh")
+    try:
+        if ssm:
+            # Fail on a missing aws CLI before looking anything up.
+            find_aws_cli()
+        run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=ssm)
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
 
 
 @admin.command(name="exec")
@@ -49,15 +59,6 @@ def admin_exec(command: list[str]):
 def admin_info():
     """Shows address of the admin instance."""
     click.echo(f"Admin instance is at: {AdminInstance.instance().address}")
-
-
-@admin.command(name="gotty")
-def admin_gotty():
-    """Runs gotty on the admin instance to allow external viewers to watch the tmux session."""
-    instance = AdminInstance.instance()
-    port = 5986  # happens to be open in the firewall...
-    click.echo(f"Will be PUBLICLY accessible at: http://{instance.address}:{port}...")
-    exec_remote_to_stdout(instance, ["./gotty", "--port", str(port), "tmux", "attach"])
 
 
 _GONE_ERROR_CODES = {"InvalidAMIID.Unavailable", "InvalidAMIID.NotFound", "InvalidSnapshot.NotFound"}
@@ -172,130 +173,3 @@ def admin_cleanup(dry_run: bool, min_age_days: int):
         click.echo(f"{failures} deletions failed", err=True)
         sys.exit(1)
     click.echo("done")
-
-
-@admin.command(name="mount-efs")
-@click.option("--local-path", default="/efs", help="Local mount point (default: /efs)")
-@click.option("--use-sudo", is_flag=True, help="Use sudo to mount (required for paths outside home directory)")
-def admin_mount_efs(local_path: str, use_sudo: bool):
-    """Mount the admin node's /efs directory locally via sshfs."""
-    instance = AdminInstance.instance()
-    remote_path = "/efs"
-
-    # Check if local mount point exists
-    if not os.path.exists(local_path):
-        click.echo(f"Error: Mount point {local_path} does not exist", err=True)
-        click.echo("Please create it first with:", err=True)
-        click.echo(f"  sudo mkdir {local_path}", err=True)
-        click.echo(f"  sudo chown $USER:$USER {local_path}", err=True)
-        return
-
-    # Check if already mounted
-    try:
-        result = subprocess.run(["mount"], capture_output=True, text=True)
-        if f"{instance.address}:{remote_path}" in result.stdout:
-            click.echo(f"Already mounted at {local_path}")
-            return
-    except RuntimeError:
-        pass
-
-    # Check ownership of the mount point
-    try:
-        stat_info = os.stat(local_path)
-        getuid = getattr(os, "getuid", None)
-        if getuid and stat_info.st_uid != getuid():
-            click.echo(f"Warning: You don't own {local_path}. This may cause mount issues.", err=True)
-            click.echo(f"Current owner UID: {stat_info.st_uid}, your UID: {getuid()}", err=True)
-    except RuntimeError:
-        pass
-
-    # Mount via sshfs (readonly)
-    # Build sshfs options
-    if use_sudo:
-        # When using sudo, tell SSH to use the current user's known_hosts file
-        home_dir = os.path.expanduser("~")
-        known_hosts = f"{home_dir}/.ssh/known_hosts"
-        sshfs_options = (
-            f"ro,"
-            f"reconnect,ServerAliveInterval=120,ServerAliveCountMax=3,"
-            f"StrictHostKeyChecking=accept-new,UserKnownHostsFile={known_hosts},allow_other"
-        )
-    else:
-        sshfs_options = "ro,reconnect,ServerAliveInterval=120,ServerAliveCountMax=3"
-
-    sshfs_cmd = [
-        "sshfs",
-        f"ubuntu@{instance.address}:{remote_path}",
-        local_path,
-        "-o",
-        sshfs_options,
-    ]
-
-    if use_sudo:
-        # Preserve SSH agent socket when using sudo
-        sudo_cmd = ["sudo"]
-        if "SSH_AUTH_SOCK" in os.environ:
-            sudo_cmd.extend(["--preserve-env=SSH_AUTH_SOCK"])
-        sshfs_cmd = sudo_cmd + sshfs_cmd
-
-    click.echo(f"Mounting {instance.address}:{remote_path} to {local_path}...")
-    try:
-        result = subprocess.run(sshfs_cmd, capture_output=True, text=True)
-        if result.returncode == 0:
-            click.echo(f"Successfully mounted EFS at {local_path}")
-            if use_sudo:
-                click.echo(f"Note: Mounted with sudo. To unmount: sudo umount {local_path}")
-        else:
-            raise subprocess.CalledProcessError(result.returncode, sshfs_cmd, result.stdout, result.stderr)
-    except subprocess.CalledProcessError as e:
-        click.echo(f"Failed to mount: {e}", err=True)
-        if e.stderr:
-            click.echo(f"Error: {e.stderr.strip()}", err=True)
-        if not use_sudo and "Permission denied" in (e.stderr or ""):
-            click.echo(
-                "\nPermission denied. When mounting outside your home directory, you need to use sudo.", err=True
-            )
-            click.echo("Try again with:", err=True)
-            click.echo("\n  bin/ce admin mount-efs --use-sudo", err=True)
-    except FileNotFoundError:
-        click.echo("sshfs not found. Please install it first:", err=True)
-        click.echo("  sudo apt-get install sshfs", err=True)
-
-
-@admin.command(name="unmount-efs")
-@click.option("--local-path", default="/efs", help="Local mount point (default: /efs)")
-@click.option("--use-sudo", is_flag=True, help="Use sudo to unmount (if mounted with sudo)")
-def admin_unmount_efs(local_path: str, use_sudo: bool):
-    """Unmount the locally mounted EFS directory."""
-    if not os.path.exists(local_path):
-        click.echo(f"Mount point {local_path} does not exist")
-        return
-
-    # Check if mounted
-    try:
-        result = subprocess.run(["mount"], capture_output=True, text=True)
-        if local_path not in result.stdout:
-            click.echo(f"Not mounted at {local_path}")
-            return
-    except RuntimeError:
-        pass
-
-    # Unmount
-    umount_cmd = ["umount", local_path]
-    if use_sudo:
-        umount_cmd = ["sudo"] + umount_cmd
-
-    try:
-        subprocess.run(umount_cmd, check=True)
-        click.echo(f"Successfully unmounted {local_path}")
-    except subprocess.CalledProcessError:
-        if not use_sudo:
-            # Try fusermount -u as fallback
-            try:
-                subprocess.run(["fusermount", "-u", local_path], check=True)
-                click.echo(f"Successfully unmounted {local_path}")
-            except subprocess.CalledProcessError as e:
-                click.echo(f"Failed to unmount: {e}", err=True)
-                click.echo("If mounted with sudo, try: bin/ce admin unmount-efs --use-sudo", err=True)
-        else:
-            click.echo("Failed to unmount with sudo", err=True)

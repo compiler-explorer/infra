@@ -16,6 +16,7 @@ node_modules
 .pytest_cache
 # uv
 /.uv
+/.session-manager-plugin
 /uv.lock
 /lambda/.build_site_packages
 *.egg-info

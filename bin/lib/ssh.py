@@ -4,11 +4,15 @@ import functools
 import logging
 import os
 import shlex
+import shutil
 import subprocess
+from pathlib import Path
 
 import paramiko
 import requests
 from requests.exceptions import ConnectTimeout
+
+from lib.ssm_plugin import BUNDLED_DIR
 
 logger = logging.getLogger("ssh")
 
@@ -80,14 +84,82 @@ def ssh_target_for(instance) -> str:
     return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
 
 
-def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None):
-    logger.debug("Running remote shell on %s", instance)
+AWS_CLI_INSTALL_HELP = """aws (the AWS CLI v2) not found. Connecting over Session Manager needs it.
+Install it from: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"""
+
+# Starting a Session Manager session takes a few seconds, well over the direct path's ConnectTimeout.
+SSM_CONNECT_TIMEOUT = 30
+
+
+def find_aws_cli() -> str:
+    """Return the path to the aws CLI, or raise with install instructions if it is missing."""
+    aws = shutil.which("aws")
+    if not aws:
+        raise RuntimeError(AWS_CLI_INSTALL_HELP)
+    return aws
+
+
+def ssm_proxy_command(aws: str, instance_id: str, region: str, path: str, plugin_dir: Path = BUNDLED_DIR) -> str:
+    """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager.
+
+    The aws CLI finds session-manager-plugin on PATH, so the plugin `make ce` fetched goes first.
+    """
+    command = [
+        "env",
+        f"PATH={plugin_dir}{os.pathsep}{path}",
+        aws,
+        "ssm",
+        "start-session",
+        "--target",
+        instance_id,
+        "--document-name",
+        "AWS-StartSSHSession",
+        "--parameters",
+        "portNumber=%p",
+        "--region",
+        region,
+    ]
+    return shlex.join(command)
+
+
+def ssm_region_for(instance) -> str:
+    """The region the instance was looked up in."""
+    return instance.instance.meta.client.meta.region_name
+
+
+def ssm_target_for(instance) -> str:
+    """Session Manager addresses instances by id rather than IP."""
+    user = ssh_user_for(instance)
+    return f"{user}@{instance.instance.instance_id}"
+
+
+def ssm_ssh_command(instance, aws: str) -> list[str]:
+    """The ssh command line (without target) that reaches instance over Session Manager."""
+    proxy = ssm_proxy_command(aws, instance.instance.instance_id, ssm_region_for(instance), os.environ["PATH"])
+    base = [arg for arg in _SSH_COMMAND if not arg.startswith("-oConnectTimeout=")]
+    return base[:1] + [f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}", f"-oProxyCommand={proxy}"] + base[1:]
+
+
+def remote_shell_command(
+    instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False
+) -> str:
+    """The shell command line run_remote_shell runs."""
+    if use_ssm and use_mosh:
+        raise ValueError("mosh cannot run over Session Manager; use one or the other")
     identity_args = ["-i", identity_file] if identity_file else []
+    if use_ssm:
+        ssh_command = shlex.join(ssm_ssh_command(instance, find_aws_cli()) + identity_args)
+        return f"{ssh_command} {shlex.quote(ssm_target_for(instance))}"
     ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
         # Quoted as a whole, as the identity file path may itself need quoting.
         ssh_command = f"mosh --ssh={shlex.quote(ssh_command)}"
-    os.system(f"{ssh_command} {ssh_target_for(instance)}")
+    return f"{ssh_command} {ssh_target_for(instance)}"
+
+
+def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False):
+    logger.debug("Running remote shell on %s", instance)
+    os.system(remote_shell_command(instance, use_mosh=use_mosh, identity_file=identity_file, use_ssm=use_ssm))
 
 
 def exec_remote(instance, command, ignore_errors: bool = False, timeout: float | None = None):

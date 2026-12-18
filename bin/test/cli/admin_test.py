@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from botocore.exceptions import ClientError
-from lib.cli.admin import delete_ignoring_failures
+from click.testing import CliRunner
+from lib.cli.admin import admin, admin_login, delete_ignoring_failures
 
 
 def _raiser(code: str):
@@ -45,3 +48,22 @@ def test_non_client_errors_propagate():
 
     with pytest.raises(ValueError):
         delete_ignoring_failures("snap-1", delete)
+
+
+def test_login_rejects_ssm_with_mosh():
+    result = CliRunner().invoke(admin_login, ["--ssm", "--mosh"])
+    assert result.exit_code != 0
+    assert "--mosh cannot run over Session Manager" in result.output
+
+
+def test_removed_commands_are_gone():
+    assert not {"gotty", "mount-efs", "unmount-efs"} & set(admin.commands)
+
+
+@patch("lib.cli.admin.AdminInstance.instance")
+@patch("lib.ssh.shutil.which", return_value=None)
+def test_ssm_without_aws_cli_says_how_to_install(_which, mock_instance):
+    result = CliRunner().invoke(admin_login, ["--ssm"])
+    assert result.exit_code != 0
+    assert "AWS CLI" in result.output
+    mock_instance.assert_not_called()
