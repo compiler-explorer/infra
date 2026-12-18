@@ -593,14 +593,11 @@ resource "aws_iam_policy" "CeCiRunnerParameterAccess" {
 locals {
   ce_parameter_prefix = "arn:aws:ssm:us-east-1:052730242331:parameter/compiler-explorer"
   node_parameters = {
-    # Linux nodes (init/start.sh, lib/aws.ts in compiler-explorer). The conan node shares this
-    # role, hence its two secrets (init/start-conan.sh); it should get a role of its own.
+    # Linux nodes (init/start.sh, lib/aws.ts in compiler-explorer)
     CompilerExplorerRole = [
       "${local.ce_parameter_prefix}/logDestHost",
       "${local.ce_parameter_prefix}/logDestPort",
       "${local.ce_parameter_prefix}/sentryDsn",
-      "${local.ce_parameter_prefix}/conanproxysecret",
-      "${local.ce_parameter_prefix}/conanpwd",
     ]
     # init/start.ps1, init/start-builder.ps1, init/do-discovery.ps1
     CompilerExplorerWindowsRole = [
@@ -716,11 +713,6 @@ resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_WriteComp
 resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_CeSqsPushPop" {
   role       = aws_iam_role.CompilerExplorerRole.name
   policy_arn = aws_iam_policy.CeSqsPushPop.arn
-}
-
-resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_ScanLibraryBuildHistory" {
-  role       = aws_iam_role.CompilerExplorerRole.name
-  policy_arn = aws_iam_policy.ScanLibraryBuildHistory.arn
 }
 
 resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_ReadGooGlLinks" {
