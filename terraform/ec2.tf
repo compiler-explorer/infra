@@ -9,7 +9,7 @@ locals {
 }
 
 resource "aws_instance" "AdminNode" {
-  ami                         = "ami-0e76b49ef537405f1"
+  ami                         = "ami-0383e6daf238c5e5f"
   iam_instance_profile        = aws_iam_instance_profile.CompilerExplorerAdminNode.name
   ebs_optimized               = false
   instance_type               = "m6a.large"
