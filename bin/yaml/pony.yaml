@@ -50,6 +50,17 @@ compilers:
     ubuntu24.04:
       url: https://dl.cloudsmith.io/public/ponylang/releases/raw/versions/{{name}}/ponyc-x86-64-unknown-linux-ubuntu24.04.tar.gz
       targets:
+        - 0.78.2
+        - 0.77.2
+        - 0.76.0
+        - 0.75.0
+        - 0.74.0
+        - 0.73.0
+        - 0.72.1
+        - 0.71.0
+        - 0.70.1
+        - 0.69.1
+        - 0.68.0
         - 0.67.0
         - 0.66.0
     nightly:
