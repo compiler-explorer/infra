@@ -9,7 +9,9 @@ locals {
 }
 
 resource "aws_instance" "AdminNode" {
-  ami                         = "ami-0383e6daf238c5e5f"
+  # The image to use the next time the admin node is deliberately replaced. A change here must not replace
+  # the running node (it holds the fleet's ssh key and the Actions runner registration), hence ignore_changes.
+  ami                         = "ami-035aacbabafeef70f"
   iam_instance_profile        = aws_iam_instance_profile.CompilerExplorerAdminNode.name
   ebs_optimized               = false
   instance_type               = "m6a.large"
@@ -40,6 +42,10 @@ resource "aws_instance" "AdminNode" {
     http_tokens                 = "required"
     http_put_response_hop_limit = 1
     instance_metadata_tags      = "enabled"
+  }
+
+  lifecycle {
+    ignore_changes = [ami]
   }
 }
 
