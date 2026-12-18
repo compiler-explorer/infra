@@ -66,7 +66,9 @@ chown -R ubuntu:ubuntu /home/ubuntu/.ssh
 chown -R ubuntu:ubuntu /home/ubuntu/infra
 
 sudo -u ubuntu fish setup.fish
-sudo -u ubuntu ln -sf /home/ubuntu/infra/admin/fish_prompt.fish /home/ubuntu/.config/fish/fish_prompt.fish
+# fish only loads a prompt from the functions directory.
+sudo -u ubuntu mkdir -p /home/ubuntu/.config/fish/functions
+sudo -u ubuntu ln -sf /home/ubuntu/infra/admin/fish_prompt.fish /home/ubuntu/.config/fish/functions/fish_prompt.fish
 crontab -u ubuntu crontab.admin
 crontab crontab.root.admin
 
