@@ -76,17 +76,25 @@ packer-ce-router: config.json  ## Builds the base image for the CE router
 
 .PHONY: clean
 clean:  ## Cleans up everything
-	rm -rf $(CURDIR)/.uv $(UV_VENV) uv.lock
+	rm -rf $(CURDIR)/.uv $(UV_VENV) $(SSM_PLUGIN_DIR) uv.lock
 
 .PHONY: update-admin
 update-admin:  ## Updates the admin website
 	aws s3 sync admin/ s3://compiler-explorer/admin/ --cache-control max-age=5 --metadata-directive REPLACE
 
+SSM_PLUGIN_DIR:=$(CURDIR)/.session-manager-plugin
+SSM_PLUGIN:=$(SSM_PLUGIN_DIR)/session-manager-plugin
+
 .PHONY: ce
-ce: $(UV_BIN) $(UV_DEPS)  ## Installs and configures the python environment needed for the various admin commands
+ce: $(UV_BIN) $(UV_DEPS) $(SSM_PLUGIN)  ## Installs and configures the python environment needed for the various admin commands
 
 $(UV_DEPS): $(UV_BIN) pyproject.toml
 	$(UV_BIN) sync --no-install-project
+	@touch $@
+
+# For `ce admin login --ssm`; the pinned version lives in bin/lib/ssm_plugin.py
+$(SSM_PLUGIN): bin/lib/ssm_plugin.py | $(UV_DEPS)
+	$(UV_BIN) run python -m lib.ssm_plugin $(SSM_PLUGIN_DIR)
 	@touch $@
 
 PY_SOURCE_ROOTS:=bin/lib bin/test lambda

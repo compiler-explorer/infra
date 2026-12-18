@@ -13,7 +13,7 @@ from lib import ami_cleanup
 from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
-from lib.ssh import exec_remote_to_stdout, find_ssm_tools, run_remote_shell, ssm_proxy_command, ssm_region_for
+from lib.ssh import exec_remote_to_stdout, find_aws_cli, run_remote_shell, ssm_proxy_command, ssm_region_for
 
 
 @cli.group()
@@ -43,8 +43,8 @@ def admin_login(mosh: bool, ssm: bool, identity_file: str | None):
         raise click.UsageError("--mosh cannot run over Session Manager; drop --ssm to use mosh")
     try:
         if ssm:
-            # Fail on a missing plugin before looking anything up.
-            find_ssm_tools()
+            # Fail on a missing aws CLI before looking anything up.
+            find_aws_cli()
         run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=ssm)
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e
@@ -221,7 +221,7 @@ def admin_mount_efs(local_path: str, use_sudo: bool, ssm: bool):
     aws = None
     if ssm:
         try:
-            aws = find_ssm_tools()
+            aws = find_aws_cli()
         except RuntimeError as e:
             raise click.ClickException(str(e)) from e
     instance = AdminInstance.instance()
@@ -232,7 +232,8 @@ def admin_mount_efs(local_path: str, use_sudo: bool, ssm: bool):
     if aws:
         host = instance.instance.instance_id
         # Under sudo ssh runs as root, so point the aws CLI at the caller's config and credentials.
-        proxy_command = ssm_proxy_command(aws, host, ssm_region_for(instance), home=home_dir if use_sudo else None)
+        region = ssm_region_for(instance)
+        proxy_command = ssm_proxy_command(aws, host, region, os.environ["PATH"], home=home_dir if use_sudo else None)
     else:
         host = instance.address
 

@@ -96,9 +96,9 @@ def test_gotty_is_gone():
 
 @pytest.mark.parametrize("command", [admin_login, admin_mount_efs])
 @patch("lib.cli.admin.AdminInstance.instance")
-@patch("lib.ssh.shutil.which", side_effect=lambda name: None if name == "session-manager-plugin" else f"/bin/{name}")
-def test_ssm_without_plugin_says_how_to_install(_which, mock_instance, command):
+@patch("lib.ssh.shutil.which", return_value=None)
+def test_ssm_without_aws_cli_says_how_to_install(_which, mock_instance, command):
     result = CliRunner().invoke(command, ["--ssm"])
     assert result.exit_code != 0
-    assert "session-manager-plugin not found" in result.output
+    assert "AWS CLI" in result.output
     mock_instance.assert_not_called()

@@ -26,14 +26,11 @@ Both use your ssh key (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE` to `login` fo
 log in as `ubuntu`.
 
 By default they connect to the node's public IP on port 22. Add `--ssm` to go through AWS Session Manager instead,
-addressing the node by instance id; your normal AWS credentials authorise the session. This needs the AWS CLI v2
-and the Session Manager plugin on your machine:
-
-- AWS CLI v2: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html
-- Session Manager plugin: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html
-  (Ubuntu/Debian: install the `.deb` from that page; macOS: `brew install --cask session-manager-plugin`)
-
-`ce` says how to install the plugin if it's missing.
+addressing the node by instance id; your normal AWS credentials authorise the session. `make ce` fetches a pinned,
+checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce` uses that copy, so there's
+nothing to install by hand except the AWS CLI v2 itself
+(https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The plugin version and checksums live
+in `bin/lib/ssm_plugin.py`.
 
 `--mosh` only works on the direct path (mosh needs its own UDP ports, which Session Manager can't carry), so
 `--ssm --mosh` is an error. Once the admin node's inbound ports close, mosh goes away.

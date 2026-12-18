@@ -2,6 +2,7 @@
 
 import shlex
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -9,15 +10,15 @@ import pytest
 from lib.ssh import (
     DEFAULT_SSH_USER,
     SSM_CONNECT_TIMEOUT,
-    SSM_PLUGIN,
     exec_remote,
-    find_ssm_tools,
+    find_aws_cli,
     remote_shell_command,
     run_remote_shell,
     ssh_target_for,
     ssh_user_for,
     ssm_proxy_command,
 )
+from lib.ssm_plugin import BUNDLED_DIR
 
 
 class FakeInstance:
@@ -138,7 +139,10 @@ class FakeSsmInstance(FakeInstance):
 
 
 def test_ssm_proxy_command():
-    assert shlex.split(ssm_proxy_command("/usr/bin/aws", "i-123", "us-east-1")) == [
+    command = ssm_proxy_command("/usr/bin/aws", "i-123", "us-east-1", "/usr/bin:/bin", plugin_dir=Path("/repo/.smp"))
+    assert shlex.split(command) == [
+        "env",
+        "PATH=/repo/.smp:/usr/bin:/bin",
         "/usr/bin/aws",
         "ssm",
         "start-session",
@@ -153,13 +157,19 @@ def test_ssm_proxy_command():
     ]
 
 
+def test_ssm_proxy_command_defaults_to_bundled_plugin():
+    args = shlex.split(ssm_proxy_command("/usr/bin/aws", "i-123", "us-east-1", "/bin"))
+    assert args[1] == f"PATH={BUNDLED_DIR}:/bin"
+
+
 def test_ssm_proxy_command_with_home_sets_it_for_aws():
-    args = shlex.split(ssm_proxy_command("/opt/aws cli/aws", "i-123", "us-east-1", home="/home/me"))
-    assert args[:3] == ["env", "HOME=/home/me", "/opt/aws cli/aws"]
+    args = shlex.split(ssm_proxy_command("/opt/aws cli/aws", "i-123", "us-east-1", "/bin", home="/home/me"))
+    assert args[2:4] == ["HOME=/home/me", "/opt/aws cli/aws"]
 
 
-@patch("lib.ssh.find_ssm_tools", return_value="/usr/bin/aws")
-def test_remote_shell_command_over_ssm(_tools):
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_remote_shell_command_over_ssm(_aws):
     args = shlex.split(remote_shell_command(FakeSsmInstance(), identity_file="/keys/my key", use_ssm=True))
     assert args[0] == "ssh"
     assert args[-1] == "ubuntu@i-0123456789abcdef0"
@@ -169,7 +179,7 @@ def test_remote_shell_command_over_ssm(_tools):
     proxy = [arg for arg in args if arg.startswith("-oProxyCommand=")]
     assert len(proxy) == 1
     assert shlex.split(proxy[0].removeprefix("-oProxyCommand=")) == shlex.split(
-        ssm_proxy_command("/usr/bin/aws", "i-0123456789abcdef0", "us-east-1")
+        ssm_proxy_command("/usr/bin/aws", "i-0123456789abcdef0", "us-east-1", "/usr/bin")
     )
 
 
@@ -186,19 +196,12 @@ def test_remote_shell_command_rejects_mosh_over_ssm():
         remote_shell_command(FakeSsmInstance(), use_mosh=True, use_ssm=True)
 
 
-@patch("lib.ssh.shutil.which", side_effect=lambda name: None if name == SSM_PLUGIN else f"/usr/bin/{name}")
-def test_find_ssm_tools_explains_missing_plugin(_which):
-    with pytest.raises(RuntimeError, match="session-manager-plugin not found") as e:
-        find_ssm_tools()
-    assert "docs.aws.amazon.com" in str(e.value)
-
-
 @patch("lib.ssh.shutil.which", return_value=None)
-def test_find_ssm_tools_explains_missing_aws_cli(_which):
+def test_find_aws_cli_explains_missing_aws_cli(_which):
     with pytest.raises(RuntimeError, match="AWS CLI"):
-        find_ssm_tools()
+        find_aws_cli()
 
 
-@patch("lib.ssh.shutil.which", side_effect=lambda name: f"/usr/bin/{name}")
-def test_find_ssm_tools_returns_aws_path(_which):
-    assert find_ssm_tools() == "/usr/bin/aws"
+@patch("lib.ssh.shutil.which", return_value="/usr/bin/aws")
+def test_find_aws_cli_returns_path(_which):
+    assert find_aws_cli() == "/usr/bin/aws"

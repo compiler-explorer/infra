@@ -6,10 +6,13 @@ import os
 import shlex
 import shutil
 import subprocess
+from pathlib import Path
 
 import paramiko
 import requests
 from requests.exceptions import ConnectTimeout
+
+from lib.ssm_plugin import BUNDLED_DIR
 
 logger = logging.getLogger("ssh")
 
@@ -81,15 +84,6 @@ def ssh_target_for(instance) -> str:
     return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
 
 
-SSM_PLUGIN = "session-manager-plugin"
-SSM_PLUGIN_INSTALL_HELP = f"""{SSM_PLUGIN} not found. Connecting over Session Manager needs it, and the AWS CLI v2.
-Install it from:
-  https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html
-For example:
-  Ubuntu/Debian: curl -o /tmp/session-manager-plugin.deb \\
-                   https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
-                 sudo dpkg -i /tmp/session-manager-plugin.deb
-  macOS:         brew install --cask session-manager-plugin"""
 AWS_CLI_INSTALL_HELP = """aws (the AWS CLI v2) not found. Connecting over Session Manager needs it.
 Install it from: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"""
 
@@ -97,22 +91,28 @@ Install it from: https://docs.aws.amazon.com/cli/latest/userguide/getting-starte
 SSM_CONNECT_TIMEOUT = 30
 
 
-def find_ssm_tools() -> str:
-    """Return the path to the aws CLI, or raise with install instructions if it or the plugin is missing."""
+def find_aws_cli() -> str:
+    """Return the path to the aws CLI, or raise with install instructions if it is missing."""
     aws = shutil.which("aws")
     if not aws:
         raise RuntimeError(AWS_CLI_INSTALL_HELP)
-    if not shutil.which(SSM_PLUGIN):
-        raise RuntimeError(SSM_PLUGIN_INSTALL_HELP)
     return aws
 
 
-def ssm_proxy_command(aws: str, instance_id: str, region: str, home: str | None = None) -> str:
+def ssm_proxy_command(
+    aws: str, instance_id: str, region: str, path: str, home: str | None = None, plugin_dir: Path = BUNDLED_DIR
+) -> str:
     """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager.
 
+    The aws CLI finds session-manager-plugin on PATH, so the plugin `make ce` fetched goes first.
     home sets HOME for the aws CLI, so it finds the caller's credentials when ssh runs under sudo.
     """
+    env = [f"PATH={plugin_dir}{os.pathsep}{path}"]
+    if home:
+        env.append(f"HOME={home}")
     command = [
+        "env",
+        *env,
         aws,
         "ssm",
         "start-session",
@@ -125,8 +125,6 @@ def ssm_proxy_command(aws: str, instance_id: str, region: str, home: str | None 
         "--region",
         region,
     ]
-    if home:
-        command = ["env", f"HOME={home}"] + command
     return shlex.join(command)
 
 
@@ -137,12 +135,13 @@ def ssm_region_for(instance) -> str:
 
 def ssm_target_for(instance) -> str:
     """Session Manager addresses instances by id rather than IP."""
-    return f"{ssh_user_for(instance)}@{instance.instance.instance_id}"
+    user = ssh_user_for(instance)
+    return f"{user}@{instance.instance.instance_id}"
 
 
 def ssm_ssh_command(instance, aws: str) -> list[str]:
     """The ssh command line (without target) that reaches instance over Session Manager."""
-    proxy = ssm_proxy_command(aws, instance.instance.instance_id, ssm_region_for(instance))
+    proxy = ssm_proxy_command(aws, instance.instance.instance_id, ssm_region_for(instance), os.environ["PATH"])
     base = [arg for arg in _SSH_COMMAND if not arg.startswith("-oConnectTimeout=")]
     return base[:1] + [f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}", f"-oProxyCommand={proxy}"] + base[1:]
 
@@ -155,7 +154,7 @@ def remote_shell_command(
         raise ValueError("mosh cannot run over Session Manager; use one or the other")
     identity_args = ["-i", identity_file] if identity_file else []
     if use_ssm:
-        ssh_command = shlex.join(ssm_ssh_command(instance, find_ssm_tools()) + identity_args)
+        ssh_command = shlex.join(ssm_ssh_command(instance, find_aws_cli()) + identity_args)
         return f"{ssh_command} {shlex.quote(ssm_target_for(instance))}"
     ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
