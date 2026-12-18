@@ -10,7 +10,7 @@ locals {
   winprod_image_id        = "ami-097d27b7157bf04ef"
   winstaging_image_id     = "ami-097d27b7157bf04ef"
   wintest_image_id        = local.winstaging_image_id
-  ce_router_image_id      = "ami-08b2577033ad9e522"
+  ce_router_image_id      = "ami-061a77f1cd66b80c9"
 
   launch_templates = {
     prod = {
