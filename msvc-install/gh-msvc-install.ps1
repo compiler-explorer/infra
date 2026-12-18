@@ -32,7 +32,7 @@ function Install
     Write-Host "Installating in : $full_install_root"
     # The VCTools workload is only here for cpfe.dll (see ZipAndUploadEdgFrontend): its required dependencies include
     # the IDE language service package that ships it, which none of the components below pull in.
-    Start-Process -Wait -FilePath "$installer" -ArgumentList @("--quiet",
+    $process = Start-Process -Wait -PassThru -FilePath "$installer" -ArgumentList @("--quiet", "--wait",
         "--installPath", "$full_install_root",
         "--add", "Microsoft.VisualStudio.Workload.VCTools",
         "--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
@@ -40,6 +40,12 @@ function Install
         "--add", "Microsoft.VisualStudio.Component.VC.Tools.ARM",
         "--add", "Microsoft.VisualStudio.Component.VC.ASAN"
     )
+    # 3010 is success with a reboot pending, which a runner that's about to be thrown away never needs
+    if ($process.ExitCode -notin 0, 3010)
+    {
+        Get-ChildItem -Path $Env:TEMP -Filter "dd_*_errors.log" | Get-Content
+        throw "The Visual Studio installer failed with exit code $($process.ExitCode)"
+    }
 }
 
 # cl.exe /BE checks the source with the EDG frontend, cpfe.dll, which Visual Studio ships with the IDE in
@@ -55,7 +61,10 @@ function ZipAndUploadEdgFrontend
     $vcpackages = "$full_install_root/Common7/IDE/VC/vcpackages"
     if (!(Test-Path -Path "$vcpackages/cpfe.dll") -or !(Test-Path -Path "$vcpackages/1033/cpfeui.dll"))
     {
-        Write-Warning "No EDG frontend in this install, not packaging one"
+        $instance = & "${Env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -path $full_install_root -include packages -format json | ConvertFrom-Json
+        $languageService = $instance.packages | Where-Object { $_.id -eq "Microsoft.VisualStudio.VC.Ide.LanguageService" }
+        $state = if ($languageService) { "is installed ($($languageService.version))" } else { "isn't installed" }
+        Write-Warning "No EDG frontend in this install, not packaging one. Microsoft.VisualStudio.VC.Ide.LanguageService, which ships it, $state"
         return
     }
 
