@@ -4,6 +4,7 @@ import functools
 import logging
 import os
 import shlex
+import shutil
 import subprocess
 
 import paramiko
@@ -80,14 +81,92 @@ def ssh_target_for(instance) -> str:
     return f"{ssh_user_for(instance)}@{ssh_address_for(instance)}"
 
 
-def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None):
-    logger.debug("Running remote shell on %s", instance)
+SSM_PLUGIN = "session-manager-plugin"
+SSM_PLUGIN_INSTALL_HELP = f"""{SSM_PLUGIN} not found. Connecting over Session Manager needs it, and the AWS CLI v2.
+Install it from:
+  https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html
+For example:
+  Ubuntu/Debian: curl -o /tmp/session-manager-plugin.deb \\
+                   https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+                 sudo dpkg -i /tmp/session-manager-plugin.deb
+  macOS:         brew install --cask session-manager-plugin"""
+AWS_CLI_INSTALL_HELP = """aws (the AWS CLI v2) not found. Connecting over Session Manager needs it.
+Install it from: https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html"""
+
+# Starting a Session Manager session takes a few seconds, well over the direct path's ConnectTimeout.
+SSM_CONNECT_TIMEOUT = 30
+
+
+def find_ssm_tools() -> str:
+    """Return the path to the aws CLI, or raise with install instructions if it or the plugin is missing."""
+    aws = shutil.which("aws")
+    if not aws:
+        raise RuntimeError(AWS_CLI_INSTALL_HELP)
+    if not shutil.which(SSM_PLUGIN):
+        raise RuntimeError(SSM_PLUGIN_INSTALL_HELP)
+    return aws
+
+
+def ssm_proxy_command(aws: str, instance_id: str, region: str, home: str | None = None) -> str:
+    """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager.
+
+    home sets HOME for the aws CLI, so it finds the caller's credentials when ssh runs under sudo.
+    """
+    command = [
+        aws,
+        "ssm",
+        "start-session",
+        "--target",
+        instance_id,
+        "--document-name",
+        "AWS-StartSSHSession",
+        "--parameters",
+        "portNumber=%p",
+        "--region",
+        region,
+    ]
+    if home:
+        command = ["env", f"HOME={home}"] + command
+    return shlex.join(command)
+
+
+def ssm_region_for(instance) -> str:
+    """The region the instance was looked up in."""
+    return instance.instance.meta.client.meta.region_name
+
+
+def ssm_target_for(instance) -> str:
+    """Session Manager addresses instances by id rather than IP."""
+    return f"{ssh_user_for(instance)}@{instance.instance.instance_id}"
+
+
+def ssm_ssh_command(instance, aws: str) -> list[str]:
+    """The ssh command line (without target) that reaches instance over Session Manager."""
+    proxy = ssm_proxy_command(aws, instance.instance.instance_id, ssm_region_for(instance))
+    base = [arg for arg in _SSH_COMMAND if not arg.startswith("-oConnectTimeout=")]
+    return base[:1] + [f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}", f"-oProxyCommand={proxy}"] + base[1:]
+
+
+def remote_shell_command(
+    instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False
+) -> str:
+    """The shell command line run_remote_shell runs."""
+    if use_ssm and use_mosh:
+        raise ValueError("mosh cannot run over Session Manager; use one or the other")
     identity_args = ["-i", identity_file] if identity_file else []
+    if use_ssm:
+        ssh_command = shlex.join(ssm_ssh_command(instance, find_ssm_tools()) + identity_args)
+        return f"{ssh_command} {shlex.quote(ssm_target_for(instance))}"
     ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
         # Quoted as a whole, as the identity file path may itself need quoting.
         ssh_command = f"mosh --ssh={shlex.quote(ssh_command)}"
-    os.system(f"{ssh_command} {ssh_target_for(instance)}")
+    return f"{ssh_command} {ssh_target_for(instance)}"
+
+
+def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False):
+    logger.debug("Running remote shell on %s", instance)
+    os.system(remote_shell_command(instance, use_mosh=use_mosh, identity_file=identity_file, use_ssm=use_ssm))
 
 
 def exec_remote(instance, command, ignore_errors: bool = False, timeout: float | None = None):

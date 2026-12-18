@@ -4,7 +4,7 @@ import datetime
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 import click
 from botocore.exceptions import ClientError
@@ -13,7 +13,7 @@ from lib import ami_cleanup
 from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
-from lib.ssh import exec_remote_to_stdout, run_remote_shell
+from lib.ssh import exec_remote_to_stdout, find_ssm_tools, run_remote_shell, ssm_proxy_command, ssm_region_for
 
 
 @cli.group()
@@ -23,8 +23,12 @@ def admin():
     """
 
 
+_SSM_HELP = "Connect over AWS Session Manager (by instance id) instead of ssh to the public IP"
+
+
 @admin.command(name="login")
-@click.option("--mosh/--ssh", help="Use mosh to connect")
+@click.option("--mosh/--ssh", help="Use mosh to connect (direct path only; not with --ssm)")
+@click.option("--ssm", is_flag=True, help=_SSM_HELP)
 @click.option(
     "-i",
     "--identity-file",
@@ -33,9 +37,17 @@ def admin():
     type=click.Path(exists=True, dir_okay=False),
     help="Private key to log in with",
 )
-def admin_login(mosh: bool, identity_file: str | None):
+def admin_login(mosh: bool, ssm: bool, identity_file: str | None):
     """Log in to the administrative instance."""
-    run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file)
+    if ssm and mosh:
+        raise click.UsageError("--mosh cannot run over Session Manager; drop --ssm to use mosh")
+    try:
+        if ssm:
+            # Fail on a missing plugin before looking anything up.
+            find_ssm_tools()
+        run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=ssm)
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
 
 
 @admin.command(name="exec")
@@ -49,15 +61,6 @@ def admin_exec(command: list[str]):
 def admin_info():
     """Shows address of the admin instance."""
     click.echo(f"Admin instance is at: {AdminInstance.instance().address}")
-
-
-@admin.command(name="gotty")
-def admin_gotty():
-    """Runs gotty on the admin instance to allow external viewers to watch the tmux session."""
-    instance = AdminInstance.instance()
-    port = 5986  # happens to be open in the firewall...
-    click.echo(f"Will be PUBLICLY accessible at: http://{instance.address}:{port}...")
-    exec_remote_to_stdout(instance, ["./gotty", "--port", str(port), "tmux", "attach"])
 
 
 _GONE_ERROR_CODES = {"InvalidAMIID.Unavailable", "InvalidAMIID.NotFound", "InvalidSnapshot.NotFound"}
@@ -174,13 +177,64 @@ def admin_cleanup(dry_run: bool, min_age_days: int):
     click.echo("done")
 
 
+def sshfs_command(
+    remote: str,
+    local_path: str,
+    use_sudo: bool,
+    home: str,
+    environ: Mapping[str, str],
+    proxy_command: str | None = None,
+) -> list[str]:
+    """The sshfs command line that mounts remote (user@host:path) read-only at local_path."""
+    if use_sudo:
+        # When using sudo, tell SSH to use the current user's known_hosts file
+        sshfs_options = (
+            f"ro,"
+            f"reconnect,ServerAliveInterval=120,ServerAliveCountMax=3,"
+            f"StrictHostKeyChecking=accept-new,UserKnownHostsFile={home}/.ssh/known_hosts,allow_other"
+        )
+    else:
+        sshfs_options = "ro,reconnect,ServerAliveInterval=120,ServerAliveCountMax=3"
+
+    command = ["sshfs", remote, local_path, "-o", sshfs_options]
+    if proxy_command:
+        command += ["-o", f"ProxyCommand={proxy_command}"]
+
+    if use_sudo:
+        # Preserve the SSH agent socket, and for Session Manager the caller's AWS settings
+        preserve = [name for name in sorted(environ) if name == "SSH_AUTH_SOCK"]
+        if proxy_command:
+            preserve += [name for name in sorted(environ) if name.startswith("AWS_")]
+        sudo_cmd = ["sudo"]
+        if preserve:
+            sudo_cmd.append(f"--preserve-env={','.join(preserve)}")
+        command = sudo_cmd + command
+    return command
+
+
 @admin.command(name="mount-efs")
 @click.option("--local-path", default="/efs", help="Local mount point (default: /efs)")
 @click.option("--use-sudo", is_flag=True, help="Use sudo to mount (required for paths outside home directory)")
-def admin_mount_efs(local_path: str, use_sudo: bool):
+@click.option("--ssm", is_flag=True, help=_SSM_HELP)
+def admin_mount_efs(local_path: str, use_sudo: bool, ssm: bool):
     """Mount the admin node's /efs directory locally via sshfs."""
+    aws = None
+    if ssm:
+        try:
+            aws = find_ssm_tools()
+        except RuntimeError as e:
+            raise click.ClickException(str(e)) from e
     instance = AdminInstance.instance()
     remote_path = "/efs"
+    home_dir = os.path.expanduser("~")
+
+    proxy_command = None
+    if aws:
+        host = instance.instance.instance_id
+        # Under sudo ssh runs as root, so point the aws CLI at the caller's config and credentials.
+        proxy_command = ssm_proxy_command(aws, host, ssm_region_for(instance), home=home_dir if use_sudo else None)
+    else:
+        host = instance.address
 
     # Check if local mount point exists
     if not os.path.exists(local_path):
@@ -193,7 +247,7 @@ def admin_mount_efs(local_path: str, use_sudo: bool):
     # Check if already mounted
     try:
         result = subprocess.run(["mount"], capture_output=True, text=True)
-        if f"{instance.address}:{remote_path}" in result.stdout:
+        if f"{host}:{remote_path}" in result.stdout:
             click.echo(f"Already mounted at {local_path}")
             return
     except RuntimeError:
@@ -210,35 +264,11 @@ def admin_mount_efs(local_path: str, use_sudo: bool):
         pass
 
     # Mount via sshfs (readonly)
-    # Build sshfs options
-    if use_sudo:
-        # When using sudo, tell SSH to use the current user's known_hosts file
-        home_dir = os.path.expanduser("~")
-        known_hosts = f"{home_dir}/.ssh/known_hosts"
-        sshfs_options = (
-            f"ro,"
-            f"reconnect,ServerAliveInterval=120,ServerAliveCountMax=3,"
-            f"StrictHostKeyChecking=accept-new,UserKnownHostsFile={known_hosts},allow_other"
-        )
-    else:
-        sshfs_options = "ro,reconnect,ServerAliveInterval=120,ServerAliveCountMax=3"
+    sshfs_cmd = sshfs_command(
+        f"ubuntu@{host}:{remote_path}", local_path, use_sudo, home_dir, os.environ, proxy_command=proxy_command
+    )
 
-    sshfs_cmd = [
-        "sshfs",
-        f"ubuntu@{instance.address}:{remote_path}",
-        local_path,
-        "-o",
-        sshfs_options,
-    ]
-
-    if use_sudo:
-        # Preserve SSH agent socket when using sudo
-        sudo_cmd = ["sudo"]
-        if "SSH_AUTH_SOCK" in os.environ:
-            sudo_cmd.extend(["--preserve-env=SSH_AUTH_SOCK"])
-        sshfs_cmd = sudo_cmd + sshfs_cmd
-
-    click.echo(f"Mounting {instance.address}:{remote_path} to {local_path}...")
+    click.echo(f"Mounting {host}:{remote_path} to {local_path}...")
     try:
         result = subprocess.run(sshfs_cmd, capture_output=True, text=True)
         if result.returncode == 0:
@@ -256,7 +286,7 @@ def admin_mount_efs(local_path: str, use_sudo: bool):
                 "\nPermission denied. When mounting outside your home directory, you need to use sudo.", err=True
             )
             click.echo("Try again with:", err=True)
-            click.echo("\n  bin/ce admin mount-efs --use-sudo", err=True)
+            click.echo(f"\n  bin/ce admin mount-efs --use-sudo{' --ssm' if ssm else ''}", err=True)
     except FileNotFoundError:
         click.echo("sshfs not found. Please install it first:", err=True)
         click.echo("  sudo apt-get install sshfs", err=True)
