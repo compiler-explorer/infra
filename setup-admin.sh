@@ -5,14 +5,24 @@ set -exuo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${DIR}"
 
-if [[ "$1" != "--updated" ]]; then
+if [[ "${1:-}" != "--updated" ]]; then
   sudo -u ubuntu git -C "${DIR}" pull
   pwd
   exec bash "${BASH_SOURCE[0]}" --updated
   exit 0
 fi
 
-env EXTRA_NFS_ARGS="" INSTALL_TYPE="admin" "${DIR}/setup-common.sh"
+# setup-common.sh expects the checkout at /infra, as on every other image.
+ln -sfn "${DIR}" /infra
+
+# The install type is the first argument; setup-common.sh ignores INSTALL_TYPE in the environment.
+env EXTRA_NFS_ARGS="" "${DIR}/setup-common.sh" admin
+
+# Installs and builds write to /opt/compiler-explorer and its neighbours, which live on EFS.
+if ! grep -q " /opt nfs" /etc/fstab; then
+  echo "fs-db4c8192.efs.us-east-1.amazonaws.com:/ /opt nfs nfsvers=4.1,rsize=1048576,wsize=1048576,hard,timeo=600,retrans=2,noresvport 0 0" >>/etc/fstab
+fi
+mount -a
 
 # python3.8 is not in noble's repos; deadsnakes provides it (as on the build/runner nodes).
 apt-get -y install software-properties-common
@@ -41,9 +51,6 @@ chsh ubuntu -s /usr/bin/fish
 
 cd /home/ubuntu/infra
 
-# Setup the fish prompt
-ln -sf admin/fish_prompt.fish ~/.config/fish/fish_prompt.fish
-
 # No ssh key is installed here: this script also runs inside the packer build, and a key made
 # there would be baked into the image. The node's key is made on the node itself and never
 # leaves it; run init-admin-ssh-key.sh once after first boot.
@@ -58,7 +65,12 @@ chown -R ubuntu:ubuntu /home/ubuntu/.ssh
 chown -R ubuntu:ubuntu /home/ubuntu/infra
 
 sudo -u ubuntu fish setup.fish
+sudo -u ubuntu ln -sf /home/ubuntu/infra/admin/fish_prompt.fish /home/ubuntu/.config/fish/fish_prompt.fish
 crontab -u ubuntu crontab.admin
+crontab crontab.root.admin
+
+# The `ce` tools and their python environment, which cron jobs and Actions jobs both use.
+sudo -u ubuntu make -C /home/ubuntu/infra ce
 
 # GitHub Actions runner software for the "admin" label (deploy checks, compiler discovery, nightly
 # installs). Only the software goes in the image: registering needs a short-lived token and
