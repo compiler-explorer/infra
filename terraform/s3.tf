@@ -289,10 +289,12 @@ resource "aws_s3_bucket_lifecycle_configuration" "storage-godbolt-org" {
     }
   }
   rule {
-    # Covers compiler-info-cache/ and compiler-info-wincache/. Only dead versions
-    # expire: current entries stay, since re-probing every compiler is slow. This is
-    # deliberately not bucket-wide, because versioning is the only undelete for the
-    # short links in state/ and the Quick Bench results in bench/.
+    # This bucket is versioned, so overwriting or deleting a file keeps the old copy.
+    # This rule deletes those old copies 7 days after they are replaced, but only under
+    # compiler-info-cache/ and compiler-info-wincache/. The current files are never
+    # touched. We keep old copies everywhere else in the bucket, because they are the
+    # only way to undo an accidental delete of a short link (state/) or a Quick Bench
+    # result (bench/).
     id     = "Remove old compiler info versions"
     status = "Enabled"
     expiration {
