@@ -47,6 +47,13 @@ apt-get -y install \
     lvm2 rsyslog
 apt-get -y autoremove
 
+# Keep the kernel TLS module out, as setup-common.sh does for the other images (see the note
+# there). This script does not run setup-common.sh, so it needs its own copy.
+echo 'install tls /bin/false' >/etc/modprobe.d/ce-disable-tls.conf
+if command -v update-initramfs >/dev/null; then
+    update-initramfs -u
+fi
+
 # Install AWS CLI v2 (system pip is PEP 668-restricted on noble)
 pushd /tmp
 curl -sL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
