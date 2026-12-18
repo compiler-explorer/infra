@@ -9,4 +9,4 @@ compilers:
       check_exe: bin/wl -v
       check_stderr_on_stdout: true
       targets:
-        - 0.2.0
+        - 0.3.1
