@@ -38,6 +38,7 @@ apt -y install \
   jq \
   libc6-dev-i386 \
   m4 \
+  make \
   mosh \
   python3 \
   python3-venv \
