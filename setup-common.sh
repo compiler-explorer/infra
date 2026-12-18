@@ -100,6 +100,18 @@ sysctl -p /etc/sysctl.d/99-ce-core-pattern.conf
 echo 'kernel.perf_event_paranoid=4' >/etc/sysctl.d/99-ce-perf-paranoid.conf
 sysctl -p /etc/sysctl.d/99-ce-perf-paranoid.conf
 
+# Keep the kernel TLS module out. Nothing here uses it, but Ubuntu loads it at boot and any process,
+# including one inside nsjail, can then attach it to a socket: kernel attack surface for no benefit
+# (CVE-2026-145930). `install` rather than `blacklist`, as the module is also pulled in as a
+# dependency (of bonding, for one), which `blacklist` does not stop. The file is copied into the
+# initramfs too, in case the module is loaded from there.
+# init/start.sh checks this at start-up.
+echo 'install tls /bin/false' >/etc/modprobe.d/ce-disable-tls.conf
+if command -v update-initramfs >/dev/null; then
+    update-initramfs -u
+fi
+modprobe -r bonding tls 2>/dev/null || true
+
 # This returns amd64 or arm64
 ARCH=$(dpkg --print-architecture)
 

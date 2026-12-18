@@ -202,6 +202,16 @@ check_sandbox_preconditions() {
         failed=1
     fi
 
+    if grep -q '^tls ' /proc/modules; then
+        echo "Sandbox precondition failed: the tls kernel module is loaded"
+        failed=1
+    fi
+
+    if [[ "$(modprobe --show-depends tls 2>/dev/null | tail -n 1)" != 'install /bin/false'* ]]; then
+        echo "Sandbox precondition failed: the tls kernel module is not blocked from loading"
+        failed=1
+    fi
+
     if ! cmp -s "${PWD}/init/auto.cefs.sub" /etc/auto.cefs.sub; then
         echo "Sandbox precondition failed: /etc/auto.cefs.sub differs from init/auto.cefs.sub"
         failed=1
