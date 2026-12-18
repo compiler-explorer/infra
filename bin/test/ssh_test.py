@@ -162,11 +162,6 @@ def test_ssm_proxy_command_defaults_to_bundled_plugin():
     assert args[1] == f"PATH={BUNDLED_DIR}:/bin"
 
 
-def test_ssm_proxy_command_with_home_sets_it_for_aws():
-    args = shlex.split(ssm_proxy_command("/opt/aws cli/aws", "i-123", "us-east-1", "/bin", home="/home/me"))
-    assert args[2:4] == ["HOME=/home/me", "/opt/aws cli/aws"]
-
-
 @patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
 @patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
 def test_remote_shell_command_over_ssm(_aws):

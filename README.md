@@ -21,11 +21,10 @@ More info can be found [here](https://github.com/compiler-explorer/infra/blob/ma
 
 # Logging in to the admin node
 
-`ce admin login` opens a shell on the admin node, and `ce admin mount-efs` mounts its `/efs` read-only with sshfs.
-Both use your ssh key (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE` to `login` for one that isn't in your agent) and
-log in as `ubuntu`.
+`ce admin login` opens a shell on the admin node. It uses your ssh key (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE`
+for one that isn't in your agent) and logs in as `ubuntu`.
 
-By default they connect to the node's public IP on port 22. Add `--ssm` to go through AWS Session Manager instead,
+By default it connects to the node's public IP on port 22. Add `--ssm` to go through AWS Session Manager instead,
 addressing the node by instance id; your normal AWS credentials authorise the session. `make ce` fetches a pinned,
 checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce` uses that copy, so there's
 nothing to install by hand except the AWS CLI v2 itself

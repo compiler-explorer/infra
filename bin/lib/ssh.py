@@ -99,20 +99,14 @@ def find_aws_cli() -> str:
     return aws
 
 
-def ssm_proxy_command(
-    aws: str, instance_id: str, region: str, path: str, home: str | None = None, plugin_dir: Path = BUNDLED_DIR
-) -> str:
+def ssm_proxy_command(aws: str, instance_id: str, region: str, path: str, plugin_dir: Path = BUNDLED_DIR) -> str:
     """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager.
 
     The aws CLI finds session-manager-plugin on PATH, so the plugin `make ce` fetched goes first.
-    home sets HOME for the aws CLI, so it finds the caller's credentials when ssh runs under sudo.
     """
-    env = [f"PATH={plugin_dir}{os.pathsep}{path}"]
-    if home:
-        env.append(f"HOME={home}")
     command = [
         "env",
-        *env,
+        f"PATH={plugin_dir}{os.pathsep}{path}",
         aws,
         "ssm",
         "start-session",
