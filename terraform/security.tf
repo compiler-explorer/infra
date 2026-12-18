@@ -266,6 +266,20 @@ resource "aws_iam_role" "CompilerExplorerWindowsRole" {
   assume_role_policy = data.aws_iam_policy_document.InstanceAssumeRolePolicy.json
 }
 
+# The conan and SMB servers used to share the compile nodes' role. They run no user code and need
+# far less, and the compile nodes should not be able to read the conan server's secrets.
+resource "aws_iam_role" "CeConanRole" {
+  name               = "CeConanRole"
+  description        = "Conan server role"
+  assume_role_policy = data.aws_iam_policy_document.InstanceAssumeRolePolicy.json
+}
+
+resource "aws_iam_role" "CeSmbServerRole" {
+  name               = "CeSmbServerRole"
+  description        = "SMB server role"
+  assume_role_policy = data.aws_iam_policy_document.InstanceAssumeRolePolicy.json
+}
+
 resource "aws_iam_role" "CeRouterRole" {
   name               = "CeRouterRole"
   description        = "CE Router instances role"
@@ -598,6 +612,11 @@ locals {
       "${local.ce_parameter_prefix}/smbserverStaging",
       "${local.ce_parameter_prefix}/smbserverTest",
     ]
+    # init/start-conan.sh
+    CeConanRole = [
+      "${local.ce_parameter_prefix}/conanproxysecret",
+      "${local.ce_parameter_prefix}/conanpwd",
+    ]
     # init/start-router.sh, and ce-router's active colour lookup per environment
     CeRouterRole = [
       "${local.ce_parameter_prefix}/logDestHostRouter",
@@ -634,6 +653,13 @@ resource "aws_iam_role_policy_attachment" "NodeParameterAccess" {
   for_each   = local.node_parameters
   role       = each.key
   policy_arn = aws_iam_policy.NodeParameterAccess[each.key].arn
+  # The roles are named by key, not by reference, so say that they must exist first.
+  depends_on = [
+    aws_iam_role.CompilerExplorerRole,
+    aws_iam_role.CompilerExplorerWindowsRole,
+    aws_iam_role.CeRouterRole,
+    aws_iam_role.CeConanRole,
+  ]
 }
 
 data "aws_iam_policy_document" "ReadS3Minimal" {
@@ -704,6 +730,38 @@ resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_ReadGooGl
 
 resource "aws_iam_role_policy_attachment" "CompilerExplorerRole_attach_AmazonSSMManagedInstanceCore" {
   role       = aws_iam_role.CompilerExplorerRole.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+// Conan server: its two secrets (start-up), the library build history it serves (conanproxy), and
+// Session Manager. The SMB server only needs Session Manager.
+resource "aws_iam_instance_profile" "CeConanRole" {
+  name = "CeConanRole"
+  role = aws_iam_role.CeConanRole.name
+}
+
+resource "aws_iam_role_policy_attachment" "CeConanRole_attach_AccessCeParams" {
+  role       = aws_iam_role.CeConanRole.name
+  policy_arn = aws_iam_policy.AccessCeParams.arn
+}
+
+resource "aws_iam_role_policy_attachment" "CeConanRole_attach_ScanLibraryBuildHistory" {
+  role       = aws_iam_role.CeConanRole.name
+  policy_arn = aws_iam_policy.ScanLibraryBuildHistory.arn
+}
+
+resource "aws_iam_role_policy_attachment" "CeConanRole_attach_AmazonSSMManagedInstanceCore" {
+  role       = aws_iam_role.CeConanRole.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_instance_profile" "CeSmbServerRole" {
+  name = "CeSmbServerRole"
+  role = aws_iam_role.CeSmbServerRole.name
+}
+
+resource "aws_iam_role_policy_attachment" "CeSmbServerRole_attach_AmazonSSMManagedInstanceCore" {
+  role       = aws_iam_role.CeSmbServerRole.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 

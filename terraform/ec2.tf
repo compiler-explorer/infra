@@ -51,7 +51,7 @@ resource "aws_instance" "AdminNode" {
 
 resource "aws_instance" "ConanNode" {
   ami                         = local.conan_image_id
-  iam_instance_profile        = aws_iam_instance_profile.CompilerExplorerRole.name
+  iam_instance_profile        = aws_iam_instance_profile.CeConanRole.name
   ebs_optimized               = false
   instance_type               = "t3a.small"
   monitoring                  = false
@@ -224,7 +224,7 @@ resource "aws_instance" "CEWinRunner" {
 
 resource "aws_instance" "CESMBServer" {
   ami                         = local.smbserver_image_id
-  iam_instance_profile        = aws_iam_instance_profile.CompilerExplorerRole.name
+  iam_instance_profile        = aws_iam_instance_profile.CeSmbServerRole.name
   ebs_optimized               = false
   instance_type               = "t4g.micro"
   monitoring                  = false
