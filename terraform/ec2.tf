@@ -1,7 +1,7 @@
 locals {
   runner_image_id     = local.staging_image_id
   gpu_runner_image_id = local.gpu_image_id
-  conan_image_id      = "ami-0c7129c233b1564dd"
+  conan_image_id      = "ami-0983aacf670158d46"
   smbserver_image_id  = "ami-01e7c7963a9c4755d"
   admin_subnet        = module.ce_network.subnet["1a"].id
 
