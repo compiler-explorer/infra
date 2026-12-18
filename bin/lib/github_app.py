@@ -11,11 +11,12 @@ import urllib.request
 import jwt
 
 from lib.amazon import get_ssm_param, ssm_client
+from lib.user_agent import ce_user_agent
 
 LOGGER = logging.getLogger(__name__)
 
 GITHUB_API_URL = "https://api.github.com"
-USER_AGENT = "CE GitHub App Auth"
+USER_AGENT = ce_user_agent("CE GitHub App Auth")
 
 # SSM parameter names
 SSM_APP_ID = "/compiler-explorer/github-app-id"

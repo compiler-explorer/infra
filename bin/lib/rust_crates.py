@@ -3,13 +3,11 @@ from __future__ import annotations
 import json
 import urllib
 
+from lib.user_agent import ce_user_agent
 
-def get_builder_user_agent_id():
-    return "Compiler Explorer Library Builder (github.com/compiler-explorer/infra)"
-
-
-def get_manual_user_agent_id():
-    return "Compiler Explorer (github.com/compiler-explorer/infra)"
+# User-Agent products; ce_user_agent() adds the contact URL that crates.io's crawler policy asks for.
+BUILDER_AGENT = "Compiler Explorer Library Builder"
+MANUAL_AGENT = "Compiler Explorer"
 
 
 class RustCrate:
@@ -23,7 +21,7 @@ class RustCrate:
     def LoadCrateInfo(self):
         url = f"{self.cratesio}/api/v1/crates/{self.libid}/{self.version}"
         req = urllib.request.Request(url)
-        req.add_header("User-Agent", self.agent)
+        req.add_header("User-Agent", ce_user_agent(self.agent))
         response = urllib.request.urlopen(req)
         data = json.loads(response.read())
         return data
@@ -38,12 +36,12 @@ class RustCrate:
 class TopRustCrates:
     def __init__(self):
         self.cratesio = "https://crates.io"
-        self.agent = get_manual_user_agent_id()
+        self.agent = MANUAL_AGENT
 
     def list(self, limit=100):
         url = f"{self.cratesio}/api/v1/crates?page=1&per_page={limit}&sort=downloads"
         req = urllib.request.Request(url)
-        req.add_header("User-Agent", self.agent)
+        req.add_header("User-Agent", ce_user_agent(self.agent))
         response = urllib.request.urlopen(req)
         data = json.loads(response.read())
 

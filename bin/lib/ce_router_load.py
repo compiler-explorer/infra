@@ -34,6 +34,8 @@ from dataclasses import dataclass
 import aiohttp
 import boto3
 
+from lib.user_agent import ce_user_agent
+
 THROTTLE_ALARMS = ["EventsConnectionsWriteThrottled", "EventsConnectionsIndexWriteThrottled"]
 REQUEST_TIMEOUT_SECONDS = 90
 
@@ -41,7 +43,7 @@ REQUEST_TIMEOUT_SECONDS = 90
 # rate-limit-non-browser rule, which allows 100 requests a minute - below the capacity of a
 # single worker, so a load test cannot generate load at all. A recognisable agent is also a
 # better thing to write an exception against than a source address, which changes.
-USER_AGENT = "ce-router-load/1.0 (+https://github.com/compiler-explorer/infra) Compiler Explorer load test"
+USER_AGENT = f"{ce_user_agent('ce-router-load/1.0')} Compiler Explorer load test"
 
 
 @dataclass(frozen=True)
