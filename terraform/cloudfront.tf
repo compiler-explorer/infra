@@ -682,6 +682,36 @@ resource "aws_wafv2_web_acl" "compiler-explorer" {
 
   # AWS-maintained bot classification, in count mode: per-rule metrics and labels only. To block, set
   # override_action to none and keep any rule you still only want counted with rule_action_override.
+  # TEMPORARY (2026-12-19): count, never block, requests with one exact user agent so their
+  # addresses and paths show up in the rule's sampled requests within a minute or so.
+  rule {
+    name     = "watch-agent"
+    priority = 5
+    action {
+      count {}
+    }
+    statement {
+      byte_match_statement {
+        positional_constraint = "EXACTLY"
+        search_string         = "curl/8"
+        field_to_match {
+          single_header {
+            name = "user-agent"
+          }
+        }
+        text_transformation {
+          priority = 0
+          type     = "NONE"
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "watch-agent"
+      sampled_requests_enabled   = true
+    }
+  }
+
   rule {
     name     = "bot-control-observe"
     priority = 10
