@@ -205,28 +205,31 @@ if [ "${SKIP_NFS_SETUP:-}" != "1" ]; then
   fi
 fi
 
-# Configure email
-SMTP_PASS=$(aws ssm get-parameter --name /admin/smtp_pass | jq -r .Parameter.Value)
-cat >/etc/ssmtp/ssmtp.conf <<EOF
+# Configure email. Machines that run user code or face the internet set SKIP_MAIL_SETUP=1:
+# nothing on them sends mail, and the credential would be readable by anyone who got root.
+if [ "${SKIP_MAIL_SETUP:-}" != "1" ]; then
+  SMTP_PASS=$(aws ssm get-parameter --name /admin/smtp_pass | jq -r .Parameter.Value)
+  cat >/etc/ssmtp/ssmtp.conf <<EOF
 root=postmaster
 mailhub=email-smtp.us-east-1.amazonaws.com
 hostname=compiler-explorer.com
 FromLineOverride=NO
-AuthUser=AKIAQYRXXUUN2U2FPH4F
+AuthUser=AKIAQYRXXUUN2TTPLYVM
 AuthPass=${SMTP_PASS}
 UseTLS=YES
 UseSTARTTLS=YES
 EOF
-cat >/etc/ssmtp/revaliases <<EOF
+  cat >/etc/ssmtp/revaliases <<EOF
 ubuntu:admin@compiler-explorer.com:email-smtp.us-east-1.amazonaws.com
 EOF
+  chmod 640 /etc/ssmtp/*
+fi
 
 if [ "${INSTALL_TYPE}" = "ci" ]; then
   chfn -f 'Compiler Explorer Admin' ubuntu
 else
   chfn -f 'Compiler Explorer Build Agent' ubuntu
 fi
-chmod 640 /etc/ssmtp/*
 
 # Skip mount if NFS was skipped
 if [ "${SKIP_NFS_SETUP:-}" != "1" ]; then

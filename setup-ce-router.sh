@@ -15,7 +15,7 @@ export LOG_DEST_PORT_PARAM="/compiler-explorer/logDestPortRouter"
 export APP_JOB=ce_router
 export APP_PORT=80
 
-"${DIR}/setup-common.sh"
+env SKIP_MAIL_SETUP=1 "${DIR}/setup-common.sh"
 
 apt-get -y update
 apt-get -y install \

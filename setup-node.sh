@@ -4,7 +4,7 @@ set -exuo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-env EXTRA_NFS_ARGS=",ro" "${DIR}/setup-common.sh"
+env EXTRA_NFS_ARGS=",ro" SKIP_MAIL_SETUP=1 "${DIR}/setup-common.sh"
 
 apt-get -y update
 apt-get -y install software-properties-common
