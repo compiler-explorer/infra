@@ -216,40 +216,6 @@ resource "aws_iam_role_policy_attachment" "XaniaBlog_SsmManagedInstanceCore" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-resource "aws_security_group_rule" "Admin_Mosh" {
-  security_group_id = aws_security_group.AdminNode.id
-  type              = "ingress"
-  from_port         = 60000
-  to_port           = 61000
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
-  protocol          = "udp"
-  description       = "Allow MOSH from anywhere"
-}
-
-resource "aws_security_group_rule" "Admin_SSH" {
-  security_group_id = aws_security_group.AdminNode.id
-  type              = "ingress"
-  from_port         = 22
-  to_port           = 22
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
-  protocol          = "tcp"
-  description       = "Allow SSH from anywhere"
-}
-
-resource "aws_security_group_rule" "Admin_winRM" {
-  # this is here as we (lazily) use the admin sec group for the packer builds.
-  security_group_id = aws_security_group.AdminNode.id
-  type              = "ingress"
-  from_port         = 5986
-  to_port           = 5986
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
-  protocol          = "tcp"
-  description       = "Allow secure winrm from anywhere"
-}
-
 resource "aws_security_group_rule" "Admin_EgressToAnywhere" {
   security_group_id = aws_security_group.AdminNode.id
   type              = "egress"
