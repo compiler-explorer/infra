@@ -116,7 +116,7 @@ abi <abi/4.0>,
 include <tunables/global>
 
 /usr/local/bin/nsjail flags=(attach_disconnected,mediate_deleted) {
-  capability, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus, change_profile,
+  capability, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus,
   /{,**} rwlkm,
   /** ix,
   # Socket families are an allow-list: other families (smc, rds, ...) can wrap TCP sockets too.
