@@ -23,7 +23,18 @@ for pid in "${pids[@]}"; do
         # The process on the client end of that connection is the SSM session worker.
         worker=$(ss -Htnp state established "( sport = :${peer_port} )" | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2)
         [[ -n "${worker}" ]] || continue
-        worker_cmd=$(tr '\0' ' ' <"/proc/${worker}/cmdline")
+        # Any local process can connect to port 22 and name itself like a worker: only a root
+        # process running the SSM agent's own binary counts.
+        worker_exe=$(readlink "/proc/${worker}/exe")
+        if [[ "$(stat -c %u "/proc/${worker}")" != 0 ||
+            ! "${worker_exe}" =~ ^(/usr/bin|/snap/amazon-ssm-agent/[0-9]+)/ssm-session-worker$ ]]; then
+            logger -p auth.warning -t ce-ssm-login \
+                "ssh login for ${PAM_USER:-?} from 127.0.0.1 port ${peer_port}: peer is not an SSM session worker (pid ${worker})"
+            found=1
+            continue
+        fi
+        # Control characters stripped, so the command line can't write lines of its own into the log.
+        worker_cmd=$(tr '\0' ' ' <"/proc/${worker}/cmdline" | tr -d '[:cntrl:]')
         logger -p auth.info -t ce-ssm-login \
             "ssh login for ${PAM_USER:-?} from 127.0.0.1 port ${peer_port}: ${worker_cmd% }"
         found=1
