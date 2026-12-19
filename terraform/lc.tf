@@ -1,6 +1,6 @@
 locals {
-  prod_image_id           = "ami-00c2137b57495ff20"
-  staging_image_id        = "ami-059290c53ee0b6089"
+  prod_image_id           = "ami-02ab33e446130b204"
+  staging_image_id        = "ami-02ab33e446130b204"
   beta_image_id           = local.staging_image_id
   gpu_image_id            = "ami-028233f8a80ffb810"
   aarch64prod_image_id    = "ami-08bba89b7024918f6"
