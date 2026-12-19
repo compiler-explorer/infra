@@ -1,5 +1,5 @@
 locals {
-  prod_image_id           = "ami-0f128afba5178bd32"
+  prod_image_id           = "ami-00c2137b57495ff20"
   staging_image_id        = "ami-059290c53ee0b6089"
   beta_image_id           = local.staging_image_id
   gpu_image_id            = "ami-080a81ba36c25d9c9"
