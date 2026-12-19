@@ -33,6 +33,7 @@ apt -y install \
   autojump \
   bubblewrap \
   cronic \
+  ec2-instance-connect \
   fish \
   gdb \
   jq \

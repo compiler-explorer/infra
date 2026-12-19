@@ -8,8 +8,8 @@ Wait until CI has generated the artifact, then find the id for your target commi
 
 ## Ensure your build has been successfully uploaded by CI
 
-Login to the admin node with `ce admin login` (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE` to use a key
-that isn't in your SSH agent; add `--ssm` to connect over Session Manager, see the README), and connect to the tmux session
+Login to the admin node with `ce admin login` (it connects over Session Manager; set `CE_ADMIN_SSH_KEY` or pass
+`-i KEYFILE` to use a key other than your SSH agent's first, see the README), and connect to the tmux session
 with `tmux at` (`Ctrl+B, D` to detach later instead of closing the connection).
 
 Run `ce --env staging builds list` and make sure your target `gh-xxxx` build is present.

@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import contextlib
 import functools
 import logging
 import os
 import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
+import boto3
 import paramiko
 import requests
+from botocore.exceptions import BotoCoreError, ClientError
 from requests.exceptions import ConnectTimeout
 
 from lib.ssm_plugin import BUNDLED_DIR
@@ -99,12 +105,14 @@ def find_aws_cli() -> str:
     return aws
 
 
-def ssm_proxy_command(aws: str, instance_id: str, region: str, path: str, plugin_dir: Path = BUNDLED_DIR) -> str:
-    """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager.
+def ssm_proxy_args(
+    aws: str, instance_id: str, region: str, path: str, port: str = "%p", plugin_dir: Path = BUNDLED_DIR
+):
+    """The command that tunnels to instance_id's port over Session Manager, as an argument list.
 
     The aws CLI finds session-manager-plugin on PATH, so the plugin `make ce` fetched goes first.
     """
-    command = [
+    return [
         "env",
         f"PATH={plugin_dir}{os.pathsep}{path}",
         aws,
@@ -115,11 +123,15 @@ def ssm_proxy_command(aws: str, instance_id: str, region: str, path: str, plugin
         "--document-name",
         "AWS-StartSSHSession",
         "--parameters",
-        "portNumber=%p",
+        f"portNumber={port}",
         "--region",
         region,
     ]
-    return shlex.join(command)
+
+
+def ssm_proxy_command(aws: str, instance_id: str, region: str, path: str, plugin_dir: Path = BUNDLED_DIR) -> str:
+    """The ssh ProxyCommand that tunnels to instance_id's port 22 over Session Manager."""
+    return shlex.join(ssm_proxy_args(aws, instance_id, region, path, plugin_dir=plugin_dir))
 
 
 def ssm_region_for(instance) -> str:
@@ -133,23 +145,73 @@ def ssm_target_for(instance) -> str:
     return f"{user}@{instance.instance.instance_id}"
 
 
-def ssm_ssh_command(instance, aws: str) -> list[str]:
-    """The ssh command line (without target) that reaches instance over Session Manager."""
+NO_KEY_HELP = """No ssh key to connect with. Set CE_ADMIN_SSH_KEY, pass -i KEYFILE, or add your key to
+your ssh agent (ssh-add)."""
+
+
+def public_key_for(identity_file: str | None) -> str:
+    """The public key to push for this connection: identity_file's, else the first key in the ssh agent."""
+    if identity_file:
+        public_file = Path(f"{identity_file}.pub")
+        if public_file.is_file():
+            return public_file.read_text(encoding="utf-8").strip()
+        # ssh-keygen prompts on the terminal if the key has a passphrase.
+        derived = subprocess.run(["ssh-keygen", "-y", "-f", identity_file], stdout=subprocess.PIPE, text=True)
+        if derived.returncode != 0:
+            raise RuntimeError(f"Couldn't read the public key from {identity_file}")
+        return derived.stdout.strip()
+    agent = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True)
+    keys = [line for line in agent.stdout.splitlines() if line.strip()] if agent.returncode == 0 else []
+    if not keys:
+        raise RuntimeError(NO_KEY_HELP)
+    return keys[0]
+
+
+def push_public_key(instance, public_key: str) -> bool:
+    """Authorise public_key for the next 60 seconds with EC2 Instance Connect.
+
+    A refused push is reported and the connection goes ahead, since the key may already be on the node.
+    """
+    instance_id = instance.instance.instance_id
+    client = boto3.client("ec2-instance-connect", region_name=ssm_region_for(instance))
+    try:
+        client.send_ssh_public_key(
+            InstanceId=instance_id, InstanceOSUser=ssh_user_for(instance), SSHPublicKey=public_key
+        )
+    except (ClientError, BotoCoreError) as e:
+        print(
+            f"warning: EC2 Instance Connect didn't take your key ({e}); trying the keys already on {instance_id}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+@contextlib.contextmanager
+def ssm_ssh_command(instance, identity_file: str | None = None) -> Iterator[list[str]]:
+    """The ssh command line (without target) that reaches instance over Session Manager.
+
+    Pushes the key ssh will use with EC2 Instance Connect first. For a key from the agent, ssh is given
+    that key's public half, so it offers exactly the key that was pushed.
+    """
+    aws = find_aws_cli()
+    public_key = public_key_for(identity_file)
+    push_public_key(instance, public_key)
     proxy = ssm_proxy_command(aws, instance.instance.instance_id, ssm_region_for(instance), os.environ["PATH"])
     base = [arg for arg in _SSH_COMMAND if not arg.startswith("-oConnectTimeout=")]
-    return base[:1] + [f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}", f"-oProxyCommand={proxy}"] + base[1:]
+    command = base[:1] + [f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}", f"-oProxyCommand={proxy}"] + base[1:]
+    with tempfile.TemporaryDirectory(prefix="ce-ssh-") as temp_dir:
+        if identity_file:
+            key_file = identity_file
+        else:
+            key_file = os.path.join(temp_dir, "agent-key.pub")
+            Path(key_file).write_text(f"{public_key}\n", encoding="utf-8")
+        yield command + ["-oIdentitiesOnly=yes", "-i", key_file]
 
 
-def remote_shell_command(
-    instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False
-) -> str:
-    """The shell command line run_remote_shell runs."""
-    if use_ssm and use_mosh:
-        raise ValueError("mosh cannot run over Session Manager; use one or the other")
+def remote_shell_command(instance, use_mosh: bool = False, identity_file: str | None = None) -> str:
+    """The shell command line run_remote_shell runs on the direct path."""
     identity_args = ["-i", identity_file] if identity_file else []
-    if use_ssm:
-        ssh_command = shlex.join(ssm_ssh_command(instance, find_aws_cli()) + identity_args)
-        return f"{ssh_command} {shlex.quote(ssm_target_for(instance))}"
     ssh_command = shlex.join(_SSH_COMMAND + identity_args)
     if use_mosh:
         # Quoted as a whole, as the identity file path may itself need quoting.
@@ -159,7 +221,13 @@ def remote_shell_command(
 
 def run_remote_shell(instance, use_mosh: bool = False, identity_file: str | None = None, use_ssm: bool = False):
     logger.debug("Running remote shell on %s", instance)
-    os.system(remote_shell_command(instance, use_mosh=use_mosh, identity_file=identity_file, use_ssm=use_ssm))
+    if use_ssm:
+        if use_mosh:
+            raise ValueError("mosh cannot run over Session Manager")
+        with ssm_ssh_command(instance, identity_file) as ssh_command:
+            subprocess.run(ssh_command + [ssm_target_for(instance)])
+        return
+    os.system(remote_shell_command(instance, use_mosh=use_mosh, identity_file=identity_file))
 
 
 def exec_remote(instance, command, ignore_errors: bool = False, timeout: float | None = None):
@@ -192,15 +260,23 @@ def exec_remote(instance, command, ignore_errors: bool = False, timeout: float |
     return stdout_text
 
 
-def exec_remote_to_stdout(instance, command):
+def exec_remote_to_stdout(instance, command, identity_file: str | None = None, use_ssm: bool = False):
     command = shlex.join(command)
     logger.debug("Running '%s' on %s", command, instance)
-    ssh_command = _SSH_COMMAND + [ssh_target_for(instance), command]
-    with subprocess.Popen(args=ssh_command, stdin=subprocess.DEVNULL) as ssh_process:
-        ssh_process.wait()
-    status = ssh_process.returncode
+    if use_ssm:
+        with ssm_ssh_command(instance, identity_file) as ssh_command:
+            status = _run_ssh_to_stdout(ssh_command + [ssm_target_for(instance), command])
+    else:
+        identity_args = ["-i", identity_file] if identity_file else []
+        status = _run_ssh_to_stdout(_SSH_COMMAND + identity_args + [ssh_target_for(instance), command])
     if status != 0:
         raise RuntimeError(f"Remote command execution failed with status {status}")
+
+
+def _run_ssh_to_stdout(ssh_command: list[str]) -> int:
+    with subprocess.Popen(args=ssh_command, stdin=subprocess.DEVNULL) as ssh_process:
+        ssh_process.wait()
+    return ssh_process.returncode
 
 
 def get_remote_file(instance, remotepath, localpath):

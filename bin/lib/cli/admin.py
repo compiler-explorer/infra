@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import os
 import sys
 from collections.abc import Callable
 
@@ -11,7 +12,15 @@ from lib import ami_cleanup
 from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
-from lib.ssh import exec_remote_to_stdout, find_aws_cli, run_remote_shell
+from lib.ssh import (
+    exec_remote_to_stdout,
+    find_aws_cli,
+    public_key_for,
+    push_public_key,
+    run_remote_shell,
+    ssm_proxy_args,
+    ssm_region_for,
+)
 
 
 @cli.group()
@@ -21,38 +30,75 @@ def admin():
     """
 
 
-_SSM_HELP = "Connect over AWS Session Manager (by instance id) instead of ssh to the public IP"
+def identity_file_option(*flags: str) -> Callable[[Callable], Callable]:
+    """The option for choosing the private key used to reach the admin node, under the given flag names."""
+    return click.option(
+        *flags,
+        "identity_file",
+        envvar="CE_ADMIN_SSH_KEY",
+        show_envvar=True,
+        type=click.Path(exists=True, dir_okay=False),
+        help="Private key to log in with (default: the first key in your ssh agent)",
+    )
+
+
+_DIRECT_HELP = "ssh straight to the public IP on port 22 instead of through AWS Session Manager"
 
 
 @admin.command(name="login")
-@click.option("--mosh/--ssh", help="Use mosh to connect (direct path only; not with --ssm)")
-@click.option("--ssm", is_flag=True, help=_SSM_HELP)
-@click.option(
-    "-i",
-    "--identity-file",
-    envvar="CE_ADMIN_SSH_KEY",
-    show_envvar=True,
-    type=click.Path(exists=True, dir_okay=False),
-    help="Private key to log in with",
-)
-def admin_login(mosh: bool, ssm: bool, identity_file: str | None):
+@click.option("--direct", is_flag=True, help=_DIRECT_HELP)
+@click.option("--mosh", is_flag=True, help="Use mosh (implies --direct, as mosh can't go through Session Manager)")
+@identity_file_option("-i", "--identity-file")
+def admin_login(direct: bool, mosh: bool, identity_file: str | None):
     """Log in to the administrative instance."""
-    if ssm and mosh:
-        raise click.UsageError("--mosh cannot run over Session Manager; drop --ssm to use mosh")
+    use_ssm = not (direct or mosh)
     try:
-        if ssm:
+        if use_ssm:
             # Fail on a missing aws CLI before looking anything up.
             find_aws_cli()
-        run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=ssm)
+        run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=use_ssm)
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e
 
 
+# No -i here: click would take it from an unseparated remote command, so `exec grep -i FILE` would lose its
+# arguments instead of being rejected.
 @admin.command(name="exec")
+@click.option("--direct", is_flag=True, help=_DIRECT_HELP)
+@identity_file_option("--identity-file")
 @click.argument("command", nargs=-1)
-def admin_exec(command: list[str]):
+def admin_exec(direct: bool, identity_file: str | None, command: list[str]):
     """Execute a command on the admin instance."""
-    exec_remote_to_stdout(AdminInstance.instance(), command)
+    try:
+        if not direct:
+            find_aws_cli()
+        exec_remote_to_stdout(AdminInstance.instance(), command, identity_file=identity_file, use_ssm=not direct)
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
+
+
+@admin.command(name="ssh-proxy")
+@identity_file_option("-i", "--identity-file")
+@click.argument("port", default="22")
+def admin_ssh_proxy(identity_file: str | None, port: str):
+    """ssh ProxyCommand to the admin node over Session Manager, for plain ssh and scp.
+
+    Pushes your key with EC2 Instance Connect, then becomes the Session Manager tunnel. In ~/.ssh/config:
+
+    \b
+        Host ce-admin
+            User ubuntu
+            ProxyCommand /path/to/infra/bin/ce admin ssh-proxy %p
+    """
+    try:
+        aws = find_aws_cli()
+        instance = AdminInstance.instance()
+        push_public_key(instance, public_key_for(identity_file))
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
+    proxy = ssm_proxy_args(aws, instance.instance.instance_id, ssm_region_for(instance), os.environ["PATH"], port)
+    # Nothing may go to stdout before this: it is ssh's connection.
+    os.execvp(proxy[0], proxy)
 
 
 @admin.command(name="info")
