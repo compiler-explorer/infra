@@ -87,8 +87,21 @@ echo "/dev/data/datavol       /home/${CE_USER}/.conan_server   ext4   defaults,u
 # 1.66 relaxes the PyYAML pin and installs cleanly. v1 wire protocol is stable
 # across the 1.x series, so 1.66 server <-> 1.59 client is fine. v2 would be a
 # hard break.
-sudo -u ${CE_USER} -H python3 -m venv /home/${CE_USER}/venv
-sudo -u ${CE_USER} -H /home/${CE_USER}/venv/bin/pip install 'conan==1.66.0' gunicorn
+#
+# The venv is root-owned and outside the ce user's home: the server runs as ce, and must not be
+# able to change the code it runs (a file written into its own site-packages is loaded at the
+# next start). /home/ce is ce-owned, so a root-owned venv inside it could still be swapped out.
+CONAN_VENV=/opt/ce-conan-venv
+python3 -m venv "${CONAN_VENV}"
+"${CONAN_VENV}/bin/pip" install 'conan==1.66.0' gunicorn
+chown -R root:root "${CONAN_VENV}"
+chmod -R go-w "${CONAN_VENV}"
+# Fail the bake if the ce user can write anywhere in it.
+if sudo -u ${CE_USER} find "${CONAN_VENV}" -writable -print -quit | grep -q .; then
+    echo "conan venv is writable by ${CE_USER}" >&2
+    exit 1
+fi
+sudo -u ${CE_USER} "${CONAN_VENV}/bin/gunicorn" --version
 
 # Make /home/ubuntu world-traversable so the ce user can reach conanproxy and
 # the node binary at runtime. Noble defaults adduser HOME_MODE to 0750; bionic

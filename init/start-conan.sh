@@ -18,12 +18,13 @@ export CESECRET
 export CEPASSWORD
 # The conan server's own login and signing secrets live in server.conf on the data volume, which outlives
 # the instance. Bring its password in line with the parameter store, and renew the signing secrets, at every start.
-runuser -u "${CE_USER}" -- python3 /home/ubuntu/infra/init/sync-conan-server-conf.py "/home/${CE_USER}/.conan_server/server.conf"
+# -I keeps python from loading anything out of the ce user's home (user site-packages, PYTHON* variables).
+runuser -u "${CE_USER}" -- python3 -I /home/ubuntu/infra/init/sync-conan-server-conf.py "/home/${CE_USER}/.conan_server/server.conf"
 set -x
 
-# Noble installs gunicorn into a venv; the legacy bionic AMI used a user-local pip install.
-GUNICORN=/home/${CE_USER}/venv/bin/gunicorn
-[ -x "${GUNICORN}" ] || GUNICORN=/home/${CE_USER}/.local/bin/gunicorn
+# Root-owned venv from setup-conan.sh. No fallback to a copy under the ce user's home: the server
+# must not run code that the server's own user can write.
+GUNICORN=/opt/ce-conan-venv/bin/gunicorn
 
 sudo -u ce -H "${GUNICORN}" -b 127.0.0.1:9300 -w 4 -t 300 conans.server.server_launcher:app &
 
