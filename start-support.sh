@@ -151,6 +151,16 @@ limit_user_keys() {
         echo "WARNING: could not limit kernel key quotas"
 }
 
+# Turn io_uring off for every process on the node. Unlike the restrictions above this is not tied
+# to a particular kernel fix: it is a standing reduction of what user code can reach in the kernel,
+# made speculatively. The cost is that user programs using io_uring (we offer liburing as a
+# library) get EPERM from io_uring_setup. The site itself already runs with UV_USE_IO_URING=0.
+# Revisit if that cost turns out to matter to people.
+disable_io_uring() {
+    sysctl -q -w kernel.io_uring_disabled=2 ||
+        echo "WARNING: could not disable io_uring"
+}
+
 install_asmparser() {
     rm -f /usr/local/bin/asm-parser
     cp /opt/compiler-explorer/asm-parser/asm-parser /usr/local/bin

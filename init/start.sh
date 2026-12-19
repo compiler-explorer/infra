@@ -29,6 +29,7 @@ mount_nosym
 update_code
 restrict_sandbox_sockets
 limit_user_keys
+disable_io_uring
 
 if ! check_sandbox_preconditions; then
     exit 1
