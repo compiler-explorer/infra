@@ -50,6 +50,24 @@ Logins over Session Manager reach sshd from 127.0.0.1, so `auth.log` can't say w
 SSM session behind each one (`grep ce-ssm-login /var/log/auth.log`). The session id starts with the IAM user name and
 matches the `StartSession` event in CloudTrail, which has the source address.
 
+The node has no inbound ports. If the ssh path breaks (Instance Connect refusing keys, sshd misconfigured), Session
+Manager can still open a plain shell, as `ssm-user` (with sudo) rather than `ubuntu`, with no ssh involved:
+
+```
+id=$(aws ec2 describe-instances --filters Name=tag:Name,Values=AdminNode Name=instance-state-name,Values=running \
+    --query 'Reservations[].Instances[].InstanceId' --output text)
+PATH="$PWD/.session-manager-plugin:$PATH" aws ssm start-session --target "$id"
+```
+
+If Session Manager itself is down, add an ingress rule for port 22 from your own address to `AdminNodeSecGroup` in
+`terraform/security.tf` and apply. Then push a key and connect within 60 seconds, and remove the rule again afterwards:
+
+```
+aws ec2-instance-connect send-ssh-public-key --instance-id "$id" --instance-os-user ubuntu \
+    --ssh-public-key file://$HOME/.ssh/id_ed25519.pub
+ssh -i ~/.ssh/id_ed25519 ubuntu@<public ip>
+```
+
 # Built compilers
 
 Status page to our daily built compilers https://compiler-explorer.github.io/compiler-workflows/build-status
