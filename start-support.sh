@@ -129,6 +129,14 @@ include <tunables/global>
   audit deny network inet,
   audit deny network inet6,
 }
+
+# TEMPORARY, like restrict_sandbox_sockets: nothing a compile node runs as a non-root user needs
+# kernel keys, so give non-root users no quota for them. The kernel refuses 0; a one-byte quota is
+# smaller than any key. Root's quota is separate and unchanged. Remove with the socket restriction.
+limit_user_keys() {
+    sysctl -q -w kernel.keys.maxkeys=1 kernel.keys.maxbytes=1 ||
+        echo "WARNING: could not limit kernel key quotas"
+}
 PROFILE
     # An image whose AppArmor cannot take this profile keeps the old one rather than failing to start.
     if ! apparmor_parser -Q "${new}"; then
