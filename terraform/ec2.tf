@@ -82,6 +82,15 @@ resource "aws_instance" "ConanNode" {
     http_put_response_hop_limit = 1
     instance_metadata_tags      = "enabled"
   }
+
+  # TEMPORARY (2026-12-19): this instance is deliberately stopped. Without
+  # this, any apply replaces it with a fresh running public server: a stopped
+  # instance has no public address, which reads as a change that forces
+  # replacement, and so would a new conan_image_id. Remove this block (or
+  # use -replace) when we choose to bring conan back.
+  lifecycle {
+    ignore_changes = [ami, associate_public_ip_address]
+  }
 }
 
 # The conan-server data volume. Holds /home/ce/.conan_server (the conan
