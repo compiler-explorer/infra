@@ -116,7 +116,11 @@ abi <abi/4.0>,
 include <tunables/global>
 
 /usr/local/bin/nsjail flags=(attach_disconnected,mediate_deleted) {
-  capability, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus,
+  # No net_admin: keeps jailed code away from the netlink configuration surface (tc, xfrm,
+  # nftables, link changes) inside nested user namespaces. TEMPORARY like the rest of this.
+  capability chown dac_override dac_read_search fowner fsetid kill setgid setuid setpcap sys_chroot
+             sys_admin sys_ptrace sys_resource sys_nice mknod ipc_lock ipc_owner lease setfcap audit_write,
+  mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus,
   /{,**} rwlkm,
   /** ix,
   # Socket families are an allow-list: other families (smc, rds, ...) can wrap TCP sockets too.
