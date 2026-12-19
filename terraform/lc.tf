@@ -8,7 +8,7 @@ locals {
   profileprod_image_id    = local.prod_image_id
   profilestaging_image_id = local.staging_image_id
   winprod_image_id        = "ami-0a9072675efe4e6d2"
-  winstaging_image_id     = "ami-0a9072675efe4e6d2"
+  winstaging_image_id     = "ami-06ade8f15dddbde30"
   wintest_image_id        = local.winstaging_image_id
   ce_router_image_id      = "ami-061a77f1cd66b80c9"
 
