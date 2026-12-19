@@ -1,7 +1,7 @@
 locals {
   runner_image_id     = local.staging_image_id
   gpu_runner_image_id = local.gpu_image_id
-  conan_image_id      = "ami-015596a2bb439078d"
+  conan_image_id      = "ami-0f54da482725cc61e"
   smbserver_image_id  = "ami-01e7c7963a9c4755d"
   admin_subnet        = module.ce_network.subnet["1a"].id
 
@@ -65,16 +65,17 @@ resource "aws_instance" "ConanNode" {
     volume_type           = "gp2"
     volume_size           = 10
     delete_on_termination = true
+    # Tags go on the root volume only. volume_tags would also rename the attached data volume,
+    # and the backup plan selects that volume by its Name tag.
+    tags = {
+      Name = "ConanNodeRoot"
+      Site = "CompilerExplorer"
+    }
   }
 
   tags = {
     Name        = "ConanNode"
     Environment = "conan"
-  }
-
-  volume_tags = {
-    Name = "ConanNodeRoot"
-    Site = "CompilerExplorer"
   }
 
   metadata_options {
@@ -83,13 +84,10 @@ resource "aws_instance" "ConanNode" {
     instance_metadata_tags      = "enabled"
   }
 
-  # TEMPORARY (2026-12-19): this instance is deliberately stopped. Without
-  # this, any apply replaces it with a fresh running public server: a stopped
-  # instance has no public address, which reads as a change that forces
-  # replacement, and so would a new conan_image_id. Remove this block (or
-  # use -replace) when we choose to bring conan back.
+  # A new conan_image_id does not replace the instance by itself (as for the admin node):
+  # replace it deliberately with -replace=aws_instance.ConanNode.
   lifecycle {
-    ignore_changes = [ami, associate_public_ip_address]
+    ignore_changes = [ami]
   }
 }
 
