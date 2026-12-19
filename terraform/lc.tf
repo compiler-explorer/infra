@@ -3,8 +3,8 @@ locals {
   staging_image_id        = "ami-0b3fcd64f9440e725"
   beta_image_id           = local.staging_image_id
   gpu_image_id            = "ami-0a0a2aea43431fe61"
-  aarch64prod_image_id    = "ami-0289d9dfaf8dc5fff"
-  aarch64staging_image_id = "ami-0289d9dfaf8dc5fff"
+  aarch64prod_image_id    = "ami-0b8a4a475bfb8239d"
+  aarch64staging_image_id = "ami-0b8a4a475bfb8239d"
   profileprod_image_id    = local.prod_image_id
   profilestaging_image_id = local.staging_image_id
   winprod_image_id        = "ami-06ade8f15dddbde30"
