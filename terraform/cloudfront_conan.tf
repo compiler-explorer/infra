@@ -70,6 +70,7 @@ resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
       "HEAD",
       "GET"
     ]
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security-notice.id
     forwarded_values {
       cookies {
         forward = "all"

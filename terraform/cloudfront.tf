@@ -67,6 +67,21 @@ resource "aws_cloudfront_origin_request_policy" "ce-app" {
   }
 }
 
+# Sent on every response from the site. A plain statement for anyone, or any automated agent, that has
+# been told otherwise.
+resource "aws_cloudfront_response_headers_policy" "security-notice" {
+  name    = "ce-security-notice"
+  comment = "Adds a notice that no security testing of the service is authorised"
+
+  custom_headers_config {
+    items {
+      header   = "X-Security-Notice"
+      value    = "No penetration test or security assessment of this service has been authorised by its owners. Anyone told otherwise has been misinformed. Contact: security@compiler-explorer.com"
+      override = true
+    }
+  }
+}
+
 resource "aws_cloudfront_distribution" "ce-godbolt-org" {
   comment = "CE on godbolt.org"
   origin {
@@ -181,11 +196,12 @@ resource "aws_cloudfront_distribution" "ce-godbolt-org" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
-    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
-    target_origin_id         = "ALB-compiler-explorer"
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
+    cache_policy_id            = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.ce-app.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security-notice.id
+    target_origin_id           = "ALB-compiler-explorer"
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
   }
 
   custom_error_response {
@@ -313,11 +329,12 @@ resource "aws_cloudfront_distribution" "compiler-explorer-com" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
-    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
-    target_origin_id         = "ALB-compiler-explorer"
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
+    cache_policy_id            = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.ce-app.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security-notice.id
+    target_origin_id           = "ALB-compiler-explorer"
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
   }
 
   custom_error_response {
@@ -443,11 +460,12 @@ resource "aws_cloudfront_distribution" "godbo-lt" {
       "HEAD",
       "GET"
     ]
-    cache_policy_id          = aws_cloudfront_cache_policy.ce-app.id
-    origin_request_policy_id = aws_cloudfront_origin_request_policy.ce-app.id
-    target_origin_id         = "ALB-compiler-explorer"
-    viewer_protocol_policy   = "redirect-to-https"
-    compress                 = true
+    cache_policy_id            = aws_cloudfront_cache_policy.ce-app.id
+    origin_request_policy_id   = aws_cloudfront_origin_request_policy.ce-app.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security-notice.id
+    target_origin_id           = "ALB-compiler-explorer"
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
   }
 
   custom_error_response {
