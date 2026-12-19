@@ -101,7 +101,7 @@ Using a service that runs under the user `NETWORK-SERVICE`
    installs survive a reboot and block DNS, so without it github is unreachable on every boot
    after the first and none of the steps below ever run again.
 2. Runs `init/start.ps1`
-   - Installs the authorized keys from `s3://compiler-explorer/authorized_keys` and starts sshd,
+   - Installs the admin node's key (`s3://compiler-explorer/authorized_keys/admin.key`) and starts sshd,
      first, so an instance that fails later is still reachable
    - Sets up Grafana Agent
    - Downloads the CE built code, and its discovery json if one exists
