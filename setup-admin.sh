@@ -66,6 +66,11 @@ EOF
 chown -R ubuntu:ubuntu /home/ubuntu/.ssh
 chown -R ubuntu:ubuntu /home/ubuntu/infra
 
+# A copy owned by root: PAM runs it as root, so it mustn't run from the ubuntu-owned checkout.
+install -o root -g root -m 755 init/log-ssm-ssh-login.sh /usr/local/sbin/log-ssm-ssh-login
+PAM_LINE='session optional pam_exec.so quiet /usr/local/sbin/log-ssm-ssh-login'
+grep -qxF "${PAM_LINE}" /etc/pam.d/sshd || echo "${PAM_LINE}" >>/etc/pam.d/sshd
+
 sudo -u ubuntu fish setup.fish
 # fish only loads a prompt from the functions directory.
 sudo -u ubuntu mkdir -p /home/ubuntu/.config/fish/functions

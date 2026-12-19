@@ -49,6 +49,10 @@ the tunnel already goes to the instance AWS named, hence the two host key lines.
 `--direct` connects to the node's public IP on port 22 instead, using the keys installed on the node. `--mosh` implies
 it, as mosh needs its own UDP ports, which Session Manager can't carry. Both go away once the node's inbound ports close.
 
+Logins over Session Manager reach sshd from 127.0.0.1, so `auth.log` can't say where they came from. A PAM hook logs the
+SSM session behind each one (`grep ce-ssm-login /var/log/auth.log`). The session id starts with the IAM user name and
+matches the `StartSession` event in CloudTrail, which has the source address.
+
 # Built compilers
 
 Status page to our daily built compilers https://compiler-explorer.github.io/compiler-workflows/build-status
