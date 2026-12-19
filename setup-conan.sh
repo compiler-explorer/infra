@@ -54,6 +54,10 @@ if command -v update-initramfs >/dev/null; then
     update-initramfs -u
 fi
 
+# Nothing on this box needs unprivileged user namespaces.
+echo 'kernel.unprivileged_userns_clone=0' >/etc/sysctl.d/99-ce-no-userns.conf
+sysctl -p /etc/sysctl.d/99-ce-no-userns.conf
+
 # Install AWS CLI v2 (system pip is PEP 668-restricted on noble)
 pushd /tmp
 curl -sL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
