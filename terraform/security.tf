@@ -559,7 +559,7 @@ resource "aws_iam_policy" "AccessCeParams" {
   policy      = data.aws_iam_policy_document.AccessCeParams.json
 }
 
-// Attached to the ce-ci runner roles (compiler-explorer/ce-ci data-infra-policies.tf)
+// Attached to the ce-ci library builder runner roles (compiler-explorer/ce-ci data-infra-policies.tf)
 data "aws_iam_policy_document" "CeCiRunnerParameterAccess" {
   statement {
     sid     = "OnlyRunnerParameters"
@@ -583,6 +583,32 @@ resource "aws_iam_policy" "CeCiRunnerParameterAccess" {
   name        = "CeCiRunnerParameterAccess"
   description = "Limits CI runners to the parameters they use"
   policy      = data.aws_iam_policy_document.CeCiRunnerParameterAccess.json
+}
+
+// Attached to the ce-ci runner types that only build compilers: those jobs get what they need from
+// GitHub, so the role reads nothing beyond the runner's own start-up parameters. The library
+// builders use CeCiRunnerParameterAccess above (conan password, SMB address).
+data "aws_iam_policy_document" "CeCiRunnerOwnParametersOnly" {
+  statement {
+    sid     = "OnlyRunnerParameters"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter*"]
+    not_resources = [
+      "arn:aws:ssm:us-east-1:052730242331:parameter/github-action-runners/ce-ci/*/runners/*",
+    ]
+  }
+  statement {
+    sid       = "NoSecrets"
+    effect    = "Deny"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "CeCiRunnerOwnParametersOnly" {
+  name        = "CeCiRunnerOwnParametersOnly"
+  description = "Limits non-builder CI runners to their own start-up parameters"
+  policy      = data.aws_iam_policy_document.CeCiRunnerOwnParametersOnly.json
 }
 
 # Machines that run user code, or sit next to ones that do, get only the parameters they read.
