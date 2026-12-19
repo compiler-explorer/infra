@@ -124,12 +124,28 @@ include <tunables/global>
   audit deny mount fstype=overlay,
   mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus,
   /{,**} rwlkm,
-  /** ix,
+  # Everything nsjail runs keeps this profile and gains ce-jailed on top (a stack: both must
+  # allow an operation). It has to be this spelling: the jail sets no_new_privs, under which
+  # only a stacking transition is permitted, and "px -> &name" or a child profile with cx
+  # makes every exec in every jail fail.
+  allow pix /** -> &ce-jailed,
   # Socket families are an allow-list: other families (smc, rds, ...) can wrap TCP sockets too.
   network unix,
   network netlink,
   audit deny network inet,
   audit deny network inet6,
+}
+
+# Stacked onto every program in a jail. It allows everything the profile above does except
+# creating user namespaces: nsjail makes the one the jail needs before it runs anything, and
+# nothing we run inside a jail needs another. The limits themselves stay in the profile above.
+profile ce-jailed flags=(attach_disconnected,mediate_deleted) {
+  capability,
+  network,
+  mount, remount, umount, pivot_root, ptrace, signal, unix, mqueue, io_uring, dbus,
+  /{,**} rwlkm,
+  /** ix,
+  audit deny userns,
 }
 PROFILE
     # An image whose AppArmor cannot take this profile keeps the old one rather than failing to start.
