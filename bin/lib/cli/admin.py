@@ -13,11 +13,11 @@ from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
 from lib.ssh import (
-    exec_remote_to_stdout,
+    exec_ssm_to_stdout,
     find_aws_cli,
     public_key_for,
     push_public_key,
-    run_remote_shell,
+    run_ssm_shell,
     ssm_proxy_args,
     ssm_region_for,
 )
@@ -42,21 +42,14 @@ def identity_file_option(*flags: str) -> Callable[[Callable], Callable]:
     )
 
 
-_DIRECT_HELP = "ssh straight to the public IP on port 22 instead of through AWS Session Manager"
-
-
 @admin.command(name="login")
-@click.option("--direct", is_flag=True, help=_DIRECT_HELP)
-@click.option("--mosh", is_flag=True, help="Use mosh (implies --direct, as mosh can't go through Session Manager)")
 @identity_file_option("-i", "--identity-file")
-def admin_login(direct: bool, mosh: bool, identity_file: str | None):
+def admin_login(identity_file: str | None):
     """Log in to the administrative instance."""
-    use_ssm = not (direct or mosh)
     try:
-        if use_ssm:
-            # Fail on a missing aws CLI before looking anything up.
-            find_aws_cli()
-        run_remote_shell(AdminInstance.instance(), use_mosh=mosh, identity_file=identity_file, use_ssm=use_ssm)
+        # Fail on a missing aws CLI before looking anything up.
+        find_aws_cli()
+        run_ssm_shell(AdminInstance.instance(), identity_file=identity_file)
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e
 
@@ -64,15 +57,13 @@ def admin_login(direct: bool, mosh: bool, identity_file: str | None):
 # No -i here: click would take it from an unseparated remote command, so `exec grep -i FILE` would lose its
 # arguments instead of being rejected.
 @admin.command(name="exec")
-@click.option("--direct", is_flag=True, help=_DIRECT_HELP)
 @identity_file_option("--identity-file")
 @click.argument("command", nargs=-1)
-def admin_exec(direct: bool, identity_file: str | None, command: list[str]):
+def admin_exec(identity_file: str | None, command: list[str]):
     """Execute a command on the admin instance."""
     try:
-        if not direct:
-            find_aws_cli()
-        exec_remote_to_stdout(AdminInstance.instance(), command, identity_file=identity_file, use_ssm=not direct)
+        find_aws_cli()
+        exec_ssm_to_stdout(AdminInstance.instance(), command, identity_file=identity_file)
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e
 

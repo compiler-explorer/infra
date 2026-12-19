@@ -40,7 +40,6 @@ apt -y install \
   libc6-dev-i386 \
   m4 \
   make \
-  mosh \
   python3 \
   python3-venv \
   python3.8 \
