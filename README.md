@@ -21,18 +21,37 @@ More info can be found [here](https://github.com/compiler-explorer/infra/blob/ma
 
 # Logging in to the admin node
 
-`ce admin login` opens a shell on the admin node. It uses your ssh key (set `CE_ADMIN_SSH_KEY` or pass `-i KEYFILE`
-for one that isn't in your agent) and logs in as `ubuntu`.
+`ce admin login` opens a shell on the admin node as `ubuntu`, and `ce admin exec` runs one command there. Both go
+through AWS Session Manager, addressing the node by instance id, so your AWS credentials decide who may connect. Before
+connecting they push your ssh public key with EC2 Instance Connect, which authorises it for 60 seconds, then ssh offers
+exactly that key. The key is `-i KEYFILE` (`--identity-file` for `exec`), else `CE_ADMIN_SSH_KEY`, else the first key in
+your ssh agent. If the push is refused, `ce` says so and tries the keys already on the node.
 
-By default it connects to the node's public IP on port 22. Add `--ssm` to go through AWS Session Manager instead,
-addressing the node by instance id; your normal AWS credentials authorise the session. `make ce` fetches a pinned,
-checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce` uses that copy, so there's
-nothing to install by hand except the AWS CLI v2 itself
+`make ce` fetches a pinned, checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce`
+uses that copy, so there's nothing to install by hand except the AWS CLI v2 itself
 (https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The plugin version and checksums live
 in `bin/lib/ssm_plugin.py`.
 
-`--mosh` only works on the direct path (mosh needs its own UDP ports, which Session Manager can't carry), so
-`--ssm --mosh` is an error. Once the admin node's inbound ports close, mosh goes away.
+For plain `ssh` and `scp`, add this to `~/.ssh/config`, with the path to your infra checkout:
+
+```
+Host ce-admin
+    User ubuntu
+    ProxyCommand /path/to/infra/bin/ce admin ssh-proxy %p
+    UserKnownHostsFile /dev/null
+    StrictHostKeyChecking no
+```
+
+`ce admin ssh-proxy` pushes the same key `ce admin login` would (set `CE_ADMIN_SSH_KEY` if ssh would otherwise offer a
+different one first), then becomes the Session Manager tunnel. The host key changes whenever the node is rebuilt, and
+the tunnel already goes to the instance AWS named, hence the two host key lines.
+
+`--direct` connects to the node's public IP on port 22 instead, using the keys installed on the node. `--mosh` implies
+it, as mosh needs its own UDP ports, which Session Manager can't carry. Both go away once the node's inbound ports close.
+
+Logins over Session Manager reach sshd from 127.0.0.1, so `auth.log` can't say where they came from. A PAM hook logs the
+SSM session behind each one (`grep ce-ssm-login /var/log/auth.log`). The session id starts with the IAM user name and
+matches the `StartSession` event in CloudTrail, which has the source address.
 
 # Built compilers
 

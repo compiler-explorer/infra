@@ -7,16 +7,22 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from botocore.exceptions import ClientError
 from lib.ssh import (
     DEFAULT_SSH_USER,
     SSM_CONNECT_TIMEOUT,
     exec_remote,
+    exec_remote_to_stdout,
     find_aws_cli,
+    public_key_for,
+    push_public_key,
     remote_shell_command,
     run_remote_shell,
     ssh_target_for,
     ssh_user_for,
+    ssm_proxy_args,
     ssm_proxy_command,
+    ssm_ssh_command,
 )
 from lib.ssm_plugin import BUNDLED_DIR
 
@@ -162,33 +168,12 @@ def test_ssm_proxy_command_defaults_to_bundled_plugin():
     assert args[1] == f"PATH={BUNDLED_DIR}:/bin"
 
 
-@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
-@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
-def test_remote_shell_command_over_ssm(_aws):
-    args = shlex.split(remote_shell_command(FakeSsmInstance(), identity_file="/keys/my key", use_ssm=True))
-    assert args[0] == "ssh"
-    assert args[-1] == "ubuntu@i-0123456789abcdef0"
-    assert args[args.index("-i") + 1] == "/keys/my key"
-    assert f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}" in args
-    assert "-oConnectTimeout=1" not in args
-    proxy = [arg for arg in args if arg.startswith("-oProxyCommand=")]
-    assert len(proxy) == 1
-    assert shlex.split(proxy[0].removeprefix("-oProxyCommand=")) == shlex.split(
-        ssm_proxy_command("/usr/bin/aws", "i-0123456789abcdef0", "us-east-1", "/usr/bin")
-    )
-
-
 @patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
 def test_remote_shell_command_direct_has_no_proxy(_address):
     args = shlex.split(remote_shell_command(FakeInstance()))
     assert args[-1] == "ubuntu@10.0.0.1"
     assert "-oConnectTimeout=1" in args
     assert not any(arg.startswith("-oProxyCommand") for arg in args)
-
-
-def test_remote_shell_command_rejects_mosh_over_ssm():
-    with pytest.raises(ValueError, match="mosh"):
-        remote_shell_command(FakeSsmInstance(), use_mosh=True, use_ssm=True)
 
 
 @patch("lib.ssh.shutil.which", return_value=None)
@@ -200,3 +185,154 @@ def test_find_aws_cli_explains_missing_aws_cli(_which):
 @patch("lib.ssh.shutil.which", return_value="/usr/bin/aws")
 def test_find_aws_cli_returns_path(_which):
     assert find_aws_cli() == "/usr/bin/aws"
+
+
+def test_ssm_proxy_args_takes_a_real_port():
+    args = ssm_proxy_args("/usr/bin/aws", "i-123", "us-east-1", "/bin", "2222")
+    assert "portNumber=2222" in args
+    assert shlex.join(ssm_proxy_args("/usr/bin/aws", "i-123", "us-east-1", "/bin")) == ssm_proxy_command(
+        "/usr/bin/aws", "i-123", "us-east-1", "/bin"
+    )
+
+
+AGENT_KEY = "ssh-ed25519 AAAAagent me@laptop"
+
+
+def test_public_key_for_reads_the_pub_file(tmp_path):
+    key = tmp_path / "id"
+    key.write_text("private")
+    (tmp_path / "id.pub").write_text("ssh-ed25519 AAAAfile me\n")
+    assert public_key_for(str(key)) == "ssh-ed25519 AAAAfile me"
+
+
+@patch("lib.ssh.subprocess.run")
+def test_public_key_for_derives_it_without_a_pub_file(mock_run, tmp_path):
+    key = tmp_path / "id"
+    key.write_text("private")
+    mock_run.return_value = subprocess.CompletedProcess([], 0, stdout="ssh-ed25519 AAAAderived\n")
+    assert public_key_for(str(key)) == "ssh-ed25519 AAAAderived"
+    assert mock_run.call_args.args[0] == ["ssh-keygen", "-y", "-f", str(key)]
+
+
+@patch("lib.ssh.subprocess.run")
+def test_public_key_for_reports_an_unreadable_key(mock_run, tmp_path):
+    mock_run.return_value = subprocess.CompletedProcess([], 1, stdout="")
+    with pytest.raises(RuntimeError, match="Couldn't read the public key"):
+        public_key_for(str(tmp_path / "id"))
+
+
+@patch("lib.ssh.subprocess.run")
+def test_public_key_for_takes_the_first_agent_key(mock_run):
+    mock_run.return_value = subprocess.CompletedProcess([], 0, stdout=f"{AGENT_KEY}\nssh-rsa AAAAother x\n")
+    assert public_key_for(None) == AGENT_KEY
+    assert mock_run.call_args.args[0] == ["ssh-add", "-L"]
+
+
+@pytest.mark.parametrize("returncode, stdout", [(1, "The agent has no identities.\n"), (2, ""), (0, "")])
+@patch("lib.ssh.subprocess.run")
+def test_public_key_for_without_any_key_says_what_to_do(mock_run, returncode, stdout):
+    mock_run.return_value = subprocess.CompletedProcess([], returncode, stdout=stdout)
+    with pytest.raises(RuntimeError, match="CE_ADMIN_SSH_KEY"):
+        public_key_for(None)
+
+
+@patch("lib.ssh.boto3.client")
+def test_push_public_key_sends_it_for_the_login_user(mock_client):
+    assert push_public_key(FakeSsmInstance(), AGENT_KEY)
+    mock_client.assert_called_once_with("ec2-instance-connect", region_name="us-east-1")
+    mock_client.return_value.send_ssh_public_key.assert_called_once_with(
+        InstanceId="i-0123456789abcdef0", InstanceOSUser="ubuntu", SSHPublicKey=AGENT_KEY
+    )
+
+
+@patch("lib.ssh.boto3.client")
+def test_refused_push_warns_and_carries_on(mock_client, capsys):
+    mock_client.return_value.send_ssh_public_key.side_effect = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "nope"}}, "SendSSHPublicKey"
+    )
+    assert not push_public_key(FakeSsmInstance(), AGENT_KEY)
+    captured = capsys.readouterr()
+    assert "AccessDeniedException" in captured.err
+    assert not captured.out
+
+
+def _check_ssm_ssh_base(args: list[str]):
+    assert args[0] == "ssh"
+    assert f"-oConnectTimeout={SSM_CONNECT_TIMEOUT}" in args
+    assert "-oConnectTimeout=1" not in args
+    assert "-oIdentitiesOnly=yes" in args
+    proxy = [arg for arg in args if arg.startswith("-oProxyCommand=")]
+    assert proxy == [
+        "-oProxyCommand=" + ssm_proxy_command("/usr/bin/aws", "i-0123456789abcdef0", "us-east-1", "/usr/bin")
+    ]
+
+
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh.push_public_key")
+@patch("lib.ssh.public_key_for", return_value="ssh-ed25519 AAAAfile")
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_ssm_ssh_command_with_a_key_file_pushes_and_uses_it(_aws, mock_key, mock_push):
+    instance = FakeSsmInstance()
+    with ssm_ssh_command(instance, "/keys/my key") as args:
+        _check_ssm_ssh_base(args)
+        assert args[args.index("-i") + 1] == "/keys/my key"
+    mock_key.assert_called_once_with("/keys/my key")
+    mock_push.assert_called_once_with(instance, "ssh-ed25519 AAAAfile")
+
+
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh.push_public_key")
+@patch("lib.ssh.public_key_for", return_value=AGENT_KEY)
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_ssm_ssh_command_with_the_agent_offers_only_the_pushed_key(_aws, _key, _push):
+    with ssm_ssh_command(FakeSsmInstance()) as args:
+        _check_ssm_ssh_base(args)
+        key_file = Path(args[args.index("-i") + 1])
+        assert key_file.read_text() == f"{AGENT_KEY}\n"
+    assert not key_file.exists()
+
+
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh.subprocess.run")
+@patch("lib.ssh.push_public_key")
+@patch("lib.ssh.public_key_for", return_value=AGENT_KEY)
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_run_remote_shell_over_ssm_targets_the_instance_id(_aws, _key, _push, mock_run):
+    run_remote_shell(FakeSsmInstance(), use_ssm=True)
+    args = mock_run.call_args.args[0]
+    _check_ssm_ssh_base(args)
+    assert args[-1] == "ubuntu@i-0123456789abcdef0"
+
+
+def test_run_remote_shell_rejects_mosh_over_ssm():
+    with pytest.raises(ValueError, match="mosh"):
+        run_remote_shell(FakeSsmInstance(), use_mosh=True, use_ssm=True)
+
+
+@patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
+@patch("lib.ssh._run_ssh_to_stdout", return_value=0)
+@patch("lib.ssh.push_public_key")
+@patch("lib.ssh.public_key_for", return_value=AGENT_KEY)
+@patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
+def test_exec_remote_to_stdout_over_ssm(_aws, _key, _push, mock_run):
+    exec_remote_to_stdout(FakeSsmInstance(), ["echo", "hi there"], use_ssm=True)
+    args = mock_run.call_args.args[0]
+    _check_ssm_ssh_base(args)
+    assert args[-2:] == ["ubuntu@i-0123456789abcdef0", "echo 'hi there'"]
+
+
+@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
+@patch("lib.ssh._run_ssh_to_stdout", return_value=0)
+def test_exec_remote_to_stdout_direct_with_a_key(mock_run, _address):
+    exec_remote_to_stdout(FakeInstance(), ["uptime"], identity_file="/keys/k")
+    args = mock_run.call_args.args[0]
+    assert args[args.index("-i") + 1] == "/keys/k"
+    assert args[-2:] == ["ubuntu@10.0.0.1", "uptime"]
+    assert not any(arg.startswith("-oProxyCommand") for arg in args)
+
+
+@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
+@patch("lib.ssh._run_ssh_to_stdout", return_value=255)
+def test_exec_remote_to_stdout_failure_raises(_run, _address):
+    with pytest.raises(RuntimeError, match="status 255"):
+        exec_remote_to_stdout(FakeInstance(), ["false"])
