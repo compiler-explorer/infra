@@ -13,11 +13,13 @@ from lib.ssh import (
     SSM_CONNECT_TIMEOUT,
     exec_remote,
     exec_remote_to_stdout,
+    exec_ssm_to_stdout,
     find_aws_cli,
     public_key_for,
     push_public_key,
     remote_shell_command,
     run_remote_shell,
+    run_ssm_shell,
     ssh_target_for,
     ssh_user_for,
     ssm_proxy_args,
@@ -110,26 +112,15 @@ def test_exec_remote_timeout_with_ignore_errors_returns_empty(mock_popen, _targe
     assert process.killed
 
 
-@pytest.mark.parametrize("use_mosh", [False, True])
 @patch("lib.ssh.os.system")
 @patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
-def test_run_remote_shell_passes_identity_file(_mock_address, mock_system, use_mosh):
-    run_remote_shell(FakeInstance(), use_mosh=use_mosh, identity_file="/keys/my key")
-
-    args = shlex.split(mock_system.call_args.args[0])
-    if use_mosh:
-        assert args[0] == "mosh"
-        args = shlex.split(args[1].removeprefix("--ssh=")) + args[2:]
-    assert args[args.index("-i") + 1] == "/keys/my key"
-    assert args[-1] == "ubuntu@10.0.0.1"
-
-
-@patch("lib.ssh.os.system")
-@patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
-def test_run_remote_shell_without_identity_file(_mock_address, mock_system):
+def test_run_remote_shell_goes_to_the_address(_mock_address, mock_system):
     run_remote_shell(FakeInstance())
 
-    assert "-i" not in shlex.split(mock_system.call_args.args[0])
+    args = shlex.split(mock_system.call_args.args[0])
+    assert args[0] == "ssh"
+    assert "-i" not in args
+    assert args[-1] == "ubuntu@10.0.0.1"
 
 
 class FakeEc2Instance:
@@ -238,7 +229,7 @@ def test_public_key_for_without_any_key_says_what_to_do(mock_run, returncode, st
 
 @patch("lib.ssh.boto3.client")
 def test_push_public_key_sends_it_for_the_login_user(mock_client):
-    assert push_public_key(FakeSsmInstance(), AGENT_KEY)
+    push_public_key(FakeSsmInstance(), AGENT_KEY)
     mock_client.assert_called_once_with("ec2-instance-connect", region_name="us-east-1")
     mock_client.return_value.send_ssh_public_key.assert_called_once_with(
         InstanceId="i-0123456789abcdef0", InstanceOSUser="ubuntu", SSHPublicKey=AGENT_KEY
@@ -246,14 +237,12 @@ def test_push_public_key_sends_it_for_the_login_user(mock_client):
 
 
 @patch("lib.ssh.boto3.client")
-def test_refused_push_warns_and_carries_on(mock_client, capsys):
+def test_refused_push_is_an_error(mock_client):
     mock_client.return_value.send_ssh_public_key.side_effect = ClientError(
         {"Error": {"Code": "AccessDeniedException", "Message": "nope"}}, "SendSSHPublicKey"
     )
-    assert not push_public_key(FakeSsmInstance(), AGENT_KEY)
-    captured = capsys.readouterr()
-    assert "AccessDeniedException" in captured.err
-    assert not captured.out
+    with pytest.raises(RuntimeError, match="refused your key for i-0123456789abcdef0.*AccessDeniedException"):
+        push_public_key(FakeSsmInstance(), AGENT_KEY)
 
 
 def _check_ssm_ssh_base(args: list[str]):
@@ -297,16 +286,11 @@ def test_ssm_ssh_command_with_the_agent_offers_only_the_pushed_key(_aws, _key, _
 @patch("lib.ssh.push_public_key")
 @patch("lib.ssh.public_key_for", return_value=AGENT_KEY)
 @patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
-def test_run_remote_shell_over_ssm_targets_the_instance_id(_aws, _key, _push, mock_run):
-    run_remote_shell(FakeSsmInstance(), use_ssm=True)
+def test_run_ssm_shell_targets_the_instance_id(_aws, _key, _push, mock_run):
+    run_ssm_shell(FakeSsmInstance())
     args = mock_run.call_args.args[0]
     _check_ssm_ssh_base(args)
     assert args[-1] == "ubuntu@i-0123456789abcdef0"
-
-
-def test_run_remote_shell_rejects_mosh_over_ssm():
-    with pytest.raises(ValueError, match="mosh"):
-        run_remote_shell(FakeSsmInstance(), use_mosh=True, use_ssm=True)
 
 
 @patch.dict("lib.ssh.os.environ", {"PATH": "/usr/bin"})
@@ -314,8 +298,8 @@ def test_run_remote_shell_rejects_mosh_over_ssm():
 @patch("lib.ssh.push_public_key")
 @patch("lib.ssh.public_key_for", return_value=AGENT_KEY)
 @patch("lib.ssh.find_aws_cli", return_value="/usr/bin/aws")
-def test_exec_remote_to_stdout_over_ssm(_aws, _key, _push, mock_run):
-    exec_remote_to_stdout(FakeSsmInstance(), ["echo", "hi there"], use_ssm=True)
+def test_exec_ssm_to_stdout_targets_the_instance_id(_aws, _key, _push, mock_run):
+    exec_ssm_to_stdout(FakeSsmInstance(), ["echo", "hi there"])
     args = mock_run.call_args.args[0]
     _check_ssm_ssh_base(args)
     assert args[-2:] == ["ubuntu@i-0123456789abcdef0", "echo 'hi there'"]
@@ -323,10 +307,10 @@ def test_exec_remote_to_stdout_over_ssm(_aws, _key, _push, mock_run):
 
 @patch("lib.ssh.ssh_address_for", return_value="10.0.0.1")
 @patch("lib.ssh._run_ssh_to_stdout", return_value=0)
-def test_exec_remote_to_stdout_direct_with_a_key(mock_run, _address):
-    exec_remote_to_stdout(FakeInstance(), ["uptime"], identity_file="/keys/k")
+def test_exec_remote_to_stdout_goes_to_the_address(mock_run, _address):
+    exec_remote_to_stdout(FakeInstance(), ["uptime"])
     args = mock_run.call_args.args[0]
-    assert args[args.index("-i") + 1] == "/keys/k"
+    assert "-i" not in args
     assert args[-2:] == ["ubuntu@10.0.0.1", "uptime"]
     assert not any(arg.startswith("-oProxyCommand") for arg in args)
 

@@ -65,31 +65,45 @@ def test_ssm_without_aws_cli_says_how_to_install(_which, mock_instance, command)
     mock_instance.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "args, use_ssm, use_mosh",
-    [([], True, False), (["--direct"], False, False), (["--mosh"], False, True), (["--direct", "--mosh"], False, True)],
-)
 @patch("lib.cli.admin.find_aws_cli", return_value="/usr/bin/aws")
-@patch("lib.cli.admin.run_remote_shell")
+@patch("lib.cli.admin.run_ssm_shell")
 @patch("lib.cli.admin.AdminInstance.instance")
-def test_login_uses_session_manager_unless_direct_or_mosh(mock_instance, mock_shell, _aws, args, use_ssm, use_mosh):
-    result = CliRunner().invoke(admin_login, args, env={"CE_ADMIN_SSH_KEY": None})
+def test_login_goes_through_session_manager(mock_instance, mock_shell, _aws):
+    result = CliRunner().invoke(admin_login, [], env={"CE_ADMIN_SSH_KEY": None})
     assert result.exit_code == 0, result.output
-    mock_shell.assert_called_once_with(
-        mock_instance.return_value, use_mosh=use_mosh, identity_file=None, use_ssm=use_ssm
-    )
+    mock_shell.assert_called_once_with(mock_instance.return_value, identity_file=None)
 
 
-@pytest.mark.parametrize("args, use_ssm", [(["--", "ls", "-l"], True), (["--direct", "--", "ls", "-l"], False)])
+@pytest.mark.parametrize(
+    "command, flag", [(admin_login, "--direct"), (admin_login, "--mosh"), (admin_exec, "--direct")]
+)
+def test_direct_and_mosh_are_gone(command, flag):
+    result = CliRunner().invoke(command, [flag])
+    assert result.exit_code != 0
+    assert "No such option" in result.output
+
+
 @patch("lib.cli.admin.find_aws_cli", return_value="/usr/bin/aws")
-@patch("lib.cli.admin.exec_remote_to_stdout")
+@patch("lib.cli.admin.exec_ssm_to_stdout")
 @patch("lib.cli.admin.AdminInstance.instance")
-def test_exec_uses_session_manager_unless_direct(mock_instance, mock_exec, _aws, args, use_ssm, tmp_path):
+def test_exec_goes_through_session_manager(mock_instance, mock_exec, _aws, tmp_path):
     key = tmp_path / "key"
     key.write_text("private")
-    result = CliRunner().invoke(admin_exec, ["--identity-file", str(key)] + args)
+    result = CliRunner().invoke(admin_exec, ["--identity-file", str(key), "--", "ls", "-l"])
     assert result.exit_code == 0, result.output
-    mock_exec.assert_called_once_with(mock_instance.return_value, ("ls", "-l"), identity_file=str(key), use_ssm=use_ssm)
+    mock_exec.assert_called_once_with(mock_instance.return_value, ("ls", "-l"), identity_file=str(key))
+
+
+@patch("lib.cli.admin.find_aws_cli", return_value="/usr/bin/aws")
+@patch("lib.cli.admin.public_key_for", return_value="ssh-ed25519 AAAA")
+@patch("lib.cli.admin.push_public_key", side_effect=RuntimeError("EC2 Instance Connect refused your key"))
+@patch("lib.cli.admin.os.execvp")
+@patch("lib.cli.admin.AdminInstance.instance")
+def test_ssh_proxy_stops_on_a_refused_push(_instance, mock_execvp, _push, _key, _aws):
+    result = CliRunner().invoke(admin_ssh_proxy, [], env={"CE_ADMIN_SSH_KEY": None})
+    assert result.exit_code != 0
+    assert "refused your key" in result.output
+    mock_execvp.assert_not_called()
 
 
 def test_exec_has_no_short_identity_flag():
