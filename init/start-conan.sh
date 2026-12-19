@@ -16,6 +16,9 @@ CESECRET=$(aws ssm get-parameter --name /compiler-explorer/conanproxysecret | jq
 CEPASSWORD=$(aws ssm get-parameter --name /compiler-explorer/conanpwd | jq -r .Parameter.Value)
 export CESECRET
 export CEPASSWORD
+# The conan server's own login and signing secrets live in server.conf on the data volume, which outlives
+# the instance. Bring its password in line with the parameter store, and renew the signing secrets, at every start.
+runuser -u "${CE_USER}" -- python3 /home/ubuntu/infra/init/sync-conan-server-conf.py "/home/${CE_USER}/.conan_server/server.conf"
 set -x
 
 # Noble installs gunicorn into a venv; the legacy bionic AMI used a user-local pip install.
