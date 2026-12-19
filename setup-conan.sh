@@ -96,12 +96,14 @@ python3 -m venv "${CONAN_VENV}"
 "${CONAN_VENV}/bin/pip" install 'conan==1.66.0' gunicorn
 chown -R root:root "${CONAN_VENV}"
 chmod -R go-w "${CONAN_VENV}"
-# Fail the bake if the ce user can write anywhere in it.
-if sudo -u ${CE_USER} find "${CONAN_VENV}" -writable -print -quit | grep -q .; then
+# Fail the bake if the ce user can write anywhere in it, or cannot run it. Both checks run from /
+# because the ce user cannot enter this script's directory yet (/home/ubuntu is opened up below),
+# and gunicorn refuses to start from a directory it cannot enter.
+if (cd / && sudo -u ${CE_USER} find "${CONAN_VENV}" -writable -print -quit) | grep -q .; then
     echo "conan venv is writable by ${CE_USER}" >&2
     exit 1
 fi
-sudo -u ${CE_USER} "${CONAN_VENV}/bin/gunicorn" --version
+(cd / && sudo -u ${CE_USER} "${CONAN_VENV}/bin/gunicorn" --version)
 
 # Make /home/ubuntu world-traversable so the ce user can reach conanproxy and
 # the node binary at runtime. Noble defaults adduser HOME_MODE to 0750; bionic
