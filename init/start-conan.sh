@@ -24,9 +24,11 @@ GUNICORN=/home/${CE_USER}/venv/bin/gunicorn
 
 sudo -u ce -H "${GUNICORN}" -b 127.0.0.1:9300 -w 4 -t 300 conans.server.server_launcher:app &
 
+# runuser, not sudo: sudo writes the values of --preserve-env variables to the system log.
+# It keeps the environment (so the secrets, NODE_ENV and PATH carry over) and sets HOME for the user.
 # shellcheck disable=SC2086
 #  (we deliberately pass multiple args in ${EXTRA_ARGS}
-exec sudo -u ce -H --preserve-env=NODE_ENV,PATH,CE_USER,CESECRET,CEPASSWORD -- \
+exec runuser -u ce -- \
     /home/ubuntu/node/bin/node \
     -- index.js \
     ${EXTRA_ARGS}

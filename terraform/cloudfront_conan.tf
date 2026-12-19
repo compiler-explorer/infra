@@ -41,6 +41,8 @@ resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
 
   http_version = "http2"
 
+  web_acl_id = aws_wafv2_web_acl.conan.arn
+
   restrictions {
     geo_restriction {
       restriction_type = "blacklist"
@@ -80,5 +82,88 @@ resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
     target_origin_id       = "InternalServices"
     viewer_protocol_policy = "redirect-to-https"
     compress               = true
+  }
+}
+
+# Kept separate from the main site's ACL: its rate limits are tuned for browsers, and the
+# conan clients here are library builders and compile nodes fetching many files quickly.
+resource "aws_wafv2_web_acl" "conan" {
+  name  = "Conan"
+  scope = "CLOUDFRONT"
+  default_action {
+    allow {}
+  }
+
+  rule {
+    name     = "deny-ipv4"
+    priority = 0
+    action {
+      block {}
+    }
+    statement {
+      ip_set_reference_statement {
+        arn = aws_wafv2_ip_set.banned-ipv4.arn
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "conan-deny-ipv4"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
+    name     = "deny-ipv6"
+    priority = 1
+    action {
+      block {}
+    }
+    statement {
+      ip_set_reference_statement {
+        arn = aws_wafv2_ip_set.banned-ipv6.arn
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "conan-deny-ipv6"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # No conan path has a parent-directory segment; the proxy refuses them too.
+  rule {
+    name     = "deny-dot-dot"
+    priority = 2
+    action {
+      block {}
+    }
+    statement {
+      byte_match_statement {
+        positional_constraint = "CONTAINS"
+        search_string         = "../"
+        field_to_match {
+          uri_path {}
+        }
+        text_transformation {
+          priority = 0
+          type     = "URL_DECODE"
+        }
+        text_transformation {
+          priority = 1
+          type     = "URL_DECODE_UNI"
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "conan-deny-dot-dot"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "conan-ok"
+    sampled_requests_enabled   = true
   }
 }
