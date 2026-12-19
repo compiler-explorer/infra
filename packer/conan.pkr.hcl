@@ -44,12 +44,17 @@ source "amazon-ebs" "noble" {
     volume_size           = 10
     volume_type           = "gp2"
   }
-  region            = "us-east-1"
-  secret_key        = "${var.MY_SECRET_KEY}"
-  security_group_id = "sg-f53f9f80"
-  source_ami        = "${data.amazon-ami.noble.id}"
-  ssh_username      = "ubuntu"
-  subnet_id         = "subnet-1df1e135"
+  region     = "us-east-1"
+  secret_key = "${var.MY_SECRET_KEY}"
+  security_group_filter {
+    filters = {
+      "group-name" = "PackerBuild"
+    }
+  }
+  source_ami    = "${data.amazon-ami.noble.id}"
+  ssh_interface = "session_manager"
+  ssh_username  = "ubuntu"
+  subnet_id     = "subnet-1df1e135"
   tags = {
     Site       = "CompilerExplorer"
     AmiCleanup = "auto"

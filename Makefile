@@ -12,6 +12,10 @@ help: # with thanks to Ben Rady
 	@grep -E '^[0-9a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
 
 PACKER ?= packer
+SSM_PLUGIN_DIR:=$(CURDIR)/.session-manager-plugin
+SSM_PLUGIN:=$(SSM_PLUGIN_DIR)/session-manager-plugin
+# Linux images are built over Session Manager (ssh_interface), which needs the plugin on PATH.
+PACKER_SSM = PATH="$(SSM_PLUGIN_DIR):$$PATH" $(PACKER)
 
 $(CURDIR)/.uv/uv:
 	@echo "Installing uv..."
@@ -31,32 +35,32 @@ config.json: make_json.py | $(UV_DEPS)
 	$(UV_BIN) run python make_json.py
 
 .PHONY: packer
-packer: config.json ## Builds the base image for compiler explorer nodes
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/node.pkr.hcl
+packer: config.json $(SSM_PLUGIN) ## Builds the base image for compiler explorer nodes
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/node.pkr.hcl
 
 .PHONY: packer-local
 packer-local: config.json ## Builds a local docker version of the compiler explorer node image
 	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/local.pkr.hcl
 
 .PHONY: packer-admin
-packer-admin: config.json  ## Builds the base image for the admin server
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/admin.pkr.hcl
+packer-admin: config.json $(SSM_PLUGIN)  ## Builds the base image for the admin server
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/admin.pkr.hcl
 
 .PHONY: packer-conan
-packer-conan: config.json  ## Builds the base image for the CE conan-server
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/conan.pkr.hcl
+packer-conan: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE conan-server
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/conan.pkr.hcl
 
 .PHONY: packer-gpu-node
-packer-gpu-node: config.json  ## Builds the base image for the CE gpu nodes
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/gpu-node.pkr.hcl
+packer-gpu-node: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE gpu nodes
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/gpu-node.pkr.hcl
 
 .PHONY: packer-aarch64-node
-packer-aarch64-node: config.json  ## Builds the base image for the CE aarch64 nodes
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/aarch64-node.pkr.hcl
+packer-aarch64-node: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE aarch64 nodes
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/aarch64-node.pkr.hcl
 
 .PHONY: packer-smb
-packer-smb: config.json  ## Builds the base image for the CE smb-server
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/smb.pkr.hcl
+packer-smb: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE smb-server
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/smb.pkr.hcl
 
 .PHONY: packer-smb-local
 packer-smb-local: config.json  ## Builds the base image for the CE smb-server for local testing
@@ -67,12 +71,12 @@ packer-win: config.json  ## Builds the base image for the CE windows
 	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/win.pkr.hcl
 
 .PHONY: packer-builder
-packer-builder: config.json  ## Builds the base image for the CE builder
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/builder.pkr.hcl
+packer-builder: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE builder
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/builder.pkr.hcl
 
 .PHONY: packer-ce-router
-packer-ce-router: config.json  ## Builds the base image for the CE router
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/ce-router.pkr.hcl
+packer-ce-router: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE router
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/ce-router.pkr.hcl
 
 .PHONY: clean
 clean:  ## Cleans up everything
@@ -81,9 +85,6 @@ clean:  ## Cleans up everything
 .PHONY: update-admin
 update-admin:  ## Updates the admin website
 	aws s3 sync admin/ s3://compiler-explorer/admin/ --cache-control max-age=5 --metadata-directive REPLACE
-
-SSM_PLUGIN_DIR:=$(CURDIR)/.session-manager-plugin
-SSM_PLUGIN:=$(SSM_PLUGIN_DIR)/session-manager-plugin
 
 .PHONY: ce
 ce: $(UV_BIN) $(UV_DEPS) $(SSM_PLUGIN)  ## Installs and configures the python environment needed for the various admin commands
