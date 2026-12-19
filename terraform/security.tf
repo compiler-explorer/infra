@@ -189,6 +189,33 @@ resource "aws_security_group" "AdminNode" {
   }
 }
 
+# Packer's Linux build instances: reached over Session Manager, so no ingress.
+resource "aws_security_group" "PackerBuild" {
+  vpc_id      = module.ce_network.vpc.id
+  name        = "PackerBuild"
+  description = "Packer Linux image builds"
+  tags = {
+    Name = "PackerBuild"
+  }
+}
+
+resource "aws_security_group_rule" "PackerBuild_EgressToAnywhere" {
+  security_group_id = aws_security_group.PackerBuild.id
+  type              = "egress"
+  from_port         = 0
+  to_port           = 65535
+  cidr_blocks       = ["0.0.0.0/0"]
+  ipv6_cidr_blocks  = ["::/0"]
+  protocol          = "-1"
+  description       = "Allow egress to anywhere"
+}
+
+# The packer build instance profile, made outside terraform.
+resource "aws_iam_role_policy_attachment" "XaniaBlog_SsmManagedInstanceCore" {
+  role       = "XaniaBlog"
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
 resource "aws_security_group_rule" "Admin_Mosh" {
   security_group_id = aws_security_group.AdminNode.id
   type              = "ingress"
@@ -968,6 +995,7 @@ resource "aws_security_group_rule" "efs_outbound" {
 resource "aws_security_group_rule" "efs_inbound" {
   for_each = {
     "Admin"              = aws_security_group.AdminNode.id,
+    "PackerBuild"        = aws_security_group.PackerBuild.id,
     "Compilation"        = aws_security_group.CompilerExplorer.id
     "CI-x64"             = data.aws_security_group.linux_x64.id
     "CI-arm64"           = data.aws_security_group.linux_arm64.id
