@@ -801,7 +801,8 @@ resource "aws_wafv2_ip_set" "banned-ipv4" {
     "104.32.46.240/28",  // Anomalous behaviour; flood of long-running executions on 2026/12/05
     "95.217.115.145/32", // Abusive requests, 2026/12/17 onwards
     "83.171.227.54/32",  // Abusive requests, 2026/12/17 onwards
-    "174.138.45.248/32", // Abusive requests, 2026/12/17 onwards
+    "174.138.45.248/32",
+    "14.137.246.112/32", // Abusive requests, 2026/12/17 onwards
   ]
 }
 
