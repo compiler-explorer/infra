@@ -120,6 +120,8 @@ include <tunables/global>
   # nftables, link changes) inside nested user namespaces. TEMPORARY like the rest of this.
   capability chown dac_override dac_read_search fowner fsetid kill setgid setuid setpcap sys_chroot
              sys_admin sys_ptrace sys_resource sys_nice mknod ipc_lock ipc_owner lease setfcap audit_write,
+  # Nothing a compile node runs in a jail mounts an overlay. TEMPORARY like the rest of this.
+  audit deny mount fstype=overlay,
   mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus,
   /{,**} rwlkm,
   /** ix,
