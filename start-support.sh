@@ -94,9 +94,8 @@ update_code() {
     fi
 }
 
-# TEMPORARY, until the node kernel is patched: deny IPv4/IPv6 socket creation to nsjail and
-# everything it runs, replacing the permissive profile setup-node.sh installs. Unix sockets,
-# socketpair and netlink still work. This breaks user programs that use sockets, even locally;
+# TEMPORARY, until the node kernel is patched: allow nsjail and everything it runs to create only
+# unix and netlink sockets, replacing the permissive profile setup-node.sh installs. This breaks user programs that use sockets, even locally;
 # remove this function (and iface_no_lo in the CE nsjail configs) once the kernel is fixed.
 #
 # nsjail opens an IPv4 socket itself to bring loopback up, so the profile is only loaded when
@@ -117,9 +116,12 @@ abi <abi/4.0>,
 include <tunables/global>
 
 /usr/local/bin/nsjail flags=(attach_disconnected,mediate_deleted) {
-  capability, network, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus, change_profile,
+  capability, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus, change_profile,
   /{,**} rwlkm,
   /** ix,
+  # Socket families are an allow-list: other families (smc, rds, ...) can wrap TCP sockets too.
+  network unix,
+  network netlink,
   audit deny network inet,
   audit deny network inet6,
 }
@@ -132,7 +134,7 @@ PROFILE
     fi
     mv "${new}" "${profile}"
     apparmor_parser -r "${profile}"
-    echo "Sandbox IPv4/IPv6 sockets denied by AppArmor"
+    echo "Sandbox sockets restricted to unix and netlink by AppArmor"
 }
 
 install_asmparser() {
