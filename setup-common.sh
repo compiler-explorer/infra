@@ -239,12 +239,10 @@ fi
 cd /home/ubuntu/
 
 mkdir -p /home/ubuntu/.ssh
-# The admin node keeps no keys for people: `ce admin login` pushes one per connection with EC2 Instance Connect.
+# Only the admin node's key, and not on the admin node itself: people reach machines through the admin node,
+# where `ce admin login` pushes their key per connection with EC2 Instance Connect.
 if [ "${INSTALL_TYPE}" != "admin" ]; then
-  mkdir -p /tmp/auth_keys
-  aws s3 sync s3://compiler-explorer/authorized_keys /tmp/auth_keys
-  cat /tmp/auth_keys/* >>/home/ubuntu/.ssh/authorized_keys
-  rm -rf /tmp/auth_keys
+  aws s3 cp s3://compiler-explorer/authorized_keys/admin.key - >>/home/ubuntu/.ssh/authorized_keys
 fi
 chown -R ubuntu /home/ubuntu/.ssh
 

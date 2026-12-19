@@ -158,10 +158,8 @@ FS_IGNORE='^/(dev|proc|sys|run|tmp|snap|boot|cefs|efs|var/lib/(docker|snapd))($|
 cd /home/ubuntu/
 
 mkdir -p /home/ubuntu/.ssh
-mkdir -p /tmp/auth_keys
-aws s3 sync s3://compiler-explorer/authorized_keys /tmp/auth_keys
-cat /tmp/auth_keys/* >>/home/ubuntu/.ssh/authorized_keys
-rm -rf /tmp/auth_keys
+# Only the admin node's key, as in setup-common.sh.
+aws s3 cp s3://compiler-explorer/authorized_keys/admin.key - >>/home/ubuntu/.ssh/authorized_keys
 chown -R ubuntu /home/ubuntu/.ssh
 
 chown -R ubuntu:ubuntu /home/ubuntu/.ssh

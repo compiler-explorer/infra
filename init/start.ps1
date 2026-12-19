@@ -549,11 +549,12 @@ function ConfigureSSH {
     $sshDir = "C:\ProgramData\ssh"
     New-Item -Path $sshDir -ItemType Directory -Force | Out-Null
 
-    Write-Host "Fetching authorized keys"
+    # Only the admin node's key, as on Linux: people reach machines through the admin node.
+    Write-Host "Fetching the admin node's key"
     $keyDir = "C:\tmp\auth_keys"
     Remove-Item -Path $keyDir -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -Path $keyDir -ItemType Directory -Force | Out-Null
-    aws s3 sync s3://compiler-explorer/authorized_keys $keyDir
+    aws s3 cp s3://compiler-explorer/authorized_keys/admin.key "$keyDir\admin.key"
 
     # sshd ignores a user's own .ssh/authorized_keys for members of the administrators group;
     # their keys have to live here instead. It also silently refuses the file if anyone other
