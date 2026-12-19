@@ -25,7 +25,7 @@ More info can be found [here](https://github.com/compiler-explorer/infra/blob/ma
 through AWS Session Manager, addressing the node by instance id, so your AWS credentials decide who may connect. Before
 connecting they push your ssh public key with EC2 Instance Connect, which authorises it for 60 seconds, then ssh offers
 exactly that key. The key is `-i KEYFILE` (`--identity-file` for `exec`), else `CE_ADMIN_SSH_KEY`, else the first key in
-your ssh agent. If the push is refused, `ce` says so and tries the keys already on the node.
+your ssh agent. The node keeps no keys for people, so if the push is refused there is no way in and `ce` stops there.
 
 `make ce` fetches a pinned, checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce`
 uses that copy, so there's nothing to install by hand except the AWS CLI v2 itself
@@ -45,9 +45,6 @@ Host ce-admin
 `ce admin ssh-proxy` pushes the same key `ce admin login` would (set `CE_ADMIN_SSH_KEY` if ssh would otherwise offer a
 different one first), then becomes the Session Manager tunnel. The host key changes whenever the node is rebuilt, and
 the tunnel already goes to the instance AWS named, hence the two host key lines.
-
-`--direct` connects to the node's public IP on port 22 instead, using the keys installed on the node. `--mosh` implies
-it, as mosh needs its own UDP ports, which Session Manager can't carry. Both go away once the node's inbound ports close.
 
 Logins over Session Manager reach sshd from 127.0.0.1, so `auth.log` can't say where they came from. A PAM hook logs the
 SSM session behind each one (`grep ce-ssm-login /var/log/auth.log`). The session id starts with the IAM user name and

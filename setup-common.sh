@@ -239,10 +239,13 @@ fi
 cd /home/ubuntu/
 
 mkdir -p /home/ubuntu/.ssh
-mkdir -p /tmp/auth_keys
-aws s3 sync s3://compiler-explorer/authorized_keys /tmp/auth_keys
-cat /tmp/auth_keys/* >>/home/ubuntu/.ssh/authorized_keys
-rm -rf /tmp/auth_keys
+# The admin node keeps no keys for people: `ce admin login` pushes one per connection with EC2 Instance Connect.
+if [ "${INSTALL_TYPE}" != "admin" ]; then
+  mkdir -p /tmp/auth_keys
+  aws s3 sync s3://compiler-explorer/authorized_keys /tmp/auth_keys
+  cat /tmp/auth_keys/* >>/home/ubuntu/.ssh/authorized_keys
+  rm -rf /tmp/auth_keys
+fi
 chown -R ubuntu /home/ubuntu/.ssh
 
 setup_cefs() {

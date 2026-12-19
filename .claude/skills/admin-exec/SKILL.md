@@ -15,9 +15,9 @@ first. No identities usually means a password manager holding the key is locked;
 ask the user to unlock it and retry, rather than concluding they have no access.
 `admin exec` goes through Session Manager and pushes the agent's first key (or
 `CE_ADMIN_SSH_KEY`, or `--identity-file KEYFILE` before the command; there is no
-short `-i`) with EC2 Instance Connect. A "warning: EC2 Instance Connect didn't
-take your key" line means the push was refused and it fell back to the keys on
-the node. `--direct` skips Session Manager and ssh's to the public IP.
+short `-i`) with EC2 Instance Connect. "EC2 Instance Connect refused your key"
+means the caller's AWS credentials may not push keys to the node; the node holds
+no other keys, so there is no way round it from here.
 
 Work from the infra repo root; `bin/ce` is a relative path. If local `bin/ce`
 prints "python environment is out of date", run `make ce` locally. The message
