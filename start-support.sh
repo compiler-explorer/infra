@@ -94,6 +94,47 @@ update_code() {
     fi
 }
 
+# TEMPORARY, until the node kernel is patched: deny IPv4/IPv6 socket creation to nsjail and
+# everything it runs, replacing the permissive profile setup-node.sh installs. Unix sockets,
+# socketpair and netlink still work. This breaks user programs that use sockets, even locally;
+# remove this function (and iface_no_lo in the CE nsjail configs) once the kernel is fixed.
+#
+# nsjail opens an IPv4 socket itself to bring loopback up, so the profile is only loaded when
+# the deployed CE build tells nsjail not to (iface_no_lo). An older build keeps the old profile.
+# Loaded here rather than baked into the image so the image works with either kind of build.
+restrict_sandbox_sockets() {
+    local cfg
+    for cfg in "${DEPLOY_DIR}/etc/nsjail/compilers-and-tools.cfg" "${DEPLOY_DIR}/etc/nsjail/user-execution.cfg"; do
+        if ! grep -q '^iface_no_lo: true' "${cfg}"; then
+            echo "WARNING: ${cfg} lacks iface_no_lo; NOT restricting sandbox sockets"
+            return 0
+        fi
+    done
+    local profile=/etc/apparmor.d/usr.local.bin.nsjail
+    local new=/run/ce-nsjail-profile
+    cat >"${new}" <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+
+/usr/local/bin/nsjail flags=(attach_disconnected,mediate_deleted) {
+  capability, network, mount, remount, umount, pivot_root, ptrace, signal, unix, userns, mqueue, io_uring, dbus, change_profile,
+  /{,**} rwlkm,
+  /** ix,
+  audit deny network inet,
+  audit deny network inet6,
+}
+PROFILE
+    # An image whose AppArmor cannot take this profile keeps the old one rather than failing to start.
+    if ! apparmor_parser -Q "${new}"; then
+        echo "WARNING: restrictive nsjail profile does not parse; NOT restricting sandbox sockets"
+        rm -f "${new}"
+        return 0
+    fi
+    mv "${new}" "${profile}"
+    apparmor_parser -r "${profile}"
+    echo "Sandbox IPv4/IPv6 sockets denied by AppArmor"
+}
+
 install_asmparser() {
     rm -f /usr/local/bin/asm-parser
     cp /opt/compiler-explorer/asm-parser/asm-parser /usr/local/bin

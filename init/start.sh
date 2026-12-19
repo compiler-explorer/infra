@@ -27,6 +27,7 @@ setup_cgroups
 mount_opt
 mount_nosym
 update_code
+restrict_sandbox_sockets
 
 if ! check_sandbox_preconditions; then
     exit 1
