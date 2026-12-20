@@ -2513,6 +2513,14 @@ libraries:
         targets:
         - trunk
         type: github
+      meatballs:
+        build_type: none
+        check_file: README.md
+        method: nightlyclone
+        repo: jfalcou/meatballs
+        targets:
+        - trunk
+        type: github
       med:
         build_type: none
         check_file: med/med.hpp
