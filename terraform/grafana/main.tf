@@ -39,8 +39,9 @@ data "aws_ssm_parameter" "grafana_token" {
 }
 
 provider "grafana" {
-  url  = "https://ce.grafana.net"
-  auth = data.aws_ssm_parameter.grafana_token.value
+  url        = "https://ce.grafana.net"
+  auth       = data.aws_ssm_parameter.grafana_token.value
+  oncall_url = "https://oncall-prod-us-central-0.grafana.net/oncall"
 }
 
 locals {
