@@ -57,8 +57,9 @@ import {
   id = "guardduty-findings-to-alerts"
 }
 
-# The transformer gives the finding the shape of a CloudWatch alarm, which is what the
-# cloudwatch_to_discord lambda on the topic knows how to format.
+# The transformer gives the finding the shape of a CloudWatch alarm, which is what the topic's
+# subscribers (the cloudwatch_to_discord lambda and the on-call integration) know how to read.
+# Trigger has to be an object, as it is in a real alarm.
 resource "aws_cloudwatch_event_target" "guardduty_findings" {
   rule      = aws_cloudwatch_event_rule.guardduty_findings.name
   target_id = "alerts-topic"
@@ -73,7 +74,7 @@ resource "aws_cloudwatch_event_target" "guardduty_findings" {
       id     = "$.detail.id"
     }
     input_template = <<-EOT
-      {"Trigger":"guardduty","AlarmName":"GuardDuty: <type>","AlarmDescription":"<title> (severity <sev>, region <region>)","NewStateReason":"<desc> Finding id <id>."}
+      {"Trigger":{"MetricName":"GuardDuty finding","Namespace":"AWS/GuardDuty"},"AlarmName":"GuardDuty: <type>","AlarmDescription":"<title> (severity <sev>, region <region>)","NewStateReason":"<desc> Finding id <id>."}
     EOT
   }
 }
