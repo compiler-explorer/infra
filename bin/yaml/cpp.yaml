@@ -1069,6 +1069,11 @@ compilers:
                 host_type: x86_64-linux-gnu
                 release_name: "{{base}}"
                 compression: xz
+              - name: 16.1.0_20260609
+                base: "16.1.0_20260609"
+                host_type: x86_64-linux-gnu
+                release_name: "{{base}}"
+                compression: xz
           esp32:
             arch_prefix: xtensa-esp32-elf
             targets:
