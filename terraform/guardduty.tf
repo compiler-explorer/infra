@@ -72,9 +72,11 @@ resource "aws_cloudwatch_event_target" "guardduty_findings" {
       region = "$.region"
       desc   = "$.detail.description"
       id     = "$.detail.id"
+      # "true" on findings made with create-sample-findings, empty on real ones
+      sample = "$.detail.service.additionalInfo.sample"
     }
     input_template = <<-EOT
-      {"Trigger":{"MetricName":"GuardDuty finding","Namespace":"AWS/GuardDuty"},"AlarmName":"GuardDuty: <type>","AlarmDescription":"<title> (severity <sev>, region <region>)","NewStateReason":"<desc> Finding id <id>."}
+      {"Trigger":{"MetricName":"GuardDuty finding","Namespace":"AWS/GuardDuty"},"AlarmName":"GuardDuty: <type>","AlarmDescription":"<title> (severity <sev>, region <region>, sample: <sample>)","NewStateReason":"<desc> Finding id <id>."}
     EOT
   }
 }
