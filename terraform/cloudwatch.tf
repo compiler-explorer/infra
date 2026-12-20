@@ -2,11 +2,9 @@ data "aws_sns_topic" "alert" {
   name = "CompilerExplorerAlert"
 }
 
-data "aws_sns_topic" "notify_me" {
-  name = "NotifyMe"
-}
-
-data "aws_iam_policy_document" "notify_me" {
+# Everything that should reach a person publishes to this topic: its subscribers are the Discord
+# relay and the on-call integration (see grafana/oncall.tf).
+data "aws_iam_policy_document" "alert_topic" {
   policy_id = "__default_policy_ID"
 
   statement {
@@ -26,11 +24,36 @@ data "aws_iam_policy_document" "notify_me" {
       "SNS:Publish",
       "SNS:Receive",
     ]
-    resources = [data.aws_sns_topic.notify_me.arn]
+    resources = [data.aws_sns_topic.alert.arn]
     condition {
       test     = "StringEquals"
       variable = "AWS:SourceOwner"
       values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+
+  statement {
+    sid = "AWSBudgets-notification-1"
+    principals {
+      type        = "Service"
+      identifiers = ["budgets.amazonaws.com"]
+    }
+    actions   = ["SNS:Publish"]
+    resources = [data.aws_sns_topic.alert.arn]
+  }
+
+  statement {
+    sid = "EventBridgeGuardDutyFindings"
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    actions   = ["SNS:Publish"]
+    resources = [data.aws_sns_topic.alert.arn]
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.guardduty_findings.arn]
     }
   }
 
@@ -42,7 +65,7 @@ data "aws_iam_policy_document" "notify_me" {
       identifiers = ["costalerts.amazonaws.com"]
     }
     actions   = ["SNS:Publish"]
-    resources = [data.aws_sns_topic.notify_me.arn]
+    resources = [data.aws_sns_topic.alert.arn]
     condition {
       test     = "StringEquals"
       variable = "aws:SourceAccount"
@@ -51,9 +74,48 @@ data "aws_iam_policy_document" "notify_me" {
   }
 }
 
-resource "aws_sns_topic_policy" "notify_me" {
-  arn    = data.aws_sns_topic.notify_me.arn
-  policy = data.aws_iam_policy_document.notify_me.json
+resource "aws_sns_topic_policy" "alert" {
+  arn    = data.aws_sns_topic.alert.arn
+  policy = data.aws_iam_policy_document.alert_topic.json
+}
+
+# Tell us when any one AWS service costs $100 or more above what is expected.
+resource "aws_ce_anomaly_monitor" "services" {
+  name              = "AWS services 100usd anomaly"
+  monitor_type      = "DIMENSIONAL"
+  monitor_dimension = "SERVICE"
+}
+
+resource "aws_ce_anomaly_subscription" "services" {
+  name             = "AWS services 100usd anomaly"
+  frequency        = "IMMEDIATE"
+  monitor_arn_list = [aws_ce_anomaly_monitor.services.arn]
+
+  subscriber {
+    type    = "SNS"
+    address = data.aws_sns_topic.alert.arn
+  }
+
+  threshold_expression {
+    dimension {
+      key           = "ANOMALY_TOTAL_IMPACT_ABSOLUTE"
+      match_options = ["GREATER_THAN_OR_EQUAL"]
+      values        = ["100.0"]
+    }
+  }
+
+  depends_on = [aws_sns_topic_policy.alert]
+}
+
+# These bring the hand-made monitor and subscription into state. Remove once applied.
+import {
+  to = aws_ce_anomaly_monitor.services
+  id = "arn:aws:ce::${data.aws_caller_identity.current.account_id}:anomalymonitor/1c620aa5-0616-4e62-a04e-0210c122a7dd"
+}
+
+import {
+  to = aws_ce_anomaly_subscription.services
+  id = "arn:aws:ce::${data.aws_caller_identity.current.account_id}:anomalysubscription/0b134453-cdda-46df-a673-9ad583b7df93"
 }
 
 locals {
