@@ -29,6 +29,9 @@ resource "grafana_oncall_integration" "sns" {
   }
 
   templates {
+    # Without this, everything that is not a CloudWatch alarm shares one (empty) key and is folded
+    # into whichever such alert is already open.
+    grouping_key = "{{ payload.AlarmName or payload.anomalyId or payload.Instance or payload.message or 'other' }}"
     web {
       title   = local.oncall_title
       message = local.oncall_message
@@ -55,7 +58,7 @@ resource "grafana_oncall_integration" "sns" {
 # anomalies, and the instance-terminated notices from our own lambda.
 locals {
   oncall_title = trimspace(<<-EOT
-    {% if payload.AlarmName %}{{ payload.AlarmName }}{% elif payload.anomalyId %}Cost anomaly: {{ payload.dimensionalValue }}, {{ payload.impact.totalImpact }} USD over{% elif payload.ElbInstanceType %}Instance {{ payload.Instance }}: {{ payload.ElbInstanceType }}{% else %}Alert{% endif %}
+    {% if payload.AlarmName %}{{ payload.AlarmName }}{% elif payload.anomalyId %}Cost anomaly: {{ payload.dimensionalValue }}, {{ payload.impact.totalImpact }} USD over{% elif payload.ElbInstanceType %}Instance {{ payload.Instance }}: {{ payload.ElbInstanceType }}{% else %}{{ payload.message or 'Alert' }}{% endif %}
   EOT
   )
   oncall_message = trimspace(<<-EOT
