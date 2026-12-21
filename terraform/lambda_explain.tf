@@ -94,6 +94,11 @@ data "aws_iam_policy_document" "explain_s3_access" {
     ]
     resources = ["${aws_s3_bucket.claude-explain-cache-godbolt-org.arn}/*"]
   }
+  statement {
+    # Without this, S3 reports a cache miss as AccessDenied instead of NoSuchKey.
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.claude-explain-cache-godbolt-org.arn]
+  }
 }
 
 resource "aws_iam_policy" "explain_s3_access" {
