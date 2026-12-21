@@ -26,6 +26,7 @@ from lib.library_builder import (
     FailedBuilds,
     PossibleBuilds,
     build_target_settings,
+    conan_settings_args,
     fetch_all_annotations,
     fetch_failed_builds,
     fetch_possible_builds,
@@ -154,7 +155,6 @@ class RustLibraryBuilder:
         self.target_name = target_name
         self.forcebuild = False
         self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
-        self.current_buildparameters: list[str] = []
         self.needs_uploading = 0
         self.libid = self.libname  # TODO: CE libid might be different from yaml libname
         self.conanserverproxy_token = None
@@ -259,27 +259,8 @@ class RustLibraryBuilder:
         self.current_buildparameters_obj["library"] = self.libid
         self.current_buildparameters_obj["library_version"] = self.target_name
 
-        self.current_buildparameters = [
-            "-s",
-            f"os={buildos}",
-            "-s",
-            f"build_type={buildtype}",
-            "-s",
-            f"compiler={compilerTypeOrGcc}",
-            "-s",
-            f"compiler.version={compiler}",
-            "-s",
-            f"compiler.libcxx={libcxx}",
-            "-s",
-            f"arch={arch}",
-            "-s",
-            f"stdver={stdver}",
-            "-s",
-            f"flagcollection={extraflags}",
-        ]
-
     def writeconanscript(self, buildfolder):
-        conanparamsstr = " ".join(self.current_buildparameters)
+        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
         with open_script(Path(buildfolder) / "conanexport.sh") as f:
             f.write("#!/bin/sh\n\n")
             f.write(f"conan export-pkg . {self.libname}/{self.target_name} -f {conanparamsstr}\n")
