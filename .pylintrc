@@ -1,4 +1,4 @@
 [MASTER]
-# E0202 is "hidden method" which the instance() method in AdminInstance and BuilderInstance trip TODO fix
+# E0202 is "hidden method" which the instance() method in AdminInstance and the other singleton instance classes trip TODO fix
 # W0511 is TODOs
 disable=C,R,E0202,W0511

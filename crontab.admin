@@ -7,7 +7,6 @@ PATH=/home/ubuntu/infra/.venv/bin:/home/ubuntu/infra/bin:/usr/local/sbin:/usr/lo
 05 00 * * * cronic bash -c "sudo crontab < /home/ubuntu/infra/crontab.root.admin"
 30 23 * * 6 cronic bash -c "ce library-stats update"
 40 23 * * 6 cronic bash -c "ce compiler-stats update"
-30 01 * * * cronic bash -c "/home/ubuntu/infra/admin-daily-builds.sh"
 00 09 * * * cronic bash -c "ce_install prune-nightlies --delete"
 05 09 * * * cronic bash -c "ce builds rm_old 7"
 # AMI/snapshot cleanup (see #2220)

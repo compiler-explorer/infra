@@ -70,10 +70,6 @@ packer-smb-local: config.json  ## Builds the base image for the CE smb-server fo
 packer-win: config.json  ## Builds the base image for the CE windows
 	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/win.pkr.hcl
 
-.PHONY: packer-builder
-packer-builder: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE builder
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/builder.pkr.hcl
-
 .PHONY: packer-ce-router
 packer-ce-router: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE router
 	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/ce-router.pkr.hcl
