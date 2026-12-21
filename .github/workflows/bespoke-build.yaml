@@ -40,6 +40,7 @@ on:
         - nasm
         - nix
         - ocaml
+        - oksolc
         - perl
         - python
         - pythran
