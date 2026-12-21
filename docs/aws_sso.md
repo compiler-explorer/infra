@@ -3,7 +3,7 @@
 People sign in to the Compiler Explorer AWS account through IAM Identity Center ("SSO"), which
 hands out short-lived credentials. Nobody needs a long-lived access key on their own machine.
 
-If you have just been sent an invitation, start at "Getting set up". If you are adding someone,
+If an admin has just given you a username and a one-time password, start at "Getting set up". If you are adding someone,
 see "Adding or removing a person" at the end.
 
 ## Getting set up
@@ -11,17 +11,20 @@ see "Adding or removing a person" at the end.
 Do these in order. Nothing here stops your old IAM user or access key from working, so you can
 switch when it suits you and go back if something breaks.
 
-### 1. Accept the invitation
+### 1. Sign in for the first time
 
-1. Open the email from AWS titled something like "Invitation to join AWS IAM Identity Center" (or
-   "Reset your password") and follow its link. If you cannot find it, ask an admin to send it again.
-2. Choose a password.
+An admin sends you, privately, your username (usually your GitHub handle, not your email address)
+and a one-time password.
+
+1. Go to the portal: `https://d-9066334bfb.awsapps.com/start`.
+2. Enter the username, then the one-time password.
 3. Register an MFA device when asked: an authenticator app or a security key.
-4. You should land on the portal, `https://d-9066334bfb.awsapps.com/start`, showing the
-   "Compiler Explorer" account. Bookmark it: this is also how you reach the AWS console from now
-   on (pick the account, then the role name).
+4. Choose your own password when asked.
+5. You should land on the portal showing the "Compiler Explorer" account. Bookmark it: this is
+   also how you reach the AWS console from now on (pick the account, then the role name).
 
-Your username is the one in the invitation (usually your GitHub handle), not your email address.
+If the one-time password is refused or has expired, ask the admin for a new one. Do not use
+"Forgot password" before your first sign-in: it asks for an MFA device you do not have yet.
 
 ### 2. Check the AWS CLI is version 2
 
@@ -117,8 +120,11 @@ of this one.
 To add someone:
 
 1. Add them to the list in `access/main.tf` in the private repository and apply it.
-2. Send the invitation, which terraform does not do: AWS console, **IAM Identity Center**,
-   **Users**, pick the user, **Reset password**, **Send an email to the user**.
+2. Give them a first password, which terraform does not do: AWS console, **IAM Identity Center**,
+   **Users**, pick the user, **Reset password**, **Generate a one-time password and share the
+   password with the user**. Send it to them privately along with their username. Do not use the
+   "send an email" option for a new user: the emailed link asks for an MFA device they do not
+   have yet.
 3. Point them at this page.
 
 To remove someone, delete them from the same list and apply. Their access ends when their current
