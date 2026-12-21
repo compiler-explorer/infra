@@ -23,8 +23,10 @@ from lib.library_builder import (
     cmake_system_name,
     compiler_sysroot,
     conan_settings_args,
+    failed_on_recent_commit,
     fetch_all_annotations,
     fetch_failed_builds,
+    git_commit_time,
     host_multiarch,
     is_clang_variant,
     is_nvhpc_compiler,
@@ -1756,6 +1758,98 @@ def test_match_failed_build_libcxx_mismatch():
 
 def test_match_failed_build_flagcollection_mismatch():
     assert match_failed_build([_failed_record(compiler_flags="-std=c++23")], _FAILED_PARAMS, "abc123") is False
+
+
+def test_match_failed_build_other_commit_asks_still_failing():
+    still_failing = mock.Mock(return_value=True)
+    assert match_failed_build([_failed_record(commithash="old")], _FAILED_PARAMS, "abc123", still_failing) is True
+    still_failing.assert_called_once_with("old")
+    still_failing.return_value = False
+    assert match_failed_build([_failed_record(commithash="old")], _FAILED_PARAMS, "abc123", still_failing) is False
+
+
+def test_match_failed_build_null_commit_asks_still_failing_with_empty_hash():
+    still_failing = mock.Mock(return_value=False)
+    assert match_failed_build([_failed_record(commithash=None)], _FAILED_PARAMS, "abc123", still_failing) is False
+    still_failing.assert_called_once_with("")
+
+
+_DAY = 24 * 60 * 60
+_FIRST_COMMIT_TIME = 1_700_000_000
+
+
+@pytest.fixture(name="dated_repo")
+def dated_repo_fixture(tmp_path) -> tuple[str, list[str]]:
+    """A git repo with commits made 0, 6 and 8 days after the first; returns its path and their full hashes."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.check_call(["git", "init", "-q"], cwd=repo)
+    hashes = []
+    for days in (0, 6, 8):
+        date = f"@{_FIRST_COMMIT_TIME + days * _DAY} +0000"
+        env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+        subprocess.check_call(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            + ["commit", "-q", "--allow-empty", f"-m{days}"],
+            cwd=repo,
+            env=env,
+        )
+        hashes.append(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip())
+    return str(repo), hashes
+
+
+def test_git_commit_time_full_and_abbreviated(dated_repo):
+    repo, hashes = dated_repo
+    assert git_commit_time(repo, hashes[1]) == _FIRST_COMMIT_TIME + 6 * _DAY
+    assert git_commit_time(repo, hashes[1][:8]) == _FIRST_COMMIT_TIME + 6 * _DAY
+
+
+def test_git_commit_time_unknown_or_not_a_hash(dated_repo, tmp_path):
+    repo, hashes = dated_repo
+    assert git_commit_time(repo, "0123456789abcdef") is None
+    assert git_commit_time(repo, "trunk") is None
+    assert git_commit_time(repo, "") is None
+    assert git_commit_time(str(tmp_path / "missing"), hashes[0]) is None
+
+
+def test_failed_on_recent_commit_within_interval(dated_repo):
+    repo, hashes = dated_repo
+    assert failed_on_recent_commit(repo, hashes[1][:7], hashes[0][:8]) is True
+    assert failed_on_recent_commit(repo, hashes[1][:7], hashes[1][:9]) is True
+    # A failure on a newer commit than the one being built still counts.
+    assert failed_on_recent_commit(repo, hashes[0], hashes[2]) is True
+
+
+def test_failed_on_recent_commit_after_interval_retries(dated_repo):
+    repo, hashes = dated_repo
+    assert failed_on_recent_commit(repo, hashes[2], hashes[0]) is False
+
+
+def test_has_failed_before_uses_commit_dates(dated_repo, requests_mock):
+    repo, hashes = dated_repo
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "testlib",
+        "trunk",
+        repo,
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    builder.current_buildparameters_obj = dict(_FAILED_PARAMS)
+    builder._failed_builds = [_failed_record(commithash=hashes[1][:7])]
+    assert builder.has_failed_before() is True
+    builder._failed_builds = [_failed_record(commithash=hashes[0][:7])]
+    assert builder.has_failed_before() is False
+
+
+def test_failed_on_recent_commit_unknown_commit_retries(dated_repo):
+    repo, hashes = dated_repo
+    assert failed_on_recent_commit(repo, hashes[2], "0123456789abcdef") is False
+    assert failed_on_recent_commit(repo, "1.2.3", hashes[2]) is False
 
 
 def test_match_failed_build_empty_records_returns_false():

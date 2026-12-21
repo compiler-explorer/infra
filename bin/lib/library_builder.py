@@ -88,6 +88,11 @@ _compiler_support_output: dict[str, Any] = defaultdict(lambda: [])
 _can_link: dict[str, bool] = {}
 
 GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
+COMMIT_HASH_RE = re.compile(r"[0-9a-f]{7,40}")
+
+# A failure recorded against an older commit of the library still counts until the commit it failed on is this
+# much older than the current one. See failed_on_recent_commit.
+FAILURE_RETRY_INTERVAL_SECONDS = 7 * 24 * 60 * 60
 
 
 def x86_32_arch_flag(compiler_type: str | None) -> str:
@@ -334,12 +339,14 @@ def match_failed_build(
     records: FailedBuilds,
     build_params: dict[str, Any],
     current_commit_hash: str | None,
+    still_failing: Callable[[str], bool] | None = None,
 ) -> bool:
     """Return True iff some record matches build_params on the discriminator columns.
 
     Discriminators: compiler, compiler_version, arch, libcxx, flagcollection. When
-    `current_commit_hash` is given, the record's commithash must match too -- a failure
-    against a different commit is treated as stale so the next build can retry.
+    `current_commit_hash` is given, the record's commithash must match too, or
+    `still_failing` must accept the record's commithash; otherwise the failure is
+    treated as stale so the next build can retry.
     """
     target_compiler = build_params.get("compiler", "")
     target_version = build_params.get("compiler_version", "")
@@ -357,8 +364,50 @@ def match_failed_build(
         ):
             if current_commit_hash is None:
                 return True
-            return r.get("commithash", "") == current_commit_hash
+            failed_commit_hash = r.get("commithash") or ""
+            if failed_commit_hash == current_commit_hash:
+                return True
+            return still_failing is not None and still_failing(failed_commit_hash)
     return False
+
+
+def git_commit_time(sourcefolder: str, commit_hash: str) -> int | None:
+    """Return the committer time of `commit_hash` in the git checkout at `sourcefolder`.
+
+    Returns None if `commit_hash` is not a commit hash, or the checkout doesn't know it.
+    """
+    if not COMMIT_HASH_RE.fullmatch(commit_hash):
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", sourcefolder, "show", "-s", "--format=%ct", f"{commit_hash}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0 or not result.stdout.strip().isdigit():
+        return None
+    return int(result.stdout.strip())
+
+
+def failed_on_recent_commit(sourcefolder: str, current_commit_hash: str, failed_commit_hash: str) -> bool:
+    """Return True if a failure recorded against `failed_commit_hash` should still stop a build of `current_commit_hash`.
+
+    Nightly libraries get a new commit most days, so a failure that only counted for its own commit
+    was retried every night, even for compilers that can never build the library. Instead a failure
+    holds until the commit it failed on is FAILURE_RETRY_INTERVAL_SECONDS older than the current one,
+    so each failing combination is retried about once a week, or at the next commit if the library
+    changes less often than that. Both commits are looked up in git, which also matches one commit
+    abbreviated to different lengths. A commit git doesn't know (or a version that isn't a git
+    checkout) never matches, so the build is retried as before.
+    """
+    current_time = git_commit_time(sourcefolder, current_commit_hash)
+    failed_time = git_commit_time(sourcefolder, failed_commit_hash)
+    if current_time is None or failed_time is None:
+        return False
+    return current_time - failed_time < FAILURE_RETRY_INTERVAL_SECONDS
 
 
 type AnnotationsBulk = dict[str, dict[str, Any]]
@@ -1806,7 +1855,13 @@ class LibraryBuilder:
         return self._failed_builds
 
     def has_failed_before(self):
-        return match_failed_build(self._get_failed_builds(), self.current_buildparameters_obj, self.get_commit_hash())
+        commit_hash = self.get_commit_hash()
+        return match_failed_build(
+            self._get_failed_builds(),
+            self.current_buildparameters_obj,
+            commit_hash,
+            functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
+        )
 
     def is_already_uploaded(self, buildfolder):
         annotations = self.get_build_annotations(buildfolder)
