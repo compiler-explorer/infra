@@ -135,28 +135,6 @@ class SMBTestInstance:
         return SMBTestInstance(_singleton_instance("CESMBTestServer"))
 
 
-class BuilderInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "builder"
-
-    @staticmethod
-    def instance():
-        return BuilderInstance(_singleton_instance("Builder"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
-
-
 class RunnerInstance:
     def __init__(self, instance):
         self.instance = instance
