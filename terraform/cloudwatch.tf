@@ -43,17 +43,18 @@ data "aws_iam_policy_document" "alert_topic" {
   }
 
   statement {
-    sid = "EventBridgeGuardDutyFindings"
+    sid = "EventBridgeRules"
     principals {
       type        = "Service"
       identifiers = ["events.amazonaws.com"]
     }
     actions   = ["SNS:Publish"]
     resources = [data.aws_sns_topic.alert.arn]
+    # Any rule in this account: not every rule that alerts is defined in this repository.
     condition {
-      test     = "ArnEquals"
+      test     = "ArnLike"
       variable = "aws:SourceArn"
-      values   = [aws_cloudwatch_event_rule.guardduty_findings.arn]
+      values   = ["arn:aws:events:us-east-1:${data.aws_caller_identity.current.account_id}:rule/*"]
     }
   }
 
