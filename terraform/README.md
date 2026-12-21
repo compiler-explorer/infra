@@ -6,6 +6,9 @@ Two roots, each with state on S3:
 * `grafana/` -- Grafana Cloud alerting. Same AWS credentials (the Grafana
   token comes from SSM); see `docs/grafana_terraform.md`.
 
+Some more sensitive configuration (for example the SSO users that go with `sso.tf`) is kept in
+the private sister repository `compiler-explorer/ce-security`, which has its own roots and state.
+
 In either directory:
 
 * `terraform init` -> once, to set up

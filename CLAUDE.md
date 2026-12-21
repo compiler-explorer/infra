@@ -75,6 +75,9 @@ This repository has extensive documentation in the `docs/` directory. Before mak
 
 - When changing terraform .tf files, always run `terraform fmt` and `terraform validate` before committing (from the terraform directory)
 - There are two roots: `terraform/` (AWS) and `terraform/grafana/` (Grafana Cloud: alert rules, contact points, dashboards; separate state). See `docs/grafana_terraform.md` before touching the latter
+- Some more sensitive configuration lives in a private sister repository, `compiler-explorer/ce-security`, with
+  its own terraform roots and state (for example the SSO users behind `terraform/sso.tf`). If something seems to be
+  missing from this repository's terraform, look there before concluding it is unmanaged
 
 ## Testing Guidelines
 
