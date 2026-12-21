@@ -110,7 +110,7 @@ resource "aws_lambda_function" "events_onconnect" {
   role              = aws_iam_role.iam_for_lambda_events.arn
   handler           = "events-onconnect.handler"
 
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   architectures = ["arm64"]
 
   publish = true # Required for provisioned concurrency
@@ -128,7 +128,7 @@ resource "aws_lambda_function" "events_ondisconnect" {
   role              = aws_iam_role.iam_for_lambda_events.arn
   handler           = "events-ondisconnect.handler"
 
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   architectures = ["arm64"]
 
   publish = true # Required for provisioned concurrency
@@ -148,7 +148,7 @@ resource "aws_lambda_function" "events_sendmessage" {
   memory_size       = 512 # Increased for better CPU and reduced GC pressure
   timeout           = 30  # Explicit timeout for API Gateway Management API calls
 
-  runtime       = "nodejs22.x"
+  runtime       = "nodejs26.x"
   architectures = ["arm64"]
 
   publish = true # Required for provisioned concurrency

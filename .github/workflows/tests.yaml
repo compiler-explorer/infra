@@ -13,10 +13,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install Node.js
         # Pin Node for the events-lambda lint/build/test steps; matches the
-        # nodejs22.x lambda runtime and the package.json engines requirement.
+        # nodejs26.x lambda runtime and the package.json engines requirement.
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
       - name: Install uv
         uses: astral-sh/setup-uv@v7
         with:

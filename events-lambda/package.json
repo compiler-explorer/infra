@@ -5,7 +5,7 @@
   "author": "Compiler Explorer Authors",
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "lint": "eslint --max-warnings=0 . --fix",
