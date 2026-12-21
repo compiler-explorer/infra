@@ -13,7 +13,9 @@ resource "aws_ecr_repository" "explain" {
 
 data "aws_ecr_image" "explain" {
   repository_name = aws_ecr_repository.explain.name
-  image_tag       = "gh-198"
+  # The amd64 image inside gh-198. The tag itself is an image index, which Lambda rejects.
+  # Builds after compiler-explorer/explain's --provenance=false change can use image_tag again.
+  image_digest = "sha256:9fd845763a77da53005c559d10be8d68a2cc9d6da623dd13878ab02cdb773b36"
 }
 
 resource "aws_lambda_function" "explain" {
