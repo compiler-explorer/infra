@@ -38,6 +38,23 @@ def parse_sns_message(sns_message):
         url = f"{BASE_CW_URL}?region={REGION}#alarmsV2:alarm/{alarm_name}?"
         description = f"A [cloudwatch alarm]({url}) has posted to the SNS notification channel"
         title = f"CloudWatch Alert - {alarm_name}!"
+    elif (
+        "anomalyId" in sns_message
+        and sns_message.get("anomalyDetailsLink")
+        and isinstance(sns_message.get("impact"), dict)
+        and all(
+            isinstance(sns_message["impact"].get(key), (int, float))
+            for key in ("totalImpact", "totalExpectedSpend", "totalActualSpend")
+        )
+    ):
+        impact = sns_message["impact"]
+        service = sns_message.get("dimensionalValue") or "AWS"
+        title = f"Cost anomaly: {service}, {impact['totalImpact']:.2f} USD over"
+        description = f"[View cost anomaly]({sns_message['anomalyDetailsLink']})"
+        parsed_message = [
+            dict(name="Expected spend", value=f"{impact['totalExpectedSpend']:.2f} USD", inline=True),
+            dict(name="Actual spend", value=f"{impact['totalActualSpend']:.2f} USD", inline=True),
+        ]
     elif "ElbInstanceType" in sns_message:
         elb_type = sns_message["ElbInstanceType"]
         parsed_message = [
@@ -52,7 +69,7 @@ def parse_sns_message(sns_message):
     else:
         logging.error("Unparsed message: %s", sns_message)
         parsed_message = [
-            dict(name="Something non-parseable happened...check the logs", value=json.dumps(sns_message)[:100] + "...")
+            dict(name="Unrecognized notification keys", value=", ".join(sorted(sns_message))[:1024] or "(none)")
         ]
     discord_data = dict(
         username="AWS",
