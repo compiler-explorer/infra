@@ -281,11 +281,32 @@ class TestCompilerRouting(unittest.TestCase):
         }
 
         # Queued to winprod's own queue, coloured by winprod's colour
-        result = generate_routing_info(compiler_data, "staging")
+        result = generate_routing_info(compiler_data, "prod")
 
         expected = {
             "queueName": "winprod-compilation-queue",
             "queueEnvironment": "winprod",
+            "routingType": "queue",
+            "targetUrl": "",
+        }
+
+        self.assertEqual(result, expected)
+
+    def test_generate_routing_info_staging_sends_winprod_remotes_to_winstaging(self):
+        compiler_data = {
+            "id": "remote-compiler",
+            "exe": "/dev/null",
+            "remote": {
+                "target": "https://godbolt.org:443",
+                "path": "/winprod/api/compiler/remote-compiler/compile",
+            },
+        }
+
+        result = generate_routing_info(compiler_data, "staging")
+
+        expected = {
+            "queueName": "winstaging-compilation-queue",
+            "queueEnvironment": "winstaging",
             "routingType": "queue",
             "targetUrl": "",
         }

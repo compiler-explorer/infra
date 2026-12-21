@@ -36,6 +36,13 @@ ENVIRONMENT_ROUTING_CONFIG = {
 }
 
 
+# A requesting environment's remote compilers go to the paired environment here instead of the one their
+# remote path names, so that staging's Windows compiles exercise winstaging rather than winprod.
+REMOTE_ENVIRONMENT_OVERRIDES = {
+    "staging": {"winprod": "winstaging"},
+}
+
+
 class CompilerRoutingError(Exception):
     """Base exception for compiler routing operations."""
 
@@ -325,6 +332,9 @@ def generate_routing_info(compiler_data: dict[str, Any], environment: str) -> di
 
         # Use the target environment's routing strategy, fallback to current environment
         target_env_for_routing = target_environment if target_environment else environment
+        target_env_for_routing = REMOTE_ENVIRONMENT_OVERRIDES.get(environment, {}).get(
+            target_env_for_routing, target_env_for_routing
+        )
         target_routing_strategy = get_environment_routing_strategy(target_env_for_routing)
 
         if target_routing_strategy == "url":
