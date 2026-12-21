@@ -1311,15 +1311,12 @@ libraries:
       - '12'
       type: github
     help_library:
+      build_type: none
       check_file: README.md
+      method: nightlyclone
       repo: Gag91/Help_Library
-      target_prefix: v
       targets:
-      - 1.0.0
-      - 1.0.1
-      - 2.0.0
-      - 3.0.0
-      - 4.0.0
+        - main
       type: github
     hfsm:
       check_file: README.md
