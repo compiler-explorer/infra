@@ -98,3 +98,26 @@ def test_can_parse_our_own_elb_event():
         )
     )
     assert result["embeds"][0]["title"] == "CloudWatch Alert - FailedHealthCheck!"
+
+
+def test_cost_anomaly():
+    message = {
+        "anomalyId": "example",
+        "dimensionalValue": "Amazon S3",
+        "impact": {"totalImpact": 12.5, "totalExpectedSpend": 0, "totalActualSpend": 12.5},
+        "anomalyDetailsLink": "https://example.com/anomaly",
+    }
+    embed = parse_sns_message(message)["embeds"][0]
+    assert embed["title"] == "Cost anomaly: Amazon S3, 12.50 USD over"
+    assert message["anomalyDetailsLink"] in embed["description"]
+    assert [field["value"] for field in embed["fields"]] == ["0.00 USD", "12.50 USD"]
+
+
+def test_unknown_notification():
+    field = parse_sns_message({"unknown": "private data", "other": 1})["embeds"][0]["fields"][0]
+    assert field["value"] == "other, unknown"
+
+
+def test_incomplete_anomaly():
+    field = parse_sns_message({"anomalyId": "example", "impact": {}})["embeds"][0]["fields"][0]
+    assert field["value"] == "anomalyId, impact"
