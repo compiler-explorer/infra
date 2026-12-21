@@ -32,6 +32,7 @@ from lib.library_builder import (
     FailedBuilds,
     PossibleBuilds,
     build_target_settings,
+    conan_settings_args,
     fetch_all_annotations,
     fetch_failed_builds,
     fetch_possible_builds,
@@ -137,7 +138,6 @@ class GoLibraryBuilder:
         self.target_name = target_name
         self.forcebuild = False
         self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
-        self.current_buildparameters: list[str] = []
         self.needs_uploading = 0
         # Prefix with 'go_' to avoid Conan namespace collisions with other languages
         self.libid = f"go_{self.libname}"
@@ -378,28 +378,9 @@ require {self.module_path} {self.target_name}
         self.current_buildparameters_obj["library"] = self.libid
         self.current_buildparameters_obj["library_version"] = self.target_name
 
-        self.current_buildparameters = [
-            "-s",
-            f"os={buildos}",
-            "-s",
-            f"build_type={buildtype}",
-            "-s",
-            f"compiler={compiler_type}",
-            "-s",
-            f"compiler.version={compiler}",
-            "-s",
-            "compiler.libcxx=",
-            "-s",
-            f"arch={arch}",
-            "-s",
-            "stdver=",
-            "-s",
-            "flagcollection=",
-        ]
-
     def writeconanscript(self, buildfolder: Path) -> None:
         """Write Conan export script."""
-        conanparamsstr = " ".join(self.current_buildparameters)
+        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
         with open_script(buildfolder / "conanexport.sh") as f:
             f.write("#!/bin/sh\n\n")
             f.write(f"conan export-pkg . {self.libid}/{self.target_name} -f {conanparamsstr}\n")

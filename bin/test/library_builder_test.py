@@ -22,6 +22,7 @@ from lib.library_builder import (
     cmake_find_root_args,
     cmake_system_name,
     compiler_sysroot,
+    conan_settings_args,
     fetch_all_annotations,
     fetch_failed_builds,
     host_multiarch,
@@ -34,6 +35,26 @@ from lib.library_builder import (
     x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
+
+
+def test_conan_settings_args():
+    params = {
+        "os": "Linux",
+        "buildtype": "Debug",
+        "compiler": "gcc",
+        "compiler_version": "g141",
+        "libcxx": "libstdc++",
+        "arch": "x86_64",
+        "stdver": "",
+        "flagcollection": "",
+        "library": "fmt",
+        "library_version": "10.0.0",
+    }
+    assert conan_settings_args(params) == (
+        "-s os=Linux -s build_type=Debug -s compiler=gcc -s compiler.version=g141 -s compiler.libcxx=libstdc++"
+        " -s arch=x86_64 -s stdver= -s flagcollection="
+    )
+
 
 BASE = "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/main/etc/config/"
 
@@ -861,7 +882,6 @@ def test_writebuildscript_clang_cuda_fixed_libcxx_is_tagged_libcxx(tmp_path, req
         stdlib="libc++",
     )
     assert builder.current_buildparameters_obj["libcxx"] == "libc++"
-    assert "-s compiler.libcxx=libc++" in " ".join(builder.current_buildparameters)
     # -stdlib is already in the compiler options, so it must not be appended a second time.
     cxx_flags = re.search(r'-DCMAKE_CXX_FLAGS_INIT=([^"]*)', script).group(1)
     assert cxx_flags.count("-stdlib=libc++") == 1

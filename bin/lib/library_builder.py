@@ -486,6 +486,11 @@ def build_target_settings(buildparams: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def conan_settings_args(buildparams: dict[str, Any]) -> str:
+    """The `-s name=value` arguments for `conan export-pkg`, from the same settings that get_conan_hash matches on."""
+    return " ".join(f"-s {name}={value}" for name, value in build_target_settings(buildparams).items())
+
+
 @unique
 class BuildStatus(Enum):
     Ok = 0
@@ -552,7 +557,6 @@ class LibraryBuilder:
         self.target_name = target_name
         self.forcebuild = False
         self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
-        self.current_buildparameters: list[str] = []
         self.needs_uploading = 0
         self.libid = self.libname  # TODO: CE libid might be different from yaml libname
         self.conanserverproxy_token = None
@@ -1465,27 +1469,8 @@ class LibraryBuilder:
         self.current_buildparameters_obj["library"] = self.libid
         self.current_buildparameters_obj["library_version"] = self.target_name
 
-        self.current_buildparameters = [
-            "-s",
-            f"os={buildos}",
-            "-s",
-            f"build_type={buildtype}",
-            "-s",
-            f"compiler={compilerTypeOrGcc}",
-            "-s",
-            f"compiler.version={compiler}",
-            "-s",
-            f"compiler.libcxx={libcxx}",
-            "-s",
-            f"arch={arch}",
-            "-s",
-            f"stdver={stdver}",
-            "-s",
-            f"flagcollection={extraflags}",
-        ]
-
     def writeconanscript(self, buildfolder):
-        conanparamsstr = " ".join(self.current_buildparameters)
+        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
 
         if self.platform == LibraryPlatform.Linux:
             with open_script(Path(buildfolder) / "conanexport.sh") as f:
