@@ -23,6 +23,12 @@ compilers:
     nightly:
       if: nightly
       install_always: true
+      # From 1.4, mojo looks for libpython where Python was built, which for ours is under /root. It gets a
+      # permission error there, and before 3.14 Python's Path.is_file() raises that instead of returning False.
+      # Pinned versions from 1.4 on will need this too.
+      depends:
+        - compilers/python 3.14.0
+      python: "%DEP0%/bin/python3.14"
       targets:
         - name: nightly
           package:
