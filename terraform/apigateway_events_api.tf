@@ -10,22 +10,28 @@ resource "aws_apigatewayv2_api" "events_api" {
 resource "aws_apigatewayv2_integration" "events_api_message" {
   api_id             = aws_apigatewayv2_api.events_api.id
   integration_type   = "AWS_PROXY"
-  integration_uri    = aws_lambda_function.events_sendmessage.invoke_arn
+  integration_uri    = aws_lambda_alias.events_sendmessage_live.invoke_arn
   integration_method = "POST"
+
+  depends_on = [aws_lambda_permission.events_sendmessage_live, aws_lambda_provisioned_concurrency_config.events_sendmessage]
 }
 
 resource "aws_apigatewayv2_integration" "events_api_connect" {
   api_id             = aws_apigatewayv2_api.events_api.id
   integration_type   = "AWS_PROXY"
-  integration_uri    = aws_lambda_function.events_onconnect.invoke_arn
+  integration_uri    = aws_lambda_alias.events_onconnect_live.invoke_arn
   integration_method = "POST"
+
+  depends_on = [aws_lambda_permission.events_onconnect_live, aws_lambda_provisioned_concurrency_config.events_onconnect]
 }
 
 resource "aws_apigatewayv2_integration" "events_api_disconnect" {
   api_id             = aws_apigatewayv2_api.events_api.id
   integration_type   = "AWS_PROXY"
-  integration_uri    = aws_lambda_function.events_ondisconnect.invoke_arn
+  integration_uri    = aws_lambda_alias.events_ondisconnect_live.invoke_arn
   integration_method = "POST"
+
+  depends_on = [aws_lambda_permission.events_ondisconnect_live, aws_lambda_provisioned_concurrency_config.events_ondisconnect]
 }
 
 resource "aws_apigatewayv2_route" "events_api_message" {
