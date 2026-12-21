@@ -652,10 +652,13 @@ When a build fails, the Conan proxy records the failure so the same build is not
 re-attempted on subsequent runs. This avoids wasting time on known-broken
 configurations.
 
-The failure check uses the library name, version, commit hash, compiler, and
-architecture as a composite key. A build is only skipped if the commit hash
-matches the one that failed -- so a new commit to the library source
-automatically allows a retry.
+The failure check uses the library name, version, compiler, and architecture as
+a composite key, and also compares the library commit that failed with the one
+being built. A failure on the same commit always counts. A failure on another
+commit counts until the commit it failed on is a week older (by commit date)
+than the current one, so a nightly library, which gets a new commit most days,
+retries each failing compiler about once a week rather than every night. A
+library that changes less often than that retries at its next commit.
 
 To manually clear failure records and force a retry, use `ce_install build-status`:
 

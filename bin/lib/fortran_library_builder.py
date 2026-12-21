@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import functools
 import glob
 import hashlib
 import itertools
@@ -27,6 +28,7 @@ from lib.library_builder import (
     PossibleBuilds,
     build_target_settings,
     conan_settings_args,
+    failed_on_recent_commit,
     fetch_all_annotations,
     fetch_failed_builds,
     fetch_possible_builds,
@@ -520,7 +522,13 @@ class FortranLibraryBuilder:
         return self._failed_builds
 
     def has_failed_before(self):
-        return match_failed_build(self._get_failed_builds(), self.current_buildparameters_obj, self.get_commit_hash())
+        commit_hash = self.get_commit_hash()
+        return match_failed_build(
+            self._get_failed_builds(),
+            self.current_buildparameters_obj,
+            commit_hash,
+            functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
+        )
 
     def is_already_uploaded(self, buildfolder):
         annotations = self.get_build_annotations(buildfolder)
