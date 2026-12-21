@@ -7,6 +7,7 @@ import logging
 import multiprocessing
 import os
 import signal
+import subprocess
 import sys
 import traceback
 from dataclasses import dataclass, field
@@ -739,7 +740,7 @@ def squash_check(
 def should_install_helper(force: bool, installable: Installable) -> tuple[Installable, bool]:
     try:
         return installable, force or installable.should_install()
-    except (OSError, RuntimeError) as ex:
+    except (OSError, RuntimeError, subprocess.SubprocessError) as ex:
         # Don't let a failed up-to-date check abort the whole run: assume it needs installing so the
         # failure surfaces per-item in the install loop (and is reported in the final summary) rather
         # than killing the batch here inside pool.map.
