@@ -45,22 +45,6 @@ resource "aws_ssoadmin_managed_policy_attachment" "sso" {
   managed_policy_arn = each.value.managed_policy
 }
 
-# As it was set up by hand, adopted unchanged. PowerUserAccess leaves out IAM altogether, and launching
-# anything that runs with a role needs iam:PassRole. On every role, as here, that is close to admin:
-# a member can hand any role to something they start. Narrowing it to named roles is a follow-up.
-resource "aws_ssoadmin_permission_set_inline_policy" "poweruser_pass_role" {
-  instance_arn       = local.sso_instance_arn
-  permission_set_arn = aws_ssoadmin_permission_set.sso["poweruser"].arn
-  inline_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = "iam:PassRole"
-      Resource = "*"
-    }]
-  })
-}
-
 resource "aws_ssoadmin_account_assignment" "sso" {
   for_each           = local.sso_groups
   instance_arn       = local.sso_instance_arn
@@ -102,11 +86,6 @@ import {
 import {
   to = aws_ssoadmin_managed_policy_attachment.sso["poweruser"]
   id = "arn:aws:iam::aws:policy/PowerUserAccess,${local.sso_import_power_ps},${local.sso_import_instance}"
-}
-
-import {
-  to = aws_ssoadmin_permission_set_inline_policy.poweruser_pass_role
-  id = "${local.sso_import_power_ps},${local.sso_import_instance}"
 }
 
 import {
