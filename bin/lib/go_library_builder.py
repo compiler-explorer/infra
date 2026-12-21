@@ -6,7 +6,6 @@ the GOCACHE delta (new files) to avoid duplicating the stdlib cache.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
@@ -14,10 +13,8 @@ import os
 import shutil
 import subprocess
 from collections import defaultdict
-from collections.abc import Generator
-from enum import Enum, unique
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import requests
 
@@ -29,6 +26,7 @@ from lib.installation_context import InstallationContext, PostFailure
 from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     AnnotationsBulk,
+    BuildStatus,
     FailedBuilds,
     PossibleBuilds,
     build_target_settings,
@@ -37,13 +35,12 @@ from lib.library_builder import (
     fetch_possible_builds,
     find_matching_package_id,
     match_failed_build,
+    open_script,
     resil_get,
     resil_post,
 )
 from lib.library_platform import LibraryPlatform
 from lib.staging import StagingDir
-
-_LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT = 600
 BUILD_TIMEOUT = 600
@@ -92,22 +89,6 @@ _propsandlibs: dict[str, Any] = defaultdict(lambda: [])
 def clear_properties_cache() -> None:
     """Clear the compiler properties cache. Used for testing."""
     _propsandlibs.clear()
-
-
-@unique
-class BuildStatus(Enum):
-    Ok = 0
-    Failed = 1
-    Skipped = 2
-    TimedOut = 3
-
-
-@contextlib.contextmanager
-def open_script(script: Path) -> Generator[TextIO, None, None]:
-    """Context manager to create an executable script file."""
-    with script.open("w", encoding="utf-8") as f:
-        yield f
-    script.chmod(0o755)
 
 
 class GoLibraryBuilder:

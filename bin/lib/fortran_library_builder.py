@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import contextlib
 import csv
 import glob
 import hashlib
@@ -12,8 +11,6 @@ import shutil
 import subprocess
 import tempfile
 from collections import defaultdict
-from collections.abc import Generator
-from enum import Enum, unique
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -25,6 +22,7 @@ from lib.installation_context import FetchFailure, PostFailure
 from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     AnnotationsBulk,
+    BuildStatus,
     FailedBuilds,
     PossibleBuilds,
     build_target_settings,
@@ -33,6 +31,7 @@ from lib.library_builder import (
     fetch_possible_builds,
     find_matching_package_id,
     match_failed_build,
+    open_script,
     resil_get,
     resil_post,
 )
@@ -48,7 +47,6 @@ build_supported_buildtype = ["Debug"]
 build_supported_arch = ["x86_64"]
 build_supported_stdver = [""]
 build_supported_stdlib = [""]
-build_supported_flags = [""]
 build_supported_flagscollection = [[""]]
 
 disable_clang_libcpp = [""]
@@ -59,28 +57,9 @@ _supports_x86: dict[str, Any] = defaultdict(lambda: [])
 GITCOMMITHASH_RE = re.compile(r"^(\w*)\s.*")
 
 
-def _quote(string: str) -> str:
-    return f'"{string}"'
-
-
-@unique
-class BuildStatus(Enum):
-    Ok = 0
-    Failed = 1
-    Skipped = 2
-    TimedOut = 3
-
-
 build_timeout = 600
 
 conanserver_url = "https://conan.compiler-explorer.com"
-
-
-@contextlib.contextmanager
-def open_script(script: Path) -> Generator[TextIO, None, None]:
-    with script.open("w", encoding="utf-8") as f:
-        yield f
-    script.chmod(0o755)
 
 
 class FortranLibraryBuilder:

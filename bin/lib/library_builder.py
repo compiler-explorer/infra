@@ -105,10 +105,6 @@ def x86_32_arch_flag(compiler_type: str | None) -> str:
     return ""
 
 
-def _quote(string: str) -> str:
-    return f'"{string}"'
-
-
 @functools.cache
 def host_multiarch() -> str:
     """The build host's Debian multiarch tuple (e.g. x86_64-linux-gnu), found the way CE's compilation-env.ts does."""
