@@ -410,9 +410,8 @@ require {self.module_path} {self.target_name}
         req_data = json.dumps(login_body)
 
         request = resil_post(self.http_session, url, req_data)
-        if isinstance(request, dict) or not request.ok:
-            error_text = request.get("text", "") if isinstance(request, dict) else request.text
-            raise RuntimeError(f"Conan login failed: {error_text}")
+        if not request.ok:
+            raise RuntimeError(f"Conan login failed: {request.text}")
 
         response = json.loads(request.content)
         self.conanserverproxy_token = response["token"]
@@ -451,9 +450,8 @@ require {self.module_path} {self.target_name}
 
         req_data = json.dumps(buildparameters_copy)
         request = resil_post(self.http_session, url, req_data, headers)
-        if isinstance(request, dict) or not request.ok:
-            error_text = request.get("text", "") if isinstance(request, dict) else request.text
-            raise PostFailure(f"Post failure for {url}: {error_text}")
+        if not request.ok:
+            raise PostFailure(f"Post failure for {url}: {request.text}")
 
         # Failed/TimedOut add a failure row server-side; Ok deletes one. Either way the cache is stale.
         self._failed_builds = None
@@ -532,9 +530,8 @@ require {self.module_path} {self.target_name}
         url = f"{CONANSERVER_URL}/annotations/{self.libid}/{self.target_name}/{conanhash}"
 
         request = resil_post(self.http_session, url, json.dumps(annotations), headers)
-        if isinstance(request, dict) or not request.ok:
-            error_text = request.get("text", "") if isinstance(request, dict) else request.text
-            raise RuntimeError(f"Post failure for {url}: {error_text}")
+        if not request.ok:
+            raise RuntimeError(f"Post failure for {url}: {request.text}")
 
         # Just wrote a new annotation server-side; bulk cache is stale.
         self._annotations_bulk = None
