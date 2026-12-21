@@ -1,0 +1,12 @@
+compilers:
+  wang:
+    type: tarballs
+    compression: gz
+    dir: wang-{{name}}
+    untar_dir: wang-{{name}}
+    create_untar_dir: true
+    check_exe: wang --version
+    url: https://github.com/neko233-com/wang/releases/download/v{{name}}/wang-{{name}}-x86_64-unknown-linux-musl.tar.gz
+    targets:
+      - name: 0.1.0
+        sha256: b2f19a2ddd3df503cdc5abe1abf930643235f268a21262a385e73dcc93688487
