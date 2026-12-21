@@ -18,15 +18,19 @@ export APP_PORT=80
 env SKIP_MAIL_SETUP=1 "${DIR}/setup-common.sh"
 
 apt-get -y update
+# Node's arm64 build links libatomic from Node 26 on.
 apt-get -y install \
     curl \
-    jq
+    jq \
+    libatomic1
 
 # Install Node.js (arm64 build matches the Lambda runtime major)
 pushd /opt
 TARGET_NODE_VERSION="v$(cat "${DIR}/node-version")"
 echo "Installing node ${TARGET_NODE_VERSION}"
 curl -sL "https://nodejs.org/dist/${TARGET_NODE_VERSION}/node-${TARGET_NODE_VERSION}-linux-arm64.tar.xz" | tar xJf - && mv "node-${TARGET_NODE_VERSION}-linux-arm64" node
+# Fail the bake, rather than every boot, if node can't run here.
+/opt/node/bin/node --version
 popd
 
 
