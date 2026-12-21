@@ -2,7 +2,7 @@
 # The scanner builds this with the repository as the build context and then runs it with no network,
 # so everything needed to run the tools and tests is fetched here.
 # node is for events-lambda; uv provides Python (the version in .python-version) and the dependencies.
-FROM node:22-bookworm
+FROM node:26-bookworm
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 ENV UV_LINK_MODE=copy \
