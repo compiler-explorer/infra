@@ -1,4 +1,5 @@
 import logging
+import subprocess
 from multiprocessing.pool import ThreadPool
 from unittest.mock import Mock
 
@@ -27,6 +28,15 @@ def test_should_install_failed_check_assumes_needs_install():
     # surfaces per-item in the install loop rather than killing pool.map.
     installable = Mock()
     installable.should_install.side_effect = RuntimeError("git ls-remote blew up")
+    assert should_install_helper(False, installable) == (installable, True)
+
+
+def test_should_install_failed_git_command_assumes_needs_install():
+    # A git repo that has gone away makes ls-remote exit non-zero, which raises CalledProcessError.
+    installable = Mock()
+    installable.should_install.side_effect = subprocess.CalledProcessError(
+        128, ["git", "ls-remote", "--symref", "origin", "HEAD"]
+    )
     assert should_install_helper(False, installable) == (installable, True)
 
 
