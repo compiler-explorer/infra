@@ -698,6 +698,54 @@ resource "aws_wafv2_web_acl" "compiler-explorer" {
     }
   }
 
+  # Count-only rules: they never change what a client gets back, they make matching requests
+  # show up in the rule's metrics and sampled requests.
+  rule {
+    name     = "count-ipv4"
+    priority = 5
+    action {
+      count {}
+    }
+    statement {
+      ip_set_reference_statement {
+        arn = aws_wafv2_ip_set.counted-ipv4.arn
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "count-ipv4"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  rule {
+    name     = "count-agent"
+    priority = 6
+    action {
+      count {}
+    }
+    statement {
+      byte_match_statement {
+        positional_constraint = "EXACTLY"
+        search_string         = "curl/8"
+        field_to_match {
+          single_header {
+            name = "user-agent"
+          }
+        }
+        text_transformation {
+          priority = 0
+          type     = "NONE"
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "count-agent"
+      sampled_requests_enabled   = true
+    }
+  }
+
   # AWS-maintained bot classification, in count mode: per-rule metrics and labels only. To block, set
   # override_action to none and keep any rule you still only want counted with rule_action_override.
   rule {
@@ -816,7 +864,17 @@ resource "aws_wafv2_ip_set" "banned-ipv4" {
   scope              = "CLOUDFRONT"
   ip_address_version = "IPV4"
   addresses = [
-    "104.32.46.240/28",  // Anomalous behaviour; flood of long-running executions on 2026/12/05
+    "104.32.46.240/28", // Anomalous behaviour; flood of long-running executions on 2026/12/05
+  ]
+}
+
+# Addresses we count instead of block: a block only moved these clients to other addresses.
+resource "aws_wafv2_ip_set" "counted-ipv4" {
+  name               = "counted-ipv4"
+  description        = "Counted ipv4"
+  scope              = "CLOUDFRONT"
+  ip_address_version = "IPV4"
+  addresses = [
     "95.217.115.145/32", // Abusive requests, 2026/12/17 onwards
     "83.171.227.54/32",  // Abusive requests, 2026/12/17 onwards
     "174.138.45.248/32", // Abusive requests, 2026/12/17 onwards

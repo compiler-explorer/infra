@@ -131,6 +131,26 @@ resource "aws_wafv2_web_acl" "conan" {
     }
   }
 
+  # The main site only counts these addresses now; nothing they could want is served from here,
+  # so this ACL keeps refusing them.
+  rule {
+    name     = "deny-counted-ipv4"
+    priority = 3
+    action {
+      block {}
+    }
+    statement {
+      ip_set_reference_statement {
+        arn = aws_wafv2_ip_set.counted-ipv4.arn
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "conan-deny-counted-ipv4"
+      sampled_requests_enabled   = true
+    }
+  }
+
   # No conan path has a parent-directory segment; the proxy refuses them too.
   rule {
     name     = "deny-dot-dot"
