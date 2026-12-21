@@ -1310,7 +1310,7 @@ libraries:
       targets:
       - '12'
       type: github
-        help_library:
+    help_library:
       check_file: README.md
       repo: Gag91/Help_Library
       target_prefix: v
