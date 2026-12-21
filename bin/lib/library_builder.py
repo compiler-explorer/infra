@@ -443,24 +443,17 @@ def resil_post(
     url: str,
     json_data: str,
     headers: dict[str, str] | None = None,
-) -> requests.Response | dict[str, Any]:
-    """POST with 3 retries on urllib3 ProtocolError. Returns a Response, or a {ok: False, text: ...} dict on full failure."""
-    request: requests.Response | None = None
-    retries = 3
-    last_error: str | Exception = ""
+) -> requests.Response:
+    """Try a POST up to three times, preserving the last transport error."""
     actual_headers = headers if headers is not None else {"Content-Type": "application/json"}
-    while retries > 0:
+    for attempt in range(3):
         try:
-            request = http_session.post(url, data=json_data, headers=actual_headers, timeout=_TIMEOUT)
-            retries = 0
-        except ProtocolError as e:
-            last_error = e
-            retries -= 1
-            time.sleep(1)
-
-    if request is None:
-        return {"ok": False, "text": str(last_error)}
-    return request
+            return http_session.post(url, data=json_data, headers=actual_headers, timeout=_TIMEOUT)
+        except ProtocolError as exc:
+            last_error = exc
+            if attempt < 2:
+                time.sleep(1)
+    raise PostFailure(f"Post failure for {url}: {last_error}") from last_error
 
 
 def build_target_settings(buildparams: dict[str, Any]) -> dict[str, str]:

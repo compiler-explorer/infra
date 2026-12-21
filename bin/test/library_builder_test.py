@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import pytest
 import requests
-from lib.installation_context import FetchFailure, InstallationContext
+from lib.installation_context import FetchFailure, InstallationContext, PostFailure
 from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     BuildStatus,
@@ -32,9 +32,33 @@ from lib.library_builder import (
     match_failed_build,
     multiarch_env,
     read_log_tail,
+    resil_post,
     x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
+from urllib3.exceptions import ProtocolError
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_post_exhausted(sleep):
+    session = mock.Mock()
+    error = ProtocolError("connection dropped")
+    session.post.side_effect = error
+    with pytest.raises(PostFailure, match="example.com/upload") as exc:
+        resil_post(session, "https://example.com/upload", "{}")
+    assert exc.value.__cause__ is error
+    assert session.post.call_count == 3
+    assert sleep.call_count == 2
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_post_recovers(sleep):
+    session = mock.Mock()
+    response = requests.Response()
+    response.status_code = 403
+    session.post.side_effect = [ProtocolError(), response]
+    assert resil_post(session, "https://example.com/upload", "{}") is response
+    sleep.assert_called_once_with(1)
 
 
 def test_conan_settings_args():
