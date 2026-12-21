@@ -273,6 +273,11 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - Use `--wait` to wait for workflow completion
   - Example: `ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 -f branch=main --wait`
 
+- **`ce workflows dispatch REPO WORKFLOW`** - Start a workflow on main as the compiler-explorer-bot GitHub App
+  - Needs no gh login, only the app credentials in SSM
+  - `crontab.admin` uses it to start the nightly workflows on time, since GitHub's `schedule` trigger fires hours late (#2859)
+  - Example: `ce workflows dispatch infra consolidate.yml`
+
 - **`ce workflows list`** - List available workflows across repositories
 
 The admin node's GitHub Actions runner takes one job at a time, so a dispatched discovery

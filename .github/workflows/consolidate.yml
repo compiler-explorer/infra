@@ -1,8 +1,6 @@
 name: CEFS consolidation
 
 on:
-  schedule:
-    - cron: '15 7 * * *'
   workflow_dispatch:
     inputs:
       filter:

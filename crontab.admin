@@ -11,3 +11,8 @@ PATH=/home/ubuntu/infra/.venv/bin:/home/ubuntu/infra/bin:/usr/local/sbin:/usr/lo
 05 09 * * * cronic bash -c "ce builds rm_old 7"
 # AMI/snapshot cleanup (see #2220)
 10 09 * * * cronic bash -c "ce admin cleanup --no-dry-run"
+# GitHub's `schedule` trigger runs many hours late, so start the nightly workflows from here (#2859).
+10 00 * * * cronic bash -c "ce workflows dispatch infra install-nightly-libraries.yaml"
+30 05 * * * cronic bash -c "ce workflows dispatch infra install-nightly-compilers.yaml"
+00 06 * * * cronic bash -c "ce workflows dispatch infra scheduled-nightly-lin-lib-builds.yaml"
+15 07 * * * cronic bash -c "ce workflows dispatch infra consolidate.yml"

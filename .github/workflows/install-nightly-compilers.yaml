@@ -1,8 +1,6 @@
 name: Install Nightly compilers
 
 on:
-  schedule:
-    - cron: '30 05 * * *'
   workflow_dispatch:
 
 jobs:

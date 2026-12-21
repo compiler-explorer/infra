@@ -143,3 +143,29 @@ def get_github_app_token() -> str:
 
     LOGGER.debug("Getting installation access token")
     return get_installation_token(app_jwt, installation_id)
+
+
+def dispatch_workflow(token: str, repo: str, workflow: str, ref: str = "main") -> None:
+    """Start a workflow_dispatch run of a workflow in a compiler-explorer repository.
+
+    Raises:
+        RuntimeError: If GitHub refuses the dispatch
+    """
+    try:
+        req = urllib.request.Request(
+            f"{GITHUB_API_URL}/repos/compiler-explorer/{repo}/actions/workflows/{workflow}/dispatches",
+            data=json.dumps({"ref": ref}).encode(),
+            method="POST",
+            headers={
+                "User-Agent": USER_AGENT,
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github.v3+json",
+            },
+        )
+        with urllib.request.urlopen(req):
+            pass
+    except urllib.error.HTTPError as e:
+        reason = e.read().decode(errors="replace")
+        raise RuntimeError(f"Failed to dispatch {workflow} in {repo}: {e}: {reason}") from e
+    except OSError as e:
+        raise RuntimeError(f"Failed to dispatch {workflow} in {repo}: {e}") from e

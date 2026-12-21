@@ -9,6 +9,7 @@ import click
 
 from lib.cli import cli
 from lib.env import Config
+from lib.github_app import dispatch_workflow, get_github_app_token
 
 
 @cli.group()
@@ -33,6 +34,23 @@ def run_generic(cfg: Config, repo: str, workflow: str, field: tuple, dry_run: bo
         ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 -f branch=main
     """
     _trigger_workflow(repo, workflow, list(field), dry_run, wait, f"Triggering workflow {workflow} in {repo}")
+
+
+@workflows.command("dispatch")
+@click.argument("repo")
+@click.argument("workflow")
+def dispatch(repo: str, workflow: str):
+    """Start WORKFLOW in REPO on main as the compiler-explorer-bot GitHub App.
+
+    The admin crontab uses this to start the nightly workflows on time, as GitHub's own
+    `schedule` trigger can fire many hours late (#2859). Needs no gh login, only the
+    app credentials in SSM.
+
+    Example:
+        ce workflows dispatch infra install-nightly-compilers.yaml
+    """
+    dispatch_workflow(get_github_app_token(), repo, workflow)
+    print(f"Dispatched {workflow} in {repo}")
 
 
 @workflows.command("run-discovery")
