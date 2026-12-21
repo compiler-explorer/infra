@@ -652,8 +652,9 @@ When a build fails, the Conan proxy records the failure so the same build is not
 re-attempted on subsequent runs. This avoids wasting time on known-broken
 configurations.
 
-The failure check uses the library name, version, compiler, and architecture as
-a composite key, and also compares the library commit that failed with the one
+The failure check uses the library name and version, the compiler and its
+version, the architecture, the C++ standard library and the compiler flags as a
+composite key, and also compares the library commit that failed with the one
 being built. A failure on the same commit always counts. A failure on another
 commit counts until the commit it failed on is a week older (by commit date)
 than the current one, so a nightly library, which gets a new commit most days,

@@ -1825,6 +1825,27 @@ def test_failed_on_recent_commit_after_interval_retries(dated_repo):
     assert failed_on_recent_commit(repo, hashes[2], hashes[0]) is False
 
 
+def test_has_failed_before_uses_commit_dates(dated_repo, requests_mock):
+    repo, hashes = dated_repo
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "testlib",
+        "trunk",
+        repo,
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    builder.current_buildparameters_obj = dict(_FAILED_PARAMS)
+    builder._failed_builds = [_failed_record(commithash=hashes[1][:7])]
+    assert builder.has_failed_before() is True
+    builder._failed_builds = [_failed_record(commithash=hashes[0][:7])]
+    assert builder.has_failed_before() is False
+
+
 def test_failed_on_recent_commit_unknown_commit_retries(dated_repo):
     repo, hashes = dated_repo
     assert failed_on_recent_commit(repo, hashes[2], "0123456789abcdef") is False
