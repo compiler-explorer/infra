@@ -1,0 +1,14 @@
+compilers:
+  h0:
+    type: tarballs
+    compression: gz
+    dir: h0-{{name}}
+    untar_dir: h0-{{name}}
+    create_untar_dir: true
+    strip_components: 1
+    check_exe: h0 help
+    url: https://github.com/h0lang/h0/releases/download/v{{name}}/h0-native-linux-x64-{{build}}.tar.gz
+    targets:
+      - name: 0.1.1
+        build: 2026-12-05-r3
+        sha256: b765189a2bcb00de568fc14412e799ac76736f257d3627b8ae805dbb3ab8b5f7
