@@ -96,3 +96,8 @@ compilers:
       - name: 1.5.0
         depends:
           - compilers/solidity 0.8.38
+  oksolc:
+    type: s3tarballs
+    check_exe: bin/oksolc --version
+    targets:
+      - 0.2.5
