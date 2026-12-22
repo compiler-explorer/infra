@@ -47,11 +47,11 @@ def identity_file_option(*flags: str) -> Callable[[Callable], Callable]:
 @identity_file_option("-i", "--identity-file")
 @click.option(
     "--tmux/--no-tmux",
-    default=True,
+    default=False,
     envvar="CE_ADMIN_TMUX",
     show_envvar=True,
     show_default=True,
-    help="Attach to the node's tmux session, reconnecting whenever the connection drops, or open a plain shell",
+    help="Attach to the node's tmux session, and reconnect to it whenever the connection drops",
 )
 def admin_login(identity_file: str | None, tmux: bool):
     """Log in to the administrative instance."""

@@ -65,7 +65,7 @@ def test_ssm_without_aws_cli_says_how_to_install(_which, mock_instance, command)
     mock_instance.assert_not_called()
 
 
-@pytest.mark.parametrize("args, env", [(["--no-tmux"], {}), ([], {"CE_ADMIN_TMUX": "0"})])
+@pytest.mark.parametrize("args, env", [([], {}), (["--no-tmux"], {"CE_ADMIN_TMUX": "1"})])
 @patch("lib.cli.admin.find_aws_cli", return_value="/usr/bin/aws")
 @patch("lib.cli.admin.run_ssm_shell")
 @patch("lib.cli.admin.AdminInstance.instance")
@@ -75,11 +75,12 @@ def test_login_without_tmux_opens_a_plain_shell(mock_instance, mock_shell, _aws,
     mock_shell.assert_called_once_with(mock_instance.return_value, identity_file=None)
 
 
+@pytest.mark.parametrize("args, env", [(["--tmux"], {}), ([], {"CE_ADMIN_TMUX": "1"})])
 @patch("lib.cli.admin.find_aws_cli", return_value="/usr/bin/aws")
 @patch("lib.cli.admin.run_ssm_tmux", return_value=3)
 @patch("lib.cli.admin.AdminInstance.instance")
-def test_login_attaches_to_tmux_and_passes_on_its_status(mock_instance, mock_tmux, _aws):
-    result = CliRunner().invoke(admin_login, [], env={"CE_ADMIN_SSH_KEY": None, "CE_ADMIN_TMUX": None})
+def test_login_attaches_to_tmux_and_passes_on_its_status(mock_instance, mock_tmux, _aws, args, env):
+    result = CliRunner().invoke(admin_login, args, env={"CE_ADMIN_SSH_KEY": None, "CE_ADMIN_TMUX": None, **env})
     assert result.exit_code == 3, result.output
     mock_tmux.assert_called_once_with(mock_instance.return_value, identity_file=None)
 
