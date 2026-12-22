@@ -114,12 +114,17 @@ def construct_environment_url(compiler_id: str, environment: str, is_cmake: bool
 def compilers_by_id(compilers_list: Any) -> dict[str, dict[str, Any]]:
     """Key a decoded /api/compilers reply by compiler id, skipping entries without one.
 
+    A compiler is also listed under each of its aliases: requests can name it by one, and the router looks up
+    exactly the name it was given.
+
     Raises:
         CompilerRoutingError: If the reply is not a list of objects
     """
     if not isinstance(compilers_list, list) or not all(isinstance(c, dict) for c in compilers_list):
         raise CompilerRoutingError("Compiler list is not a list of objects")
-    return {c["id"]: c for c in compilers_list if c.get("id")}
+    with_ids = [c for c in compilers_list if c.get("id")]
+    by_alias = {alias: c for c in with_ids for alias in c.get("alias") or []}
+    return by_alias | {c["id"]: c for c in with_ids}
 
 
 def fetch_compilers_from_instance(instance_ip: str, environment: str) -> dict[str, dict[str, Any]]:
@@ -142,7 +147,7 @@ def fetch_compilers_from_instance(instance_ip: str, environment: str) -> dict[st
         else:
             api_path = f"/{environment}/api/compilers"
 
-        url = f"http://{instance_ip}{api_path}?fields=id,exe,remote"
+        url = f"http://{instance_ip}{api_path}?fields=id,exe,remote,alias"
 
         LOGGER.info(f"Fetching compiler list from instance {instance_ip}: {url}")
 
@@ -190,9 +195,9 @@ def fetch_discovery_compilers(environment: str, version: str | None = None) -> d
     try:
         # Map environment to API URL with fields parameter to reduce bandwidth
         if environment == "prod":
-            api_url = "https://godbolt.org/api/compilers?fields=id,exe,remote"
+            api_url = "https://godbolt.org/api/compilers?fields=id,exe,remote,alias"
         else:
-            api_url = f"https://godbolt.org/{environment}/api/compilers?fields=id,exe,remote"
+            api_url = f"https://godbolt.org/{environment}/api/compilers?fields=id,exe,remote,alias"
 
         LOGGER.info(f"Fetching compiler list from {api_url}")
 
