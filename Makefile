@@ -20,7 +20,7 @@ PACKER_SSM = PATH="$(SSM_PLUGIN_DIR):$$PATH" $(PACKER)
 $(CURDIR)/.uv/uv:
 	@echo "Installing uv..."
 	@mkdir -p $(dir $@)
-	@curl -LsSf --retry 3 --retry-all-errors https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
+	@curl -LsSf --retry 3 --retry-connrefused https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 UV_INSTALL_DIR=$(CURDIR)/.uv sh -s
 	@test -x $@ || { echo "uv install failed: $@ is missing"; exit 1; }
 
 # Only require local uv installation if system uv is not available
