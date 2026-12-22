@@ -418,8 +418,8 @@ def cli(
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.DEBUG if debug else logging.INFO)
     if not debug:
-        # botocore logs a traceback when a sign-in has expired, before raising the error we explain.
-        logging.getLogger("botocore.tokens").setLevel(logging.ERROR)
+        # botocore logs warnings with tracebacks when a sign-in has expired, before raising the error we explain.
+        logging.getLogger("botocore").setLevel(logging.ERROR)
     if log:
         file_handler = logging.FileHandler(log)
         file_handler.setFormatter(formatter)

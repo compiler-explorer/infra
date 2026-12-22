@@ -24,7 +24,6 @@ def cli(ctx: click.Context, env: str, debug: bool):
     else:
         logging.basicConfig(level=logging.INFO)
         logging.getLogger("boto3").setLevel(logging.WARNING)
-        logging.getLogger("botocore").setLevel(logging.WARNING)
-        # botocore logs a traceback when a sign-in has expired, before raising the error ce explains.
-        logging.getLogger("botocore.tokens").setLevel(logging.ERROR)
+        # botocore logs warnings with tracebacks when a sign-in has expired, before raising the error ce explains.
+        logging.getLogger("botocore").setLevel(logging.ERROR)
         logging.getLogger("paramiko").setLevel(logging.WARNING)
