@@ -5,6 +5,7 @@ from typing import Any
 import botocore
 
 from lib.amazon import dynamodb_client
+from lib.aws_sign_in import SIGNED_OUT_ERRORS
 
 
 class LibraryBuildHistory:
@@ -40,7 +41,7 @@ class LibraryBuildHistory:
                 TableName="library-build-history",
                 Item={"library": {"S": lib_key}, "compiler": {"S": compiler_key}, "success": {"BOOL": success}},
             )
-        except botocore.exceptions.NoCredentialsError as e:
+        except SIGNED_OUT_ERRORS as e:
             self.logger.error(f"Failed to insert into library-build-history - No AWS credentials: {e}")
             return
         except botocore.exceptions.ClientError as e:

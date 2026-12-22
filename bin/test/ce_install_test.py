@@ -3,6 +3,7 @@ import subprocess
 from multiprocessing.pool import ThreadPool
 from unittest.mock import Mock
 
+from botocore.exceptions import NoCredentialsError
 from click.testing import CliRunner
 from lib.ce_install import build, filter_aggregate, filter_match, install, should_install_helper
 
@@ -337,6 +338,23 @@ def test_install_succeeds_when_matches_are_already_installed():
     result = CliRunner().invoke(install, ["clang 14.0.6"], obj=context)
     assert result.exit_code == 0
     assert "0 packages installed OK, 1 skipped, and 0 failed installation" in result.output
+
+
+def test_install_says_how_to_sign_in_and_tries_the_rest(caplog):
+    needs_aws = Mock()
+    needs_aws.name = "compilers/c++/edg 6.7"
+    needs_aws.install.side_effect = NoCredentialsError()
+    other = Mock()
+    other.name = "compilers/c++/clang 14.0.6"
+    context = Mock()
+    context.installation_context.dry_run = False
+    context.get_installables.return_value = [needs_aws, other]
+    context.pool.side_effect = lambda: ThreadPool(1)
+    with caplog.at_level(logging.ERROR):
+        result = CliRunner().invoke(install, [], obj=context)
+    assert result.exit_code == 1
+    assert "aws sso login" in caplog.text
+    assert "1 packages installed OK, 0 skipped, and 1 failed installation" in result.output
 
 
 def test_build_totals_and_exit_code_cover_every_version():

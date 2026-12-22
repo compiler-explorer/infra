@@ -22,6 +22,7 @@ from click.core import ParameterSource
 from packaging import specifiers, version
 
 from lib.amazon_properties import get_properties_compilers_and_libraries
+from lib.aws_sign_in import SIGNED_OUT_ERRORS, sign_in_help
 from lib.compiler_id_lookup import get_compiler_id_lookup
 from lib.config import Config
 from lib.config_safe_loader import ConfigSafeLoader
@@ -416,6 +417,9 @@ def cli(
     formatter = logging.Formatter(fmt="%(asctime)s %(name)-15s %(levelname)-8s %(message)s")
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.DEBUG if debug else logging.INFO)
+    if not debug:
+        # botocore logs a traceback when a sign-in has expired, before raising the error we explain.
+        logging.getLogger("botocore.tokens").setLevel(logging.ERROR)
     if log:
         file_handler = logging.FileHandler(log)
         file_handler.setFormatter(formatter)
@@ -782,6 +786,9 @@ def install(context: CliContext, filter_: list[str], force: bool):
                     else:
                         _LOGGER.info("%s installed OK", installable.name)
                         num_installed += 1
+            except SIGNED_OUT_ERRORS as e:
+                _LOGGER.error("%s failed to install: %s", installable.name, sign_in_help(e))
+                failed.append(installable.name)
             except Exception as e:  # noqa: BLE001
                 _LOGGER.info("%s failed to install: %s\n%s", installable.name, e, traceback.format_exc(5))
                 failed.append(installable.name)
@@ -1031,7 +1038,11 @@ def config_dump(context: CliContext, output: TextIO):
 
 
 def main():
-    cli(prog_name="ce_install")
+    try:
+        cli(prog_name="ce_install")
+    except SIGNED_OUT_ERRORS as e:
+        _LOGGER.debug("Not signed in to AWS", exc_info=True)
+        sys.exit(sign_in_help(e))
 
 
 if __name__ == "__main__":

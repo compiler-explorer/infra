@@ -22,12 +22,12 @@ from logging import Logger
 from pathlib import Path
 from typing import Any, TextIO, TypedDict
 
-import botocore
 import requests
 from urllib3.exceptions import ProtocolError
 
 from lib.amazon import get_ssm_param
 from lib.amazon_properties import get_properties_compilers_and_libraries, get_specific_library_version_details
+from lib.aws_sign_in import SIGNED_OUT_ERRORS
 from lib.binary_info import BinaryInfo
 from lib.installation_context import FetchFailure, PostFailure
 from lib.library_build_config import MAKE_BUILD_TYPE_FLAGS, LibraryBuildConfig
@@ -1734,7 +1734,7 @@ class LibraryBuilder:
         else:
             try:
                 login_body["password"] = get_ssm_param("/compiler-explorer/conanpwd")
-            except botocore.exceptions.NoCredentialsError as exc:
+            except SIGNED_OUT_ERRORS as exc:
                 raise RuntimeError(
                     "No password found for conan server, setup AWS credentials to access the CE SSM, or set CONAN_PASSWORD environment variable"
                 ) from exc
