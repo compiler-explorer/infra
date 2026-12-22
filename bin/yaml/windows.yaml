@@ -54,7 +54,7 @@ windows:
       url: https://github.com/compiler-explorer/asm-parser/releases/download/{{name}}/asm-parser-windows.zip
       targets:
         - v0.9.9
-        - v0.9.10
+        - v0.9.11
     cmake:
       type: ziparchive
       url: https://github.com/Kitware/CMake/releases/download/v{{name}}/cmake-{{name}}-windows-x86_64.zip
