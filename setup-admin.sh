@@ -29,15 +29,23 @@ apt-get -y install software-properties-common
 add-apt-repository -y ppa:deadsnakes/ppa
 apt-get -y update
 
+# ce_install runs its install scripts on this node, and runs each compiler to check that it installed.
+# Some of these packages are here only for that, such as gcc, bzip2 and the runtime libraries.
 apt -y install \
   autojump \
+  binutils \
   bubblewrap \
+  bzip2 \
   cronic \
   ec2-instance-connect \
   fish \
+  gcc \
   gdb \
   jq \
+  lib32stdc++6 \
   libc6-dev-i386 \
+  libgfortran5 \
+  libquadmath0 \
   m4 \
   make \
   python3 \
