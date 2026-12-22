@@ -8,15 +8,19 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import boto3
+import click
 import paramiko
 import requests
+from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from requests.exceptions import ConnectTimeout
 
+from lib.aws_sign_in import SIGNED_OUT_ERRORS, sign_in_help
 from lib.ssm_plugin import BUNDLED_DIR
 
 logger = logging.getLogger("ssh")
@@ -172,13 +176,17 @@ def push_public_key(instance, public_key: str) -> None:
     The node keeps no keys of its own for people, so a refused push means there is no way in.
     """
     instance_id = instance.instance.instance_id
-    client = boto3.client("ec2-instance-connect", region_name=ssm_region_for(instance))
+    # A laptop that has just woken may not have a working network yet: fail soon enough to try again.
+    config = Config(connect_timeout=10, read_timeout=10)
+    # A new session each time: a shared one keeps using expired credentials for a minute or more after it fails to
+    # refresh them, as it will if the network isn't back yet.
+    client = boto3.Session().client("ec2-instance-connect", region_name=ssm_region_for(instance), config=config)
     try:
         client.send_ssh_public_key(
             InstanceId=instance_id, InstanceOSUser=ssh_user_for(instance), SSHPublicKey=public_key
         )
     except (ClientError, BotoCoreError) as e:
-        raise RuntimeError(f"EC2 Instance Connect refused your key for {instance_id}: {e}") from e
+        raise RuntimeError(f"Couldn't send your key to {instance_id} with EC2 Instance Connect: {e}") from e
 
 
 @contextlib.contextmanager
@@ -218,6 +226,68 @@ def run_ssm_shell(instance, identity_file: str | None = None):
     logger.debug("Running remote shell on %s over Session Manager", instance)
     with ssm_ssh_command(instance, identity_file) as ssh_command:
         subprocess.run(ssh_command + [ssm_target_for(instance)])
+
+
+# ssh exits with this when the connection fails or drops; otherwise it passes on the remote command's status.
+SSH_CONNECTION_FAILED = 255
+
+RECONNECT_DELAY = 3
+
+# tmux gets no chance to restore the terminal when its connection drops. In order: leave the alternate screen, turn off
+# mouse reporting (four modes), focus reporting and bracketed paste, use normal cursor and keypad keys, show the cursor.
+_RESTORE_TERMINAL = (
+    "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1l\x1b>\x1b[?25h"
+)
+
+# The node has one tmux session, which people share, so this neither names it nor detaches anyone else from it.
+_TMUX_ATTACH = "tmux has-session 2>/dev/null || tmux new-session -d; tmux attach-session"
+
+
+def run_ssm_tmux(instance, identity_file: str | None = None) -> int:
+    """Attach to instance's tmux session over Session Manager, reconnecting whenever the connection drops.
+
+    Starts tmux if it isn't running. Returns once tmux itself exits, by detaching or ending the session.
+    """
+    connected_before = False
+    last_message = ""
+    while True:
+        message = "Lost the connection; reconnecting (Ctrl-C to stop)..."
+        try:
+            with ssm_ssh_command(instance, identity_file) as ssh_command, tempfile.TemporaryDirectory() as temp_dir:
+                connected = Path(temp_dir) / "connected"
+                touch = shlex.join(["touch", str(connected)])
+                # ssh uses the first value it is given for an option, so these go before the usual ones.
+                options = [
+                    "-t",
+                    # Notice a dead connection within about 15 seconds; reconnecting is cheap here.
+                    "-oServerAliveInterval=5",
+                    "-oServerAliveCountMax=3",
+                    # A connection shared with another ssh would neither reconnect nor run LocalCommand.
+                    "-oControlPath=none",
+                    # ssh runs this once it has logged in.
+                    "-oPermitLocalCommand=yes",
+                    f"-oLocalCommand={touch}",
+                ]
+                command = ssh_command[:1] + options + ssh_command[1:] + [ssm_target_for(instance), _TMUX_ATTACH]
+                status = subprocess.run(command).returncode
+                logged_in = connected.exists()
+            connected_before = connected_before or logged_in
+            if status != SSH_CONNECTION_FAILED or not connected_before:
+                return status
+            if logged_in:
+                click.echo(_RESTORE_TERMINAL, nl=False)
+                last_message = ""
+        except RuntimeError as e:
+            if not connected_before:
+                raise
+            cause = e.__cause__
+            reason = sign_in_help(cause) if isinstance(cause, SIGNED_OUT_ERRORS) else str(e)
+            message = f"{reason}\n\n{message}"
+        # Once is enough for the same message: this can go on for hours.
+        if message != last_message:
+            click.echo(message, err=True)
+            last_message = message
+        time.sleep(RECONNECT_DELAY)
 
 
 def exec_remote(instance, command, ignore_errors: bool = False, timeout: float | None = None):

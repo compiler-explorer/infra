@@ -18,6 +18,7 @@ from lib.ssh import (
     public_key_for,
     push_public_key,
     run_ssm_shell,
+    run_ssm_tmux,
     ssm_proxy_args,
     ssm_region_for,
 )
@@ -44,11 +45,21 @@ def identity_file_option(*flags: str) -> Callable[[Callable], Callable]:
 
 @admin.command(name="login")
 @identity_file_option("-i", "--identity-file")
-def admin_login(identity_file: str | None):
+@click.option(
+    "--tmux/--no-tmux",
+    default=True,
+    envvar="CE_ADMIN_TMUX",
+    show_envvar=True,
+    show_default=True,
+    help="Attach to the node's tmux session, reconnecting whenever the connection drops, or open a plain shell",
+)
+def admin_login(identity_file: str | None, tmux: bool):
     """Log in to the administrative instance."""
     try:
         # Fail on a missing aws CLI before looking anything up.
         find_aws_cli()
+        if tmux:
+            sys.exit(run_ssm_tmux(AdminInstance.instance(), identity_file=identity_file))
         run_ssm_shell(AdminInstance.instance(), identity_file=identity_file)
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e

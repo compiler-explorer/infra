@@ -15,8 +15,8 @@ first. No identities usually means a password manager holding the key is locked;
 ask the user to unlock it and retry, rather than concluding they have no access.
 `admin exec` goes through Session Manager and pushes the agent's first key (or
 `CE_ADMIN_SSH_KEY`, or `--identity-file KEYFILE` before the command; there is no
-short `-i`) with EC2 Instance Connect. "EC2 Instance Connect refused your key"
-means the caller's AWS credentials may not push keys to the node; the node holds
+short `-i`) with EC2 Instance Connect. "Couldn't send your key" with an
+`AccessDeniedException` means the caller's AWS credentials may not push keys to the node; the node holds
 no other keys, so there is no way round it from here.
 
 Work from the infra repo root; `bin/ce` is a relative path. If local `bin/ce`

@@ -21,16 +21,23 @@ More info can be found [here](https://github.com/compiler-explorer/infra/blob/ma
 
 # Logging in to the admin node
 
-`ce admin login` opens a shell on the admin node as `ubuntu`, and `ce admin exec` runs one command there. Both go
-through AWS Session Manager, addressing the node by instance id, so your AWS credentials decide who may connect. Before
-connecting they push your ssh public key with EC2 Instance Connect, which authorises it for 60 seconds, then ssh offers
-exactly that key. The key is `-i KEYFILE` (`--identity-file` for `exec`), else `CE_ADMIN_SSH_KEY`, else the first key in
-your ssh agent. The node keeps no keys for people, so if the push is refused there is no way in and `ce` stops there.
+`ce admin login` attaches to the tmux session on the admin node as `ubuntu`, and `ce admin exec` runs one command there.
+Both go through AWS Session Manager, addressing the node by instance id, so your AWS credentials decide who may connect.
+Before connecting they push your ssh public key with EC2 Instance Connect, which authorises it for 60 seconds, then ssh
+offers exactly that key. The key is `-i KEYFILE` (`--identity-file` for `exec`), else `CE_ADMIN_SSH_KEY`, else the first
+key in your ssh agent. The node keeps no keys for people, so if the push is refused there is no way in and `ce` stops
+there.
 
 `make ce` fetches a pinned, checksummed copy of AWS's Session Manager plugin into `.session-manager-plugin/`, and `ce`
 uses that copy, so there's nothing to install by hand except the AWS CLI v2 itself
 (https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The plugin version and checksums live
 in `bin/lib/ssm_plugin.py`.
+
+If the connection drops, because your laptop slept or changed network, `ce admin login` reconnects and attaches to tmux
+again. It exits when you detach or end the session. If your AWS sign-in has expired by the time it reconnects, it says
+so and keeps trying: run `aws sso login` in another terminal and it carries on. A key given as a file is read again on
+each reconnect, so if it has a passphrase, load it into your ssh agent and leave out `-i` and `CE_ADMIN_SSH_KEY`.
+`--no-tmux` (or `CE_ADMIN_TMUX=0`) opens a plain shell instead, which doesn't reconnect.
 
 For plain `ssh` and `scp`, add this to `~/.ssh/config`, with the path to your infra checkout:
 

@@ -1,5 +1,6 @@
 """Tests for ssh helpers."""
 
+import contextlib
 import shlex
 import subprocess
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, UnauthorizedSSOTokenError
 from lib.ssh import (
     DEFAULT_SSH_USER,
     SSM_CONNECT_TIMEOUT,
@@ -20,6 +21,7 @@ from lib.ssh import (
     remote_shell_command,
     run_remote_shell,
     run_ssm_shell,
+    run_ssm_tmux,
     ssh_target_for,
     ssh_user_for,
     ssm_proxy_args,
@@ -227,21 +229,24 @@ def test_public_key_for_without_any_key_says_what_to_do(mock_run, returncode, st
         public_key_for(None)
 
 
-@patch("lib.ssh.boto3.client")
-def test_push_public_key_sends_it_for_the_login_user(mock_client):
+@patch("lib.ssh.boto3.Session")
+def test_push_public_key_sends_it_for_the_login_user(mock_session):
+    mock_client = mock_session.return_value.client
     push_public_key(FakeSsmInstance(), AGENT_KEY)
-    mock_client.assert_called_once_with("ec2-instance-connect", region_name="us-east-1")
+    mock_client.assert_called_once()
+    assert mock_client.call_args.args == ("ec2-instance-connect",)
+    assert mock_client.call_args.kwargs["region_name"] == "us-east-1"
     mock_client.return_value.send_ssh_public_key.assert_called_once_with(
         InstanceId="i-0123456789abcdef0", InstanceOSUser="ubuntu", SSHPublicKey=AGENT_KEY
     )
 
 
-@patch("lib.ssh.boto3.client")
-def test_refused_push_is_an_error(mock_client):
-    mock_client.return_value.send_ssh_public_key.side_effect = ClientError(
+@patch("lib.ssh.boto3.Session")
+def test_refused_push_is_an_error(mock_session):
+    mock_session.return_value.client.return_value.send_ssh_public_key.side_effect = ClientError(
         {"Error": {"Code": "AccessDeniedException", "Message": "nope"}}, "SendSSHPublicKey"
     )
-    with pytest.raises(RuntimeError, match="refused your key for i-0123456789abcdef0.*AccessDeniedException"):
+    with pytest.raises(RuntimeError, match="Couldn't send your key to i-0123456789abcdef0.*AccessDeniedException"):
         push_public_key(FakeSsmInstance(), AGENT_KEY)
 
 
@@ -320,3 +325,71 @@ def test_exec_remote_to_stdout_goes_to_the_address(mock_run, _address):
 def test_exec_remote_to_stdout_failure_raises(_run, _address):
     with pytest.raises(RuntimeError, match="status 255"):
         exec_remote_to_stdout(FakeInstance(), ["false"])
+
+
+DROPPED = 255
+
+
+@contextlib.contextmanager
+def _fake_ssm_ssh_command(_instance, _identity_file=None):
+    yield ["ssh", "-oServerAliveInterval=15", "-i", "key"]
+
+
+def _ssh_results(*results: tuple[bool, int]):
+    """A subprocess.run standing in for ssh: each result is whether it logged in, and its exit status."""
+    remaining = list(results)
+
+    def run(command):
+        logged_in, status = remaining.pop(0)
+        if logged_in:
+            local_command = next(arg for arg in command if arg.startswith("-oLocalCommand="))
+            Path(shlex.split(local_command)[-1]).touch()
+        return subprocess.CompletedProcess(command, status)
+
+    return run
+
+
+@patch("lib.ssh.time.sleep")
+@patch("lib.ssh.ssm_ssh_command", side_effect=_fake_ssm_ssh_command)
+@patch("lib.ssh.subprocess.run")
+def test_tmux_reconnects_until_tmux_exits(mock_run, _ssh, _sleep, capsys):
+    # Connects, drops, fails to reconnect, connects again, and then the user detaches.
+    mock_run.side_effect = _ssh_results((True, DROPPED), (False, DROPPED), (True, 0))
+    assert run_ssm_tmux(FakeSsmInstance()) == 0
+    assert mock_run.call_count == 3
+    args = mock_run.call_args.args[0]
+    assert args[-2] == "ubuntu@i-0123456789abcdef0"
+    assert args[-1].endswith("tmux attach-session")
+    # ssh uses the first value it is given.
+    assert args.index("-oServerAliveInterval=5") < args.index("-oServerAliveInterval=15")
+    # Only the login that dropped can have left tmux's screen up; restoring twice would write over the messages.
+    # (click drops most of the escape sequences when stdout isn't a terminal.)
+    assert capsys.readouterr().out.count("\x1b>") == 1
+
+
+@patch("lib.ssh.ssm_ssh_command", side_effect=_fake_ssm_ssh_command)
+@patch("lib.ssh.subprocess.run")
+def test_tmux_does_not_retry_a_first_login_that_fails(mock_run, _ssh):
+    mock_run.side_effect = _ssh_results((False, DROPPED))
+    assert run_ssm_tmux(FakeSsmInstance()) == DROPPED
+    mock_run.assert_called_once()
+
+
+@patch("lib.ssh.ssm_ssh_command", side_effect=RuntimeError("refused"))
+def test_tmux_raises_if_the_first_key_push_fails(_ssh):
+    with pytest.raises(RuntimeError, match="refused"):
+        run_ssm_tmux(FakeSsmInstance())
+
+
+@patch("lib.ssh.time.sleep")
+@patch("lib.ssh.ssm_ssh_command")
+@patch("lib.ssh.subprocess.run")
+def test_tmux_waits_for_an_expired_sign_in(mock_run, mock_ssh, _sleep, capsys):
+    signed_out = RuntimeError("refused")
+    signed_out.__cause__ = UnauthorizedSSOTokenError()
+    connection = _fake_ssm_ssh_command(None)
+    reconnection = _fake_ssm_ssh_command(None)
+    mock_ssh.side_effect = [connection, signed_out, signed_out, reconnection]
+    mock_run.side_effect = _ssh_results((True, DROPPED), (True, 0))
+    assert run_ssm_tmux(FakeSsmInstance()) == 0
+    assert capsys.readouterr().err.count("You are not signed in to AWS") == 1
