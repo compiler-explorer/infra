@@ -1092,8 +1092,9 @@ libraries:
     folly:
       build_fixed_arch: x86_64
       build_type: cmake
+      build_types:
+      - Release
       extra_cmake_arg:
-      - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_SHARED_LIBS=OFF
       - -DWITH_GFLAGS=OFF
       - -DWITH_UNWIND=OFF
@@ -1371,11 +1372,12 @@ libraries:
       untar_dir: hip-amd-rocm-{{name}}
     hpx:
       build_type: cmake
+      build_types:
+      - Release
       check_file: CMakeLists.txt
       depends:
       - libraries/c++/boost 1.84.0
       extra_cmake_arg:
-      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
       - -DHPX_WITH_TESTS=OFF
       - -DHPX_WITH_EXAMPLES=OFF
       - -DHPX_WITH_CXX_STANDARD=20
@@ -1570,11 +1572,13 @@ libraries:
       type: github
     libassert:
       build_type: cmake
+      build_types:
+      - Debug
+      - Release
       check_file: README.md
       depends:
       - libraries/c++/cpptrace 1.0.2
       extra_cmake_arg:
-      - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_SHARED_LIBS=on
       lib_type: shared
       method: clone_branch
