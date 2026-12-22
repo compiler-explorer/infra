@@ -1,8 +1,6 @@
 name: Install Nightly libraries
 
 on:
-  schedule:
-    - cron: '10 00 * * *'
   workflow_dispatch:
 
 concurrency:

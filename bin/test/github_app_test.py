@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import json
+import urllib.error
 from unittest.mock import MagicMock, patch
 
 import jwt
@@ -11,6 +13,7 @@ from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from lib.github_app import (
+    dispatch_workflow,
     generate_jwt,
     get_github_app_token,
     get_installation_id,
@@ -161,3 +164,27 @@ def test_get_github_app_token_missing_private_key():
     ):
         with pytest.raises(RuntimeError, match="private key"):
             get_github_app_token()
+
+
+def test_dispatch_workflow_posts_to_the_workflow_on_main():
+    with patch("urllib.request.urlopen") as urlopen:
+        dispatch_workflow("ghs_token", "infra", "consolidate.yml")
+
+    req = urlopen.call_args[0][0]
+    assert (
+        req.full_url
+        == "https://api.github.com/repos/compiler-explorer/infra/actions/workflows/consolidate.yml/dispatches"
+    )
+    assert req.get_method() == "POST"
+    assert json.loads(req.data) == {"ref": "main", "inputs": {}}
+    assert req.get_header("Authorization") == "Bearer ghs_token"
+
+
+def test_dispatch_workflow_refused():
+    body = io.BytesIO(b'{"message":"Resource not accessible by integration"}')
+    refused = urllib.error.HTTPError("url", 403, "Forbidden", {}, body)
+    with (
+        patch("urllib.request.urlopen", side_effect=refused),
+        pytest.raises(RuntimeError, match="consolidate.yml.*403.*Resource not accessible by integration"),
+    ):
+        dispatch_workflow("ghs_token", "infra", "consolidate.yml")

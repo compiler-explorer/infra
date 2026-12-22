@@ -1,9 +1,6 @@
 name: Scheduled Linux Nightly Library Builds
 
 on:
-  schedule:
-    # Run at 06:00 UTC daily (offset from regular library builds at 12:00 UTC)
-    - cron: '0 6 * * *'
   workflow_dispatch:
     inputs:
       library_filter:
