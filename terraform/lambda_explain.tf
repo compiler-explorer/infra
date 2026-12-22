@@ -13,7 +13,7 @@ resource "aws_ecr_repository" "explain" {
 
 data "aws_ecr_image" "explain" {
   repository_name = aws_ecr_repository.explain.name
-  image_tag       = "gh-200"
+  image_tag       = "gh-203"
 }
 
 resource "aws_lambda_function" "explain" {
