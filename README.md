@@ -32,6 +32,13 @@ uses that copy, so there's nothing to install by hand except the AWS CLI v2 itse
 (https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html). The plugin version and checksums live
 in `bin/lib/ssm_plugin.py`.
 
+`ce admin login --tmux` attaches to the node's shared tmux session instead. If the connection drops, because your laptop
+slept or changed network, it reconnects and attaches again. It exits when you detach or end the session. If your AWS
+sign-in has expired by the time it reconnects, it says so and keeps trying: run `aws sso login` in another terminal and
+it carries on. A key given as a file is read again on each reconnect, so if it has a passphrase, load it into your ssh
+agent and leave out `-i` and `CE_ADMIN_SSH_KEY`. Set `CE_ADMIN_TMUX=1` to use tmux every time; `--no-tmux` then gives a
+plain shell.
+
 For plain `ssh` and `scp`, add this to `~/.ssh/config`, with the path to your infra checkout:
 
 ```

@@ -54,6 +54,7 @@ apt -y install \
   python3.8-venv \
   squashfs-tools-ng \
   subversion \
+  tmux \
   upx \
   zlib1g-dev
 chsh ubuntu -s /usr/bin/fish
