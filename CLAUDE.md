@@ -278,6 +278,10 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - `crontab.admin` uses it to start the nightly workflows on time, since GitHub's `schedule` trigger fires hours late (#2859)
   - Example: `ce workflows dispatch infra consolidate.yml`
 
+- **`ce workflows nightly-builds [--dry-run]`** - Start the compiler-workflows daily builds whose sources changed
+  - A build is left out when every repo in its `repos:` (compiler-workflows `compilers.yaml`) still has its head commit in the build's `.buildrevs` revision; builds without `repos:` always start
+  - `--dry-run` lists each build and why it would or wouldn't start; `crontab.admin` runs it nightly
+
 - **`ce workflows list`** - List available workflows across repositories
 
 The admin node's GitHub Actions runner takes one job at a time, so a dispatched discovery

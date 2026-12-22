@@ -10,6 +10,7 @@ import click
 from lib.cli import cli
 from lib.env import Config
 from lib.github_app import dispatch_workflow, get_github_app_token
+from lib.nightly_builds import plan_nightly_builds
 
 
 @cli.group()
@@ -51,6 +52,36 @@ def dispatch(repo: str, workflow: str):
     """
     dispatch_workflow(get_github_app_token(), repo, workflow)
     print(f"Dispatched {workflow} in {repo}")
+
+
+@workflows.command("nightly-builds")
+@click.option("--dry-run", is_flag=True, help="List what would be built, and why, without starting anything")
+def nightly_builds(dry_run: bool):
+    """Start the compiler-workflows daily builds whose sources have changed.
+
+    The admin crontab runs this nightly. Builds whose repositories are all still at the commits
+    of their last build are left out, as they would only report SKIPPED.
+    """
+    plans = plan_nightly_builds()
+    for plan in plans:
+        print(f"{'build' if plan.needed else 'skip '} {plan.build.name}: {plan.reason}")
+    needed = [plan.build for plan in plans if plan.needed]
+    print(f"{len(needed)} of {len(plans)} daily builds need building")
+    if dry_run:
+        return
+    token = get_github_app_token()
+    failed = []
+    for build in needed:
+        # A dispatched build installs itself by default; the nightly install job picks these up instead
+        inputs = {"install": "false"} if build.installs else {}
+        try:
+            dispatch_workflow(token, "compiler-workflows", f"build-daily-{build.name}.yml", inputs=inputs)
+        except RuntimeError as e:
+            print(e, file=sys.stderr)
+            failed.append(build.name)
+    print(f"Dispatched {len(needed) - len(failed)} builds")
+    if failed:
+        raise click.ClickException(f"Failed to dispatch: {', '.join(failed)}")
 
 
 @workflows.command("run-discovery")
