@@ -126,7 +126,9 @@ class TestCompilerRouting(unittest.TestCase):
 
         self.assertEqual(result, expected)
         mock_requests.get.assert_called_once_with(
-            "https://godbolt.org/api/compilers?fields=id,exe,remote", headers={"Accept": "application/json"}, timeout=30
+            "https://godbolt.org/api/compilers?fields=id,exe,remote,alias",
+            headers={"Accept": "application/json"},
+            timeout=30,
         )
 
     @patch("lib.compiler_routing.requests")
@@ -171,7 +173,7 @@ class TestCompilerRouting(unittest.TestCase):
         fetch_discovery_compilers("staging")
 
         mock_requests.get.assert_called_once_with(
-            "https://godbolt.org/staging/api/compilers?fields=id,exe,remote",
+            "https://godbolt.org/staging/api/compilers?fields=id,exe,remote,alias",
             headers={"Accept": "application/json"},
             timeout=30,
         )
@@ -700,6 +702,17 @@ class TestCompilerRouting(unittest.TestCase):
 
 def test_compilers_by_id_skips_entries_without_an_id():
     assert compilers_by_id([{"id": "g151"}, {"id": ""}, {"exe": "/bin/x"}]) == {"g151": {"id": "g151"}}
+
+
+def test_compilers_by_id_lists_a_compiler_under_its_aliases():
+    new = {"id": "new", "alias": ["old", "older"]}
+    assert compilers_by_id([new]) == {"new": new, "old": new, "older": new}
+
+
+def test_compilers_by_id_prefers_a_real_id_to_an_alias():
+    real, other = {"id": "real"}, {"id": "other", "alias": ["real"]}
+    for compilers in ([real, other], [other, real]):
+        assert compilers_by_id(compilers) == {"real": real, "other": other}
 
 
 def test_compilers_by_id_rejects_a_reply_that_is_not_a_list_of_objects():
