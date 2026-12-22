@@ -497,6 +497,8 @@ libraries:
         # -pedantic-errors and -Werror trip on warnings newer compilers added (clang 22 flags __COUNTER__ as
         # a C2y extension, used by every BENCHMARK macro).
         - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Lists when each benchmark was being timed in the JSON output, which CE matches hardware counters to.
+        - patch -p1 < {{resource_dir}}/googlebenchmark_ce_timed_stretches.patch
         # The Windows builders have no sed, so they only copy the header.
         after_stage_script_pwsh:
         - cp {{resource_dir}}/googlebenchmark_export.h include/benchmark/export.h
