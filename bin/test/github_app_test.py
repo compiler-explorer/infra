@@ -176,7 +176,7 @@ def test_dispatch_workflow_posts_to_the_workflow_on_main():
         == "https://api.github.com/repos/compiler-explorer/infra/actions/workflows/consolidate.yml/dispatches"
     )
     assert req.get_method() == "POST"
-    assert json.loads(req.data) == {"ref": "main", "inputs": {}}
+    assert json.loads(req.data) == {"ref": "main"}
     assert req.get_header("Authorization") == "Bearer ghs_token"
 
 

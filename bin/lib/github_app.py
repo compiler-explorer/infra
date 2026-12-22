@@ -145,9 +145,7 @@ def get_github_app_token() -> str:
     return get_installation_token(app_jwt, installation_id)
 
 
-def dispatch_workflow(
-    token: str, repo: str, workflow: str, ref: str = "main", inputs: dict[str, str] | None = None
-) -> None:
+def dispatch_workflow(token: str, repo: str, workflow: str, ref: str = "main") -> None:
     """Start a workflow_dispatch run of a workflow in a compiler-explorer repository.
 
     Raises:
@@ -156,7 +154,7 @@ def dispatch_workflow(
     try:
         req = urllib.request.Request(
             f"{GITHUB_API_URL}/repos/compiler-explorer/{repo}/actions/workflows/{workflow}/dispatches",
-            data=json.dumps({"ref": ref, "inputs": inputs or {}}).encode(),
+            data=json.dumps({"ref": ref}).encode(),
             method="POST",
             headers={
                 "User-Agent": USER_AGENT,
