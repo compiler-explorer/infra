@@ -49,6 +49,13 @@ Unset the property and nothing is routed.
 - `site-profileprod.sh` / `site-profilestaging.sh` source `site-profile-common.sh`, which copies `perf`
   to `/var/lib/ce-perf` with `cap_perfmon`, group `ce`, copies the tracefs files perf needs, and adds
   `ubuntu` to that group. `perf_event_paranoid` stays at 4.
+- Hardware counters are matched to benchmarks by the times at which Google Benchmark's timer ran. The library
+  doesn't report those, so `after_stage_script` in `libraries.yaml` patches it to add them to its JSON output
+  (`bin/resources/googlebenchmark_ce_timed_stretches*`). A version without the patch has no hardware counters.
+  If an upstream change stops the trunk patch from applying, trunk stops being installed and built until the
+  patch is updated.
+  Installs and builds are skipped while the upstream version is unchanged, so a change to the patch needs
+  `ce_install install --force`, and then `lin-lib-build.yaml` with `compiler=forceall`.
 - SQS message retention covers the caller's whole wait (see below). A worker also drops
   a message whose requester has stopped waiting, so a host that falls behind doesn't spend its time on
   abandoned benchmarks.

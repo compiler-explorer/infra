@@ -466,6 +466,9 @@ libraries:
         # -Werror/-pedantic-errors trip on warnings added since.
         - "sed -i '1i #include <limits>' src/benchmark_register.h"
         - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Lists when each benchmark was being timed in the JSON output, which CE matches hardware counters to.
+        - cp {{resource_dir}}/googlebenchmark_ce_timed_stretches.h src/ce_timed_stretches.h
+        - patch -p1 < {{resource_dir}}/googlebenchmark_ce_timed_stretches_1.4.0.patch
         # Linux only: the Windows builders have no sed.
         after_stage_script_pwsh: []
         name: 1.4.0
@@ -489,6 +492,9 @@ libraries:
         # -pedantic-errors and -Werror trip on warnings newer compilers added (clang 22 flags __COUNTER__ as
         # a C2y extension, used by every BENCHMARK macro).
         - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Lists when each benchmark was being timed in the JSON output, which CE matches hardware counters to.
+        - cp {{resource_dir}}/googlebenchmark_ce_timed_stretches.h src/ce_timed_stretches.h
+        - patch -p1 < {{resource_dir}}/googlebenchmark_ce_timed_stretches_1.6.patch
         # Linux only: the Windows builders have no sed.
         after_stage_script_pwsh: []
         name: 1.6.1
@@ -497,6 +503,9 @@ libraries:
         # -pedantic-errors and -Werror trip on warnings newer compilers added (clang 22 flags __COUNTER__ as
         # a C2y extension, used by every BENCHMARK macro).
         - sed -i -e 's/-Werror/-Wno-error/g' -e 's/-pedantic-errors/-pedantic/g' CMakeLists.txt
+        # Lists when each benchmark was being timed in the JSON output, which CE matches hardware counters to.
+        - cp {{resource_dir}}/googlebenchmark_ce_timed_stretches.h src/ce_timed_stretches.h
+        - patch -p1 < {{resource_dir}}/googlebenchmark_ce_timed_stretches_1.6.patch
         # The Windows builders have no sed, so they only copy the header.
         after_stage_script_pwsh:
         - cp {{resource_dir}}/googlebenchmark_export.h include/benchmark/export.h
@@ -2004,7 +2013,12 @@ libraries:
         repo: google/benchmark
         subdir: google-benchmark
         targets:
-        - trunk
+        - after_stage_script:
+          # Lists when each benchmark was being timed in the JSON output, which CE matches hardware counters to.
+          - cp {{resource_dir}}/googlebenchmark_ce_timed_stretches.h src/ce_timed_stretches.h
+          - patch -p1 < {{resource_dir}}/googlebenchmark_ce_timed_stretches_trunk.patch
+          after_stage_script_pwsh: []
+          name: trunk
         type: github
       benri:
         build_type: none
