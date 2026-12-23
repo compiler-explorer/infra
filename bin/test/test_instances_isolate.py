@@ -61,7 +61,7 @@ class TestInstanceIsolation(unittest.TestCase):
 
         # Verify EC2 protection calls
         mock_ec2_client.modify_instance_attribute.assert_has_calls([
-            call(InstanceId="i-1234567890abcdef0", DisableApiStop={"Value": False}),
+            call(InstanceId="i-1234567890abcdef0", DisableApiStop={"Value": True}),
             call(InstanceId="i-1234567890abcdef0", DisableApiTermination={"Value": True}),
         ])
 

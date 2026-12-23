@@ -3,7 +3,6 @@ from __future__ import annotations
 import datetime
 import logging
 import shlex
-import subprocess
 import sys
 import time
 from collections.abc import Sequence
@@ -179,7 +178,7 @@ def instances_isolate(cfg: Config):
             print("    Instance will still be isolated from traffic but remains unprotected")
         else:
             LOGGER.info("Enabling stop protection for %s", instance)
-            ec2_client.modify_instance_attribute(InstanceId=instance_id, DisableApiStop={"Value": False})
+            ec2_client.modify_instance_attribute(InstanceId=instance_id, DisableApiStop={"Value": True})
 
             LOGGER.info("Enabling termination protection for %s", instance)
             ec2_client.modify_instance_attribute(InstanceId=instance_id, DisableApiTermination={"Value": True})
@@ -502,11 +501,11 @@ def wait_for_elb_state(instance, state):
 
 
 def is_everything_awesome(instance):
-    try:
-        response = exec_remote(instance, ["curl", "-s", "--max-time", "2", "http://127.0.0.1/healthcheck"])
-        return response.strip() == "Everything is awesome"
-    except subprocess.CalledProcessError:
-        return False
+    # curl fails while CE is still starting, because nothing is listening yet.
+    response = exec_remote(
+        instance, ["curl", "-s", "--max-time", "2", "http://127.0.0.1/healthcheck"], ignore_errors=True
+    )
+    return response.strip() == "Everything is awesome"
 
 
 def wait_for_healthok(instance):

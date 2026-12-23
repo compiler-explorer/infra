@@ -812,43 +812,23 @@ def ce_router_scale(cfg: Config, desired_capacity: int, skip_confirmation: bool)
 @click.pass_obj
 def ce_router_login(cfg: Config, instance_id: str | None) -> None:
     """SSH into a CE Router instance."""
-    asg_name = f"ce-router-{cfg.env.name.lower()}"
+    instances = _get_ce_router_instances(cfg)
+    if not instances:
+        print(f"No CE Router instances found for environment {cfg.env.name}")
+        return
 
-    try:
-        # Get instances from ASG
-        response = as_client.describe_auto_scaling_groups(AutoScalingGroupNames=[asg_name])
-
-        if not response["AutoScalingGroups"]:
-            print(f"ASG '{asg_name}' not found")
+    if instance_id:
+        instances = [instance for instance in instances if instance.instance.id == instance_id]
+        if not instances:
+            print(f"Instance {instance_id} not found in CE Router ASG")
             return
+        instance = instances[0]
+    else:
+        instance = instances[0]
+        print(f"Logging into instance {instance.instance.id} (first available)")
 
-        asg = response["AutoScalingGroups"][0]
-        instance_ids = [instance["InstanceId"] for instance in asg["Instances"]]
-
-        if not instance_ids:
-            print("No instances found in CE Router ASG")
-            return
-
-        # Select instance to login to
-        if instance_id:
-            if instance_id not in instance_ids:
-                print(f"Instance {instance_id} not found in CE Router ASG")
-                return
-            target_instance_id = instance_id
-        else:
-            # Use first available instance
-            target_instance_id = instance_ids[0]
-            print(f"Logging into instance {target_instance_id} (first available)")
-
-        # Get instance details
-        ec2_response = ec2_client.describe_instances(InstanceIds=[target_instance_id])
-        instance = ec2_response["Reservations"][0]["Instances"][0]
-
-        print(f"Connecting to CE Router instance {target_instance_id}...")
-        run_remote_shell(instance)
-
-    except ClientError as e:
-        print(f"Error logging into CE Router instance: {e}")
+    print(f"Connecting to CE Router instance {instance.instance.id}...")
+    run_remote_shell(instance)
 
 
 @ce_router.command(name="restart")

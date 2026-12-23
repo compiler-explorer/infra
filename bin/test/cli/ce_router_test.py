@@ -7,6 +7,7 @@ import requests
 from click.testing import CliRunner
 from lib.cli.ce_router import (
     ce_router_healthcheck,
+    ce_router_login,
     ce_router_restart,
     compilation_path_patterns,
     enable,
@@ -458,6 +459,47 @@ class TestLatestCERouterRelease(unittest.TestCase):
     def test_github_failure_returns_none(self, mock_get):
         mock_get.side_effect = requests.ConnectionError("rate limited")
         self.assertIsNone(latest_ce_router_release())
+
+
+class TestCERouterLogin(unittest.TestCase):
+    def setUp(self):
+        self.runner = CliRunner()
+        self.cfg = Config(env=Environment.STAGING)
+        self.routers = {id: MagicMock(id=id, private_ip_address=f"10.0.1.{n}") for n, id in enumerate(["i-1", "i-2"])}
+
+    def login(self, args: list[str]):
+        """Run the command against two routers, and return its result and the ssh commands it ran."""
+        asg = {"Instances": [{"InstanceId": id} for id in self.routers]}
+        with (
+            patch("lib.cli.ce_router.as_client") as mock_as_client,
+            patch("lib.cli.ce_router.ec2") as mock_ec2,
+            patch("lib.ssh.running_on_ec2", return_value=True),
+            patch("lib.ssh.os.system") as mock_system,
+        ):
+            mock_as_client.describe_auto_scaling_groups.return_value = {"AutoScalingGroups": [asg]}
+            mock_ec2.Instance.side_effect = lambda id: self.routers[id]
+            result = self.runner.invoke(ce_router_login, args, obj=self.cfg)
+        return result, [call.args[0] for call in mock_system.call_args_list]
+
+    def test_login_connects_to_the_first_instance(self):
+        result, commands = self.login([])
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(len(commands), 1)
+        self.assertTrue(commands[0].endswith(" ubuntu@10.0.1.0"), commands[0])
+
+    def test_login_connects_to_the_named_instance(self):
+        result, commands = self.login(["--instance-id", "i-2"])
+
+        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(len(commands), 1)
+        self.assertTrue(commands[0].endswith(" ubuntu@10.0.1.1"), commands[0])
+
+    def test_login_reports_an_unknown_instance(self):
+        result, commands = self.login(["--instance-id", "i-3"])
+
+        self.assertIn("Instance i-3 not found", result.output)
+        self.assertEqual(commands, [])
 
 
 class TestCERouterRestart(unittest.TestCase):
