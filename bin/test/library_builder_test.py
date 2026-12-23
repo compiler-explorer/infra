@@ -374,7 +374,7 @@ def test_get_toolchain_path_from_options_gxx_name(requests_mock):
         logger, "cpp", "testlib", "1.0.0", "/tmp/source", install_context, build_config, False, LibraryPlatform.Linux
     )
 
-    options = "--gxx-name=/opt/gcc/bin/g++ -std=c++17"
+    options = "-gxx-name=/opt/gcc/bin/g++ -std=c++17"
     result = builder.getToolchainPathFromOptions(options)
     assert result == "/opt/gcc"
 

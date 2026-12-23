@@ -283,6 +283,9 @@ require {self.module_path} {self.target_name}
 
     def save_build_logging(self, builtok: BuildStatus, logfolder: Path, build_method: str) -> None:
         """Save build status to Conan server."""
+        if self.install_context.dry_run:
+            self.logger.info("Dry run: would record build status %s", builtok.name)
+            return
         response = self.post_build_result(builtok, logfolder, failed_flags=build_method)
         if not response.ok:
             raise PostFailure(f"Post failure for {response.url}: {response.text}")
@@ -404,13 +407,9 @@ require {self.module_path} {self.target_name}
 
         # Export to Conan
         export_status = self.export_package(build_folder, {"build_method": build_method})
-        if not self.install_context.dry_run:
-            self.save_build_logging(export_status, log_folder, build_method)
-
-            if export_status != BuildStatus.Ok:
-                return export_status
-        else:
-            self.logger.info("Dry run: would export package")
+        self.save_build_logging(export_status, log_folder, build_method)
+        if export_status != BuildStatus.Ok:
+            return export_status
 
         self.build_cleanup(build_folder)
         return BuildStatus.Ok

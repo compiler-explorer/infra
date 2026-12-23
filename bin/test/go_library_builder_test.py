@@ -413,6 +413,48 @@ class TestGoLibraryBuilderConanHelpers:
         assert matcher.call_count == 1
 
 
+class TestGoLibraryBuilderFailedBuild:
+    """Tests for how a failed build is recorded."""
+
+    @staticmethod
+    def build_with(tmp_path, dry_run: bool, failing_step: str):
+        compilers = {name: {"exe": f"/opt/{name}/bin/go"} for name in ("gl1238", "gl1239")}
+        with patch("lib.library_builder.get_properties_compilers_and_libraries", return_value=(compilers, {})):
+            install_context = MagicMock()
+            install_context.dry_run = dry_run
+            install_context.new_staging_dir.return_value.__enter__.return_value.path = tmp_path
+            builder = GoLibraryBuilder(
+                logger=MagicMock(),
+                language="go",
+                libname="uuid",
+                target_name="v1.6.0",
+                install_context=install_context,
+                buildconfig=create_go_test_build_config(),
+            )
+        steps = {"_download_module": True, "_build_module": True, failing_step: False}
+        with (
+            patch.multiple(builder, **{name: MagicMock(return_value=result) for name, result in steps.items()}),
+            patch.object(builder, "has_failure_record", return_value=False),
+            patch.object(builder, "is_already_uploaded", return_value=False),
+            patch.object(builder, "conanproxy_login"),
+            patch.object(builder, "_get_stdlib_cache", return_value=tmp_path / "no_cache"),
+            patch.object(builder, "post_build_result") as post,
+        ):
+            return builder.makebuild(""), post
+
+    @pytest.mark.parametrize("failing_step", ["_download_module", "_build_module"])
+    def test_dry_run_posts_nothing(self, tmp_path, failing_step):
+        counts, post = self.build_with(tmp_path, True, failing_step)
+        assert counts == [0, 0, 2]
+        post.assert_not_called()
+
+    @pytest.mark.parametrize("failing_step", ["_download_module", "_build_module"])
+    def test_real_run_posts_each_failure(self, tmp_path, failing_step):
+        counts, post = self.build_with(tmp_path, False, failing_step)
+        assert counts == [0, 0, 2]
+        assert [call.args[0] for call in post.call_args_list] == [BuildStatus.Failed] * 2
+
+
 class TestGoLibraryBuilderBuildStatus:
     """Tests for BuildStatus enum."""
 
