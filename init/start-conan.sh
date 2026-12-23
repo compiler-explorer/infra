@@ -6,6 +6,8 @@ export CE_USER=ce
 export PATH=$PATH:/home/ubuntu/node/bin
 # Configuration and plugin directory, both root-owned (setup-conan.sh). The data volume holds packages only.
 export CONAN_SERVER_HOME=/opt/ce-conan-home
+# conanproxy publishes its public pages here (terraform/conan_internal.tf).
+export PUBLIC_BUCKET=compiler-explorer-conan-public
 
 cd /home/ubuntu/ceconan/conanproxy
 git pull
