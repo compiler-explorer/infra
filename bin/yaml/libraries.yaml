@@ -1253,6 +1253,8 @@ libraries:
       url: https://ftp.gnu.org/gnu/gsl/gsl-{{name}}.tar.gz
     googletest:
       build_type: cmake
+      extra_cmake_arg:
+      - -Dgtest_force_shared_crt=ON
       lib_type: static
       make_targets:
       - all
