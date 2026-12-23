@@ -38,10 +38,17 @@ data "aws_ssm_parameter" "grafana_token" {
   with_decryption = true
 }
 
+# Synthetic monitoring has its own API and doesn't accept the token above.
+data "aws_ssm_parameter" "grafana_synthetics_token" {
+  name            = "/admin/grafanaSyntheticsToken"
+  with_decryption = true
+}
+
 provider "grafana" {
-  url        = "https://ce.grafana.net"
-  auth       = data.aws_ssm_parameter.grafana_token.value
-  oncall_url = "https://oncall-prod-us-central-0.grafana.net/oncall"
+  url             = "https://ce.grafana.net"
+  auth            = data.aws_ssm_parameter.grafana_token.value
+  oncall_url      = "https://oncall-prod-us-central-0.grafana.net/oncall"
+  sm_access_token = data.aws_ssm_parameter.grafana_synthetics_token.value
 }
 
 locals {
