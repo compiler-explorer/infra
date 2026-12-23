@@ -46,6 +46,7 @@ def create_rust_test_build_config():
     config.use_compiler = ""
     config.domainurl = "https://github.com"
     config.repo = "test/rust-lib"
+    config.cargo_features = []
     return config
 
 
@@ -618,3 +619,20 @@ def test_writebuildscript_cargo_line(tmp_path, requests_mock, json_messages):
         )
     else:
         assert cargo_line == "$CARGO build --all-features --target-dir /b/build > /b/log/buildlog.txt 2>&1"
+
+
+@pytest.mark.parametrize(
+    "cargo_features, expected",
+    [([], "--all-features"), (["csv", "ipc"], "--features csv,ipc")],
+)
+def test_makebuildfor_build_method_follows_cargo_features(requests_mock, cargo_features, expected):
+    requests_mock.get(f"{BASE}rust.amazon.properties", text="")
+    build_config = create_rust_test_build_config()
+    build_config.cargo_features = cargo_features
+    builder = RustLibraryBuilder(
+        mock.Mock(spec_set=Logger), "rust", "rustlib", "1.0.0", mock.MagicMock(spec=InstallationContext), build_config
+    )
+    with patch.object(builder, "makebuildfor_by_method", return_value=BuildStatus.Ok) as by_method:
+        builder.makebuildfor("r1", "", "rustc", "rust", "", "Linux", "Debug", "x86_64", "", "", [""], "", mock.Mock())
+    by_method.assert_called_once()
+    assert by_method.call_args.args[12]["build_method"] == expected
