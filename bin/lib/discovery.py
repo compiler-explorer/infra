@@ -43,17 +43,17 @@ def upload_discovery(
     """Copy the discovery json from a runner to S3, unless check raises on its contents."""
     with NamedTemporaryFile(suffix=".json") as temp_json_file:
         get_remote_file(instance, remote_path, temp_json_file.name)
+        contents = temp_json_file.read()
 
-        if check:
-            check(temp_json_file.read().decode("utf-8"))
-            temp_json_file.seek(0)
+    if check:
+        check(contents.decode("utf-8"))
 
-        boto3.client("s3").put_object(
-            Bucket="compiler-explorer",
-            Key=s3_key_for_discovery(environment, version),
-            Body=temp_json_file,
-            ACL="public-read",
-        )
+    boto3.client("s3").put_object(
+        Bucket="compiler-explorer",
+        Key=s3_key_for_discovery(environment, version),
+        Body=contents,
+        ACL="public-read",
+    )
 
 
 def copy_discovery_to_prod(source_environment: str, version: str) -> bool:
@@ -79,9 +79,6 @@ def copy_discovery(source_environment: str, dest_environment: str, version: str)
     source_key = s3_key_for_discovery(source_environment, version)
     prod_key = s3_key_for_discovery(dest_environment, version)
 
-    # S3 configuration for discovery files
-    s3_config = {"ACL": "public-read"}
-
     try:
         # Check if source discovery exists
         s3_client.head_object(Bucket="compiler-explorer", Key=source_key)
@@ -92,7 +89,7 @@ def copy_discovery(source_environment: str, dest_environment: str, version: str)
             Bucket="compiler-explorer",
             CopySource={"Bucket": "compiler-explorer", "Key": source_key},
             Key=prod_key,
-            **s3_config,
+            ACL="public-read",
         )
         print("✓ Discovery file copied successfully")
         return True
