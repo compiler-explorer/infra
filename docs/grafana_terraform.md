@@ -9,8 +9,8 @@ Managed today: folder **CE Alerts** and its rule groups -- Instance Restarts
 (app restarted in place, infra#2313), Host Disk (root and conan-server disks
 low, infra#2310), Staging Instances (staging left running). Every hand-made
 alert has been adopted or replaced; the remaining rules in the stack
-(`integrations-linux-node`, synthetic monitoring) are vendor/plugin-owned --
-leave them alone. The synthetic monitoring checks and their alerts (godbolt.org, its
+(`integrations-linux-node`, and the ones the synthetic monitoring plugin
+generates) are vendor/plugin-owned -- leave them alone. The synthetic monitoring checks and their alerts (godbolt.org, its
 compiler list API and the public conan pages) are managed in `synthetics.tf`. Contact point **Discord Alerts** is managed here too (provisioned, so read-only in the UI); its
 webhook comes from SSM `/admin/discord_webhook_url`, shared with the AWS root's
 `cloudwatch_to_discord` Lambda so CloudWatch and Grafana alerts reach the same

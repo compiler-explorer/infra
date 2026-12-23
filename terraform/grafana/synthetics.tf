@@ -63,9 +63,6 @@ resource "grafana_synthetic_monitoring_check" "compilers_api" {
     http {
       valid_status_codes              = [200]
       fail_if_body_not_matches_regexp = ["gcc"]
-      tls_config {
-        insecure_skip_verify = true
-      }
     }
   }
 }
