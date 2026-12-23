@@ -134,25 +134,25 @@ def _rust_failed_record(**overrides):
     return base
 
 
-def test_rust_has_failed_before_overrides_flagcollection_from_build_method(requests_mock):
+def test_rust_has_failure_record_overrides_flagcollection(requests_mock):
     builder = _make_rust_builder(requests_mock)
     requests_mock.get(_RUST_FAILED_URL, json=[_rust_failed_record(compiler_flags="release")])
-    assert builder.has_failed_before({"build_method": "release"}) is True
-    assert builder.has_failed_before({"build_method": "debug"}) is False
+    assert builder.has_failure_record("release") is True
+    assert builder.has_failure_record("debug") is False
 
 
-def test_rust_has_failed_before_caches_response(requests_mock):
+def test_rust_has_failure_record_caches_response(requests_mock):
     builder = _make_rust_builder(requests_mock)
     matcher = requests_mock.get(_RUST_FAILED_URL, json=[_rust_failed_record(compiler_flags="release")])
-    builder.has_failed_before({"build_method": "release"})
-    builder.has_failed_before({"build_method": "release"})
+    builder.has_failure_record("release")
+    builder.has_failure_record("release")
     assert matcher.call_count == 1
 
 
-def test_rust_has_failed_before_matches_regardless_of_commithash(requests_mock):
+def test_rust_has_failure_record_matches_regardless_of_commithash(requests_mock):
     builder = _make_rust_builder(requests_mock)
     requests_mock.get(_RUST_FAILED_URL, json=[_rust_failed_record(compiler_flags="release", commithash="ancient")])
-    assert builder.has_failed_before({"build_method": "release"}) is True
+    assert builder.has_failure_record("release") is True
 
 
 _RUST_SEARCH_URL = "https://conan.compiler-explorer.com/v1/conans/rustlib/1.0.0/rustlib/1.0.0/search"
@@ -186,8 +186,8 @@ def test_rust_is_already_uploaded_uses_bulk_annotations(requests_mock):
         json=[{"buildhash": "rhash", "annotation": {"commithash": "1.0.0"}, "buildinfo": {}}],
     )
     # Rust uses target_name as commit_hash, so 1.0.0 matches
-    assert builder.is_already_uploaded("/tmp/buildfolder1", "/tmp/source") is True
-    assert builder.is_already_uploaded("/tmp/buildfolder2", "/tmp/source") is True
+    assert builder.is_already_uploaded("/tmp/buildfolder1") is True
+    assert builder.is_already_uploaded("/tmp/buildfolder2") is True
     assert matcher.call_count == 1
 
 
@@ -222,27 +222,6 @@ def test_execute_build_script_timeout(mock_subprocess, requests_mock):
     assert result == BuildStatus.TimedOut
 
 
-@patch("lib.rust_library_builder.get_ssm_param")
-def test_conanproxy_login_success(mock_get_ssm, requests_mock):
-    requests_mock.get(f"{BASE}rust.amazon.properties", text="")
-    logger = mock.Mock(spec_set=Logger)
-    install_context = mock.Mock(spec_set=InstallationContext)
-    build_config = create_rust_test_build_config()
-    builder = RustLibraryBuilder(logger, "rust", "rustlib", "1.0.0", install_context, build_config)
-
-    mock_get_ssm.return_value = "rust_password"
-
-    mock_response = mock.Mock()
-    mock_response.ok = True
-    mock_response.content = b'{"token": "rust_token"}'
-
-    with patch.object(builder.http_session, "post", return_value=mock_response):
-        builder.conanproxy_login()
-
-    assert builder.conanserverproxy_token == "rust_token"
-    mock_get_ssm.assert_called_once_with("/compiler-explorer/conanpwd")
-
-
 def test_get_commit_hash(requests_mock):
     requests_mock.get(f"{BASE}rust.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
@@ -264,10 +243,10 @@ def test_execute_conan_script_success(mock_subprocess, requests_mock):
 
     mock_subprocess.return_value = 0
 
-    result = builder.executeconanscript("/tmp/buildfolder", "x86_64", "")
+    result = builder.executeconanscript("/tmp/buildfolder")
 
     assert result == BuildStatus.Ok
-    mock_subprocess.assert_called_once_with(["./conanexport.sh"], cwd="/tmp/buildfolder")
+    mock_subprocess.assert_called_once_with(["./conanexport.sh"], cwd="/tmp/buildfolder", timeout=None)
 
 
 @patch("subprocess.call")
@@ -280,20 +259,9 @@ def test_execute_conan_script_failure(mock_subprocess, requests_mock):
 
     mock_subprocess.return_value = 1
 
-    result = builder.executeconanscript("/tmp/buildfolder", "x86_64", "")
+    result = builder.executeconanscript("/tmp/buildfolder")
 
     assert result == BuildStatus.Failed
-
-
-def test_count_valid_library_binaries(requests_mock):
-    requests_mock.get(f"{BASE}rust.amazon.properties", text="")
-    logger = mock.Mock(spec_set=Logger)
-    install_context = mock.Mock(spec_set=InstallationContext)
-    build_config = create_rust_test_build_config()
-    builder = RustLibraryBuilder(logger, "rust", "rustlib", "1.0.0", install_context, build_config)
-
-    result = builder.countValidLibraryBinaries("/tmp/buildfolder", "x86_64", "")
-    assert result == 1
 
 
 @patch("os.path.exists")

@@ -708,7 +708,7 @@ Properties support Jinja2-style `{{variable}}` expansion. Common variables:
 |---|---|
 | `bin/yaml/libraries.yaml` | All library definitions |
 | `bin/lib/library_build_config.py` | `LibraryBuildConfig` -- parses and validates build properties |
-| `bin/lib/library_builder.py` | C++ builder (cmake/make) |
+| `bin/lib/library_builder.py` | C++ builder (cmake/make), and the base class of all the builders |
 | `bin/lib/rust_library_builder.py` | Rust builder (cargo) |
 | `bin/lib/fortran_library_builder.py` | Fortran builder (fpm) |
 | `bin/lib/go_library_builder.py` | Go builder (GOCACHE delta capture) |

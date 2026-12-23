@@ -12,39 +12,16 @@ import logging
 import os
 import shutil
 import subprocess
-from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
-import requests
-
-from lib.amazon import get_ssm_param
-from lib.amazon_properties import get_properties_compilers_and_libraries
 from lib.cache_delta import CacheDeltaCapture
 from lib.golang_stdlib import go_supports_trimpath
 from lib.installation_context import InstallationContext, PostFailure
 from lib.library_build_config import LibraryBuildConfig
-from lib.library_builder import (
-    AnnotationsBulk,
-    BuildStatus,
-    FailedBuilds,
-    PossibleBuilds,
-    build_target_settings,
-    conan_settings_args,
-    fetch_all_annotations,
-    fetch_failed_builds,
-    fetch_possible_builds,
-    find_matching_package_id,
-    match_failed_build,
-    open_script,
-    resil_get,
-    resil_post,
-)
-from lib.library_platform import LibraryPlatform
+from lib.library_builder import BaseLibraryBuilder, BuildStatus
 from lib.staging import StagingDir
 
 _TIMEOUT = 600
-BUILD_TIMEOUT = 600
 
 # Compilers to skip (nightly/unstable versions and gccgo which doesn't support modules)
 SKIP_COMPILERS = ["gotip", "go-tip", "gccgo"]
@@ -80,19 +57,8 @@ BUILD_SUPPORTED_OS = ["Linux"]
 BUILD_SUPPORTED_BUILDTYPE = ["Debug"]
 BUILD_SUPPORTED_ARCH = ["x86_64"]
 
-# Conan server URL
-CONANSERVER_URL = "https://conan.compiler-explorer.com"
 
-# Cache for compiler properties
-_propsandlibs: dict[str, Any] = defaultdict(lambda: [])
-
-
-def clear_properties_cache() -> None:
-    """Clear the compiler properties cache. Used for testing."""
-    _propsandlibs.clear()
-
-
-class GoLibraryBuilder:
+class GoLibraryBuilder(BaseLibraryBuilder):
     """Builds Go modules for specific compiler versions.
 
     This builder:
@@ -101,6 +67,8 @@ class GoLibraryBuilder:
     3. Captures only the GOCACHE delta (new compiled artifacts)
     4. Packages both cache_delta and module_sources for Conan
     """
+
+    conan_imports = "ConanFile"
 
     def __init__(
         self,
@@ -111,23 +79,9 @@ class GoLibraryBuilder:
         install_context: InstallationContext,
         buildconfig: LibraryBuildConfig,
     ):
-        self.logger = logger
-        self.language = language
-        self.libname = libname
-        self.buildconfig = buildconfig
-        self.install_context = install_context
-        self.target_name = target_name
-        self.forcebuild = False
-        self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
-        self.needs_uploading = 0
+        super().__init__(logger, language, libname, target_name, install_context, buildconfig)
         # Prefix with 'go_' to avoid Conan namespace collisions with other languages
         self.libid = f"go_{self.libname}"
-        self.conanserverproxy_token: str | None = None
-        self._possible_builds: PossibleBuilds | None = None
-        self._failed_builds: FailedBuilds | None = None
-        self._annotations_bulk: AnnotationsBulk | None = None
-        self._annotations_cache: dict[str, dict] = {}
-        self.http_session = requests.Session()
 
         # Get module path from buildconfig
         self.module_path = buildconfig.config_get("module", "")
@@ -142,27 +96,8 @@ class GoLibraryBuilder:
         # Can be "all" to build ./... or a list like ["./types/...", "./encoding/..."]
         self.build_packages = buildconfig.config_get("build_packages", "")
 
-        # Load compiler properties
-        if self.language in _propsandlibs:
-            self.compilerprops, self.libraryprops = _propsandlibs[self.language]
-        else:
-            self.compilerprops, self.libraryprops = get_properties_compilers_and_libraries(
-                self.language, self.logger, LibraryPlatform.Linux, True
-            )
-            _propsandlibs[self.language] = [self.compilerprops, self.libraryprops]
-
-        self._complete_build_config()
-
-    def _complete_build_config(self) -> None:
-        """Fill in build config from library properties."""
         if self.libid in self.libraryprops:
-            lib_props = self.libraryprops[self.libid]
-            if "description" in lib_props:
-                self.buildconfig.description = lib_props["description"]
-            if "name" in lib_props:
-                self.buildconfig.description = lib_props["name"]
-            if "url" in lib_props:
-                self.buildconfig.url = lib_props["url"]
+            self.completeBuildConfig()
 
     def _get_go_binary(self, compiler: str) -> Path:
         """Get path to Go binary for a compiler."""
@@ -281,7 +216,7 @@ require {self.module_path} {self.target_name}
                 cwd=build_dir,
                 capture_output=True,
                 text=True,
-                timeout=BUILD_TIMEOUT,
+                timeout=self.build_timeout,
                 check=False,
             )
             if result.returncode != 0:
@@ -299,7 +234,7 @@ require {self.module_path} {self.target_name}
                 cwd=build_dir,
                 capture_output=True,
                 text=True,
-                timeout=BUILD_TIMEOUT,
+                timeout=self.build_timeout,
                 check=False,
             )
             # Log but don't fail if subpackage build has issues (some may have build constraints)
@@ -339,238 +274,28 @@ require {self.module_path} {self.target_name}
         )
         return f"{compiler}_{hasher.hexdigest()[:16]}"
 
-    def set_current_conan_build_parameters(
-        self,
-        buildos: str,
-        buildtype: str,
-        compiler: str,
-        arch: str,
-    ) -> None:
-        """Set Conan build parameters for current build."""
-        compiler_type = get_compiler_type(compiler)
-        self.current_buildparameters_obj["os"] = buildos
-        self.current_buildparameters_obj["buildtype"] = buildtype
-        self.current_buildparameters_obj["compiler"] = compiler_type
-        self.current_buildparameters_obj["compiler_version"] = compiler
-        self.current_buildparameters_obj["libcxx"] = ""
-        self.current_buildparameters_obj["arch"] = arch
-        self.current_buildparameters_obj["stdver"] = ""
-        self.current_buildparameters_obj["flagcollection"] = ""
-        self.current_buildparameters_obj["library"] = self.libid
-        self.current_buildparameters_obj["library_version"] = self.target_name
-
-    def writeconanscript(self, buildfolder: Path) -> None:
-        """Write Conan export script."""
-        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
-        with open_script(buildfolder / "conanexport.sh") as f:
-            f.write("#!/bin/sh\n\n")
-            f.write(f"conan export-pkg . {self.libid}/{self.target_name} -f {conanparamsstr}\n")
-
-    def writeconanfile(self, buildfolder: Path) -> None:
-        """Write Conan package file."""
-        underscoredlibid = self.libid.replace("-", "_").replace("/", "_").replace(".", "_")
-        with (buildfolder / "conanfile.py").open(mode="w", encoding="utf-8") as f:
-            f.write("from conans import ConanFile\n")
-            f.write(f"class {underscoredlibid}Conan(ConanFile):\n")
-            f.write(f'    name = "{self.libid}"\n')
-            f.write(f'    version = "{self.target_name}"\n')
-            f.write('    settings = "os", "compiler", "build_type", "arch", "stdver", "flagcollection"\n')
-            f.write(f'    description = "{self.buildconfig.description}"\n')
-            f.write(f'    url = "{self.buildconfig.url}"\n')
-            f.write('    license = "None"\n')
-            f.write('    author = "None"\n')
-            f.write("    topics = None\n")
-            f.write("    def package(self):\n")
-            f.write('        self.copy("cache_delta/*", dst=".", keep_path=True)\n')
-            f.write('        self.copy("module_sources/*", dst=".", keep_path=True)\n')
-            f.write('        self.copy("metadata.json", dst=".", keep_path=False)\n')
-
-    def _get_possible_builds(self) -> PossibleBuilds:
-        if self._possible_builds is None:
-            self._possible_builds = fetch_possible_builds(
-                self.libid,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._possible_builds
-
-    def get_conan_hash(self, buildfolder: Path) -> str | None:
-        """Find the conan package_id matching the current build parameters, via the proxy search API."""
-        if self.install_context.dry_run:
-            return None
-        target = build_target_settings(self.current_buildparameters_obj)
-        return find_matching_package_id(self._get_possible_builds(), target)
-
-    def conanproxy_login(self) -> None:
-        """Login to Conan proxy server."""
-        url = f"{CONANSERVER_URL}/login"
-        login_body: dict[str, Any] = defaultdict(lambda: [])
-        login_body["password"] = get_ssm_param("/compiler-explorer/conanpwd")
-        req_data = json.dumps(login_body)
-
-        request = resil_post(self.http_session, url, req_data)
-        if not request.ok:
-            raise RuntimeError(f"Conan login failed: {request.text}")
-
-        response = json.loads(request.content)
-        self.conanserverproxy_token = response["token"]
+    def conan_package_lines(self) -> list[str]:
+        return [
+            'self.copy("cache_delta/*", dst=".", keep_path=True)',
+            'self.copy("module_sources/*", dst=".", keep_path=True)',
+            'self.copy("metadata.json", dst=".", keep_path=False)',
+        ]
 
     def save_build_logging(self, builtok: BuildStatus, logfolder: Path, build_method: str) -> None:
         """Save build status to Conan server."""
-        if builtok == BuildStatus.Failed:
-            url = f"{CONANSERVER_URL}/buildfailed"
-        elif builtok == BuildStatus.Ok:
-            url = f"{CONANSERVER_URL}/buildsuccess"
-        elif builtok == BuildStatus.TimedOut:
-            url = f"{CONANSERVER_URL}/buildfailed"
-        else:
-            return
-
-        # Read build log if exists
-        logging_data = ""
-        log_file = logfolder / "buildlog.txt"
-        if log_file.exists():
-            logging_data = log_file.read_text()
-
-        if builtok == BuildStatus.TimedOut:
-            logging_data += "\n\nBUILD TIMED OUT!!"
-
-        buildparameters_copy = dict(self.current_buildparameters_obj)
-        buildparameters_copy["logging"] = logging_data
-        buildparameters_copy["commithash"] = self.target_name
-
-        if builtok != BuildStatus.Ok:
-            buildparameters_copy["flagcollection"] = build_method
-
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.conanserverproxy_token}",
-        }
-
-        req_data = json.dumps(buildparameters_copy)
-        request = resil_post(self.http_session, url, req_data, headers)
-        if not request.ok:
-            raise PostFailure(f"Post failure for {url}: {request.text}")
-
-        # Failed/TimedOut add a failure row server-side; Ok deletes one. Either way the cache is stale.
-        self._failed_builds = None
-
-    def _get_failed_builds(self) -> FailedBuilds:
-        if self._failed_builds is None:
-            self._failed_builds = fetch_failed_builds(
-                self.libid,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._failed_builds
-
-    def has_failed_before(self, build_method: str) -> bool:
-        """Check if this build has failed before."""
-        params = dict(self.current_buildparameters_obj)
-        params["flagcollection"] = build_method
-        return match_failed_build(self._get_failed_builds(), params, None)
-
-    def _get_annotations_bulk(self) -> AnnotationsBulk:
-        if self._annotations_bulk is None:
-            self._annotations_bulk = fetch_all_annotations(
-                self.libid,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._annotations_bulk
-
-    def get_build_annotations(self, buildfolder: Path) -> dict:
-        """Get build annotations from Conan server."""
-        if str(buildfolder) in self._annotations_cache:
-            return self._annotations_cache[str(buildfolder)]
-
-        conanhash = self.get_conan_hash(buildfolder)
-        if conanhash is None:
-            result: dict = defaultdict(lambda: [])
-            self._annotations_cache[str(buildfolder)] = result
-            return result
-
-        bulk_entry = self._get_annotations_bulk().get(conanhash, {})
-        result = dict(bulk_entry) if bulk_entry else defaultdict(lambda: [])
-        self._annotations_cache[str(buildfolder)] = result
-        return result
-
-    def is_already_uploaded(self, buildfolder: Path) -> bool:
-        """Check if this build was already uploaded."""
-        annotations = self.get_build_annotations(buildfolder)
-        if "commithash" in annotations:
-            return self.target_name == annotations["commithash"]
-        return False
-
-    def set_as_uploaded(self, buildfolder: Path, build_method: str) -> None:
-        """Mark build as uploaded in Conan server."""
-        # We need the conan package_id (a deterministic SHA from compiler+version+libcxx+arch+...)
-        # to PUT annotations against /annotations/{lib}/{ver}/{package_id}. get_conan_hash now
-        # derives the id by querying the server's /search index, which only lists packages
-        # already on the server -- so for a freshly built package, we must upload first.
-        annotations = self.get_build_annotations(buildfolder)
-        if "commithash" not in annotations:
-            self.upload_builds()
-
-        conanhash = self.get_conan_hash(buildfolder)
-        if conanhash is None:
-            raise RuntimeError(f"Error determining conan hash in {buildfolder}")
-
-        self.logger.info("conanhash: %s", conanhash)
-        annotations["commithash"] = self.target_name
-        annotations["build_method"] = build_method
-
-        headers = {
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.conanserverproxy_token}",
-        }
-        url = f"{CONANSERVER_URL}/annotations/{self.libid}/{self.target_name}/{conanhash}"
-
-        request = resil_post(self.http_session, url, json.dumps(annotations), headers)
-        if not request.ok:
-            raise RuntimeError(f"Post failure for {url}: {request.text}")
-
-        # Just wrote a new annotation server-side; bulk cache is stale.
-        self._annotations_bulk = None
+        response = self.post_build_result(builtok, logfolder, failed_flags=build_method)
+        if not response.ok:
+            raise PostFailure(f"Post failure for {response.url}: {response.text}")
 
     def executeconanscript(self, buildfolder: Path) -> BuildStatus:
         """Execute Conan export script."""
         try:
-            if subprocess.call(["./conanexport.sh"], cwd=buildfolder, timeout=BUILD_TIMEOUT) == 0:
+            if self._run_script(self.conan_script_filename, buildfolder, self.build_timeout):
                 self.logger.info("Export successful")
                 return BuildStatus.Ok
             return BuildStatus.Failed
         except subprocess.TimeoutExpired:
             return BuildStatus.TimedOut
-
-    def upload_builds(self) -> None:
-        """Upload cached builds to Conan server."""
-        if self.needs_uploading > 0:
-            if not self.install_context.dry_run:
-                self.logger.info("Uploading cached builds")
-                subprocess.check_call([
-                    "conan",
-                    "upload",
-                    f"{self.libid}/{self.target_name}",
-                    "--all",
-                    "-r=ceserver",
-                    "-c",
-                ])
-                self.logger.debug("Clearing cache to speed up next upload")
-                subprocess.check_call(["conan", "remove", "-f", f"{self.libid}/{self.target_name}"])
-            self.needs_uploading = 0
-            self._possible_builds = None
-
-    def build_cleanup(self, buildfolder: Path) -> None:
-        """Clean up build folder."""
-        if self.install_context.dry_run:
-            self.logger.info("Would remove directory %s but in dry-run mode", buildfolder)
-        else:
-            shutil.rmtree(buildfolder, ignore_errors=True)
-            self.logger.info("Removing %s", buildfolder)
 
     def makebuildfor(
         self,
@@ -591,11 +316,11 @@ require {self.module_path} {self.target_name}
         log_folder.mkdir(exist_ok=True)
 
         # Set Conan parameters
-        self.set_current_conan_build_parameters(buildos, buildtype, compiler, arch)
+        self.setCurrentConanBuildParameters(buildos, buildtype, get_compiler_type(compiler), compiler, "", arch, "", "")
         self.writeconanfile(build_folder)
 
         # Check if already built
-        if not self.forcebuild and self.has_failed_before(build_method):
+        if not self.forcebuild and self.has_failure_record(build_method):
             self.logger.info("Build has failed before, not re-attempting")
             return BuildStatus.Skipped
 
@@ -678,12 +403,8 @@ require {self.module_path} {self.target_name}
         shutil.copytree(pkg_dir, build_folder, dirs_exist_ok=True)
 
         # Export to Conan
-        self.writeconanscript(build_folder)
+        export_status = self.export_package(build_folder, {"build_method": build_method})
         if not self.install_context.dry_run:
-            export_status = self.executeconanscript(build_folder)
-            if export_status == BuildStatus.Ok:
-                self.needs_uploading += 1
-                self.set_as_uploaded(build_folder, build_method)
             self.save_build_logging(export_status, log_folder, build_method)
 
             if export_status != BuildStatus.Ok:
