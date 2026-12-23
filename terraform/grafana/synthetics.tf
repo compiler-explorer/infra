@@ -8,11 +8,6 @@ locals {
   probes = data.grafana_synthetic_monitoring_probes.all.probes
 }
 
-import {
-  to = grafana_synthetic_monitoring_check.homepage
-  id = "761"
-}
-
 resource "grafana_synthetic_monitoring_check" "homepage" {
   job       = "godbolt.org"
   target    = "https://godbolt.org/"
@@ -48,11 +43,6 @@ resource "grafana_synthetic_monitoring_check_alerts" "homepage" {
   }]
 }
 
-import {
-  to = grafana_synthetic_monitoring_check.compilers_api
-  id = "1563622"
-}
-
 resource "grafana_synthetic_monitoring_check" "compilers_api" {
   job       = "godbolt.org/api/compilers"
   target    = "https://www.godbolt.org/api/compilers"
@@ -77,11 +67,6 @@ resource "grafana_synthetic_monitoring_check_alerts" "compilers_api" {
   }]
 }
 
-import {
-  to = grafana_synthetic_monitoring_check.conan
-  id = "1729946"
-}
-
 # Only covers the public pages, which CloudFront serves from S3. The conan server
 # itself is private, and the ConanUnhealthy CloudWatch alarm watches it.
 resource "grafana_synthetic_monitoring_check" "conan" {
@@ -93,11 +78,6 @@ resource "grafana_synthetic_monitoring_check" "conan" {
   settings {
     http {}
   }
-}
-
-import {
-  to = grafana_synthetic_monitoring_check_alerts.conan
-  id = "1729946"
 }
 
 resource "grafana_synthetic_monitoring_check_alerts" "conan" {
