@@ -57,7 +57,7 @@ resource "aws_instance" "ConanNode" {
   monitoring                  = false
   key_name                    = "mattgodbolt"
   subnet_id                   = local.admin_subnet
-  vpc_security_group_ids      = [aws_security_group.CompilerExplorer.id]
+  vpc_security_group_ids      = [aws_security_group.Conan.id]
   associate_public_ip_address = true
   source_dest_check           = false
 

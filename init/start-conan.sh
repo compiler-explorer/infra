@@ -4,6 +4,8 @@ set -ex
 
 export CE_USER=ce
 export PATH=$PATH:/home/ubuntu/node/bin
+# Configuration and plugin directory, both root-owned (setup-conan.sh). The data volume holds packages only.
+export CONAN_SERVER_HOME=/opt/ce-conan-home
 
 cd /home/ubuntu/ceconan/conanproxy
 git pull
@@ -16,17 +18,18 @@ CESECRET=$(aws ssm get-parameter --name /compiler-explorer/conanproxysecret | jq
 CEPASSWORD=$(aws ssm get-parameter --name /compiler-explorer/conanpwd | jq -r .Parameter.Value)
 export CESECRET
 export CEPASSWORD
-# The conan server's own login and signing secrets live in server.conf on the data volume, which outlives
-# the instance. Bring its password in line with the parameter store, and renew the signing secrets, at every start.
-# -I keeps python from loading anything out of the ce user's home (user site-packages, PYTHON* variables).
-runuser -u "${CE_USER}" -- python3 -I /home/ubuntu/infra/init/sync-conan-server-conf.py "/home/${CE_USER}/.conan_server/server.conf"
+# The conan server's configuration is written fresh at every start, into a root-owned directory:
+# password from the parameter store, new signing secrets. The service user can read it, not change it.
+python3 -I /home/ubuntu/infra/init/sync-conan-server-conf.py "${CONAN_SERVER_HOME}/server.conf"
 set -x
 
 # Root-owned venv from setup-conan.sh. No fallback to a copy under the ce user's home: the server
 # must not run code that the server's own user can write.
 GUNICORN=/opt/ce-conan-venv/bin/gunicorn
 
-sudo -u ce -H "${GUNICORN}" -b 127.0.0.1:9300 -w 4 -t 300 conans.server.server_launcher:app &
+# conan_guard wraps the stock conan app (init/conan_guard.py, installed root-owned by setup-conan.sh).
+sudo -u ce -H env CONAN_SERVER_HOME="${CONAN_SERVER_HOME}" "${GUNICORN}" -b 127.0.0.1:9300 -w 4 -t 300 \
+    --pythonpath /opt/ce-conan-guard conan_guard:app &
 
 # runuser, not sudo: sudo writes the values of --preserve-env variables to the system log.
 # It keeps the environment (so the secrets, NODE_ENV and PATH carry over) and sets HOME for the user.
