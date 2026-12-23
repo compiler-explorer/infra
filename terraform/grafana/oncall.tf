@@ -76,24 +76,3 @@ resource "aws_sns_topic_subscription" "alerts_to_oncall" {
   protocol  = "https"
   endpoint  = grafana_oncall_integration.sns.link
 }
-
-# These bring what was first set up by hand into state. Remove once applied.
-import {
-  to = grafana_oncall_escalation_chain.admins
-  id = "FZFWAKHRYJGHE"
-}
-
-import {
-  to = grafana_oncall_escalation.notify_admins
-  id = "EHDPN5LME5L9U"
-}
-
-import {
-  to = grafana_oncall_integration.sns
-  id = "CVR343NBF96ZU"
-}
-
-import {
-  to = aws_sns_topic_subscription.alerts_to_oncall
-  id = "${data.aws_sns_topic.alert.arn}:e7c46e71-f234-42c8-b432-70f018bc1764"
-}

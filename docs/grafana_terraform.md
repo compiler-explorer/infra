@@ -44,9 +44,8 @@ separate and never needs Grafana credentials.
 The provider reads a token for the `terraform-infra` service account (basic
 role Editor) from SSM `/admin/grafanaTerraformToken`, so anyone with AWS
 credentials can plan and apply. The token lands in the grafana state file,
-same exposure as other secrets in the AWS state. Current token expires
-**2026-12-31**; rotate by creating a new service-account token and
-`aws ssm put-parameter --overwrite`, and update this date.
+same exposure as other secrets in the AWS state. Rotate by creating
+a new service-account token and `aws ssm put-parameter --overwrite`.
 
 Synthetic monitoring uses a separate access token, read from SSM
 `/admin/grafanaSyntheticsToken`. Create one in Grafana under Testing & synthetics,
