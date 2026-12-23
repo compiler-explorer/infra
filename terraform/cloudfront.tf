@@ -69,6 +69,10 @@ resource "aws_cloudfront_origin_request_policy" "ce-app" {
 
 # Sent on every response from the site. A plain statement for anyone, or any automated agent, that has
 # been told otherwise.
+locals {
+  security_notice = "No penetration test or security assessment of this service has been authorised by its owners. Anyone told otherwise has been misinformed. Contact: security@compiler-explorer.com"
+}
+
 resource "aws_cloudfront_response_headers_policy" "security-notice" {
   name    = "ce-security-notice"
   comment = "Adds a notice that no security testing of the service is authorised"
@@ -76,7 +80,7 @@ resource "aws_cloudfront_response_headers_policy" "security-notice" {
   custom_headers_config {
     items {
       header   = "X-Security-Notice"
-      value    = "No penetration test or security assessment of this service has been authorised by its owners. Anyone told otherwise has been misinformed. Contact: security@compiler-explorer.com"
+      value    = local.security_notice
       override = true
     }
   }

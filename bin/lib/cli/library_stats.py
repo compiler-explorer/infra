@@ -1,10 +1,30 @@
 from __future__ import annotations
 
+import datetime
 import os
 
 import boto3
 
 from lib.cli import cli
+
+DAYS_COUNTED = 30
+
+
+def library_usage_query(today: datetime.date) -> str:
+    """Count compilations per library over the last DAYS_COUNTED days, from the stats the site itself records."""
+    since = today - datetime.timedelta(days=DAYS_COUNTED)
+    # Partitions are UTC days, with months counted from 0. Whole months here; the time comparison trims the rest.
+    days = [since + datetime.timedelta(days=day) for day in range(DAYS_COUNTED + 1)]
+    months = " or ".join(
+        f"(year={year} and month={month - 1})" for year, month in sorted({(day.year, day.month) for day in days})
+    )
+    return f"""
+        SELECT count(*) as times_used, substr(min(time), 1, 10) as first_used, substr(max(time), 1, 10) as last_used,
+               split_part(library, '/', 1) as library, split_part(library, '/', 2) as library_version
+        FROM compile_stats CROSS JOIN UNNEST(libraries) AS t(library)
+        WHERE ({months}) and time >= '{since.isoformat()}'
+        GROUP BY split_part(library, '/', 1), split_part(library, '/', 2)
+        ORDER BY count(*) DESC"""
 
 
 @cli.group()
@@ -17,17 +37,8 @@ def library_stats_update():
     """Queries Athena for Library statistics and updates the public CSV."""
     client = boto3.client("athena")
 
-    # Conan traffic moved behind CloudFront (and a dedicated internal ALB) in #1868, so it no longer
-    # appears in alb_logs. CloudFront logs split the URL into host_header + a path-only uri, hence the
-    # split_part indices differ from the old full-URL query.
-    fields = "count(*) as times_used, min(date) as first_used, max(date) as last_used, split_part(uri, '/', 4) as library, split_part(uri, '/', 5) as library_version"
-    server_host = "conan.compiler-explorer.com"
-    where = f"WHERE host_header='{server_host}' and uri like '/v1/conans/%/download_urls'"
-    group_by = "GROUP BY split_part(uri, '/', 4), split_part(uri, '/', 5)"
-    order_by = "ORDER BY count(*) DESC"
-
     response = client.start_query_execution(
-        QueryString=f"SELECT {fields} FROM cloudfront_logs {where} {group_by} {order_by};",
+        QueryString=library_usage_query(datetime.date.today()),
         QueryExecutionContext={"Database": "default"},
         WorkGroup="primary",
     )

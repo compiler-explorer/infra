@@ -517,6 +517,12 @@ serde:
   type: cratesio
 ```
 
+Crates are built with `--all-features`, falling back to the default features if
+that fails. When a feature needs something the compile environment lacks (such as
+`pyarrow`, which links against libpython), list the features to build instead in
+`cargo_features`. They are added to the crate's default features and must exist
+in every target version.
+
 ### Fortran Libraries
 
 All Fortran libraries use `type: github` and `build_type: fpm`. All require
@@ -661,6 +667,11 @@ than the current one, so a nightly library, which gets a new commit most days,
 retries each failing compiler about once a week rather than every night. A
 library that changes less often than that retries at its next commit.
 
+A retry that fails again is logged and counted as skipped, not failed, so a known
+failure doesn't fail the run again. A build forced with `--force` or `--buildfor`
+always counts its failures. Debug and Release builds share one record, so if the
+Debug retry succeeds, a Release failure after it counts as new.
+
 To manually clear failure records and force a retry, use `ce_install build-status`:
 
 ```bash
@@ -703,7 +714,7 @@ Properties support Jinja2-style `{{variable}}` expansion. Common variables:
 |---|---|
 | `bin/yaml/libraries.yaml` | All library definitions |
 | `bin/lib/library_build_config.py` | `LibraryBuildConfig` -- parses and validates build properties |
-| `bin/lib/library_builder.py` | C++ builder (cmake/make) |
+| `bin/lib/library_builder.py` | C++ builder (cmake/make), and the base class of all the builders |
 | `bin/lib/rust_library_builder.py` | Rust builder (cargo) |
 | `bin/lib/fortran_library_builder.py` | Fortran builder (fpm) |
 | `bin/lib/go_library_builder.py` | Go builder (GOCACHE delta capture) |

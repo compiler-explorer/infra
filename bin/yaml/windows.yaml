@@ -23,6 +23,8 @@ windows:
             depends:
               - windows/c++/x86/mingw-w64 14.3.0posix-12.0.0-ucrt-r1
             check_file: "x86_64-w64-mingw32/bin/libwinpthread-1.dll"
+            after_stage_script:
+              - cp "%DEP0%"/x86_64-w64-mingw32/bin/{ld.exe,ld.bfd.exe,*.dll} x86_64-w64-mingw32/bin/
             after_stage_script_pwsh:
               - $ErrorActionPreference = 'Stop'
               - Copy-Item -Force -Path "%DEP0%/x86_64-w64-mingw32/bin/ld.exe", "%DEP0%/x86_64-w64-mingw32/bin/ld.bfd.exe", "%DEP0%/x86_64-w64-mingw32/bin/*.dll" -Destination x86_64-w64-mingw32/bin
