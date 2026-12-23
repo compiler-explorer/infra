@@ -291,21 +291,7 @@ class Installable:
         if not self.build_config.build_type:
             raise RuntimeError("No build_type")
 
-        if self.build_config.build_type in ["cmake", "make"]:
-            sourcefolder = os.path.join(self.install_context.destination, self.install_path)
-            cppbuilder = LibraryBuilder(
-                _LOGGER,
-                self.language,
-                self.library_name,
-                self.target_name,
-                sourcefolder,
-                self.install_context,
-                self.build_config,
-                popular_compilers_only,
-                platform,
-            )
-            return cppbuilder.makebuild(buildfor)
-        elif (
+        if self.build_config.build_type in ["cmake", "make"] or (
             self.build_config.build_type == "none"
             and self.build_config.lib_type == "headeronly"
             and platform == LibraryPlatform.Windows

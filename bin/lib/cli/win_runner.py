@@ -98,8 +98,12 @@ def check_discovery_json_contents(contents: str) -> None:
     except json.JSONDecodeError as e:
         raise RuntimeError(f"Discovery json is not valid json: {e}") from e
 
+    # Builds made before Compiler Explorer wrote repeated values once have a bare list of compilers.
+    if isinstance(compilers, dict):
+        compilers = compilers.get("compilers")
+
     if not isinstance(compilers, list):
-        raise RuntimeError(f"Discovery json is a {type(compilers).__name__}, expected a list")
+        raise RuntimeError("Discovery json does not have a list of compilers")
 
     num_compilers = len(compilers)
     if num_compilers < MIN_EXPECTED_COMPILERS:

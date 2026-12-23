@@ -47,8 +47,7 @@ Unset the property and nothing is routed.
   startup SSM parameters, plus Session Manager, the CloudWatch agent and the usual boot-time S3
   reads. Hosts use their own `profile-worker-sg` security group, with SSH only from admin.
 - `site-profileprod.sh` / `site-profilestaging.sh` source `site-profile-common.sh`, which copies `perf`
-  to `/var/lib/ce-perf` with `cap_perfmon`, group `ce`, copies the tracefs files perf needs, and adds
-  `ubuntu` to that group. `perf_event_paranoid` stays at 4.
+  to `/var/lib/ce-perf` with `cap_perfmon`, group `ce`, and adds `ubuntu` to that group. `perf_event_paranoid` stays at 4.
 - Hardware counters are matched to benchmarks by the times at which Google Benchmark's timer ran. The library
   doesn't report those, so `after_stage_script` in `libraries.yaml` patches it to add them to its JSON output
   (`bin/resources/googlebenchmark_ce_timed_stretches*`). A version without the patch has no hardware counters.

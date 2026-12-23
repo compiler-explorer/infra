@@ -18,7 +18,6 @@ from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     BuildStatus,
     LibraryBuilder,
-    build_timeout,
     cmake_find_root_args,
     cmake_system_name,
     compiler_sysroot,
@@ -1505,7 +1504,7 @@ def test_execute_build_script_success(mock_subprocess, requests_mock):
     result = builder.executebuildscript("/tmp/buildfolder")
 
     assert result == BuildStatus.Ok
-    mock_subprocess.assert_called_once_with(["./cebuild.sh"], cwd="/tmp/buildfolder", timeout=build_timeout)
+    mock_subprocess.assert_called_once_with(["./cebuild.sh"], cwd="/tmp/buildfolder", timeout=builder.build_timeout)
 
 
 @patch("subprocess.call")
@@ -1668,6 +1667,34 @@ def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
     assert builder.does_compiler_support(exe, "gcc", "x86", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "x86_64", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "arm64", "", "") is False
+
+
+def test_get_commit_hash_with_git(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(logger, "cpp", "testlib", "2.0.0", "/tmp/source", install_context, build_config, False)
+
+    with patch("os.path.exists", return_value=True):
+        with patch("subprocess.check_output") as mock_subprocess:
+            mock_subprocess.return_value = b"abc1234 Latest commit\n"
+
+            result = builder.get_commit_hash()
+
+            assert result == "abc1234"
+
+
+def test_get_commit_hash_without_git(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(logger, "cpp", "testlib", "2.0.0", "/tmp/source", install_context, build_config, False)
+
+    with patch("os.path.exists", return_value=False):
+        result = builder.get_commit_hash()
+        assert result == "2.0.0"  # target_name
 
 
 def test_script_env_linux(requests_mock):
@@ -1928,6 +1955,53 @@ def test_has_failed_before_no_records_returns_false(requests_mock):
     assert builder.has_failed_before() is False
 
 
+@pytest.mark.parametrize(
+    "records, forcebuild, build_status, expected",
+    [
+        ([_failed_record(commithash="prev")], False, BuildStatus.Failed, BuildStatus.Skipped),
+        ([_failed_record(commithash="prev")], False, BuildStatus.TimedOut, BuildStatus.Skipped),
+        ([_failed_record(commithash="prev")], True, BuildStatus.Failed, BuildStatus.Failed),
+        ([_failed_record(commithash="prev", compiler_version="other")], False, BuildStatus.Failed, BuildStatus.Failed),
+        ([], False, BuildStatus.TimedOut, BuildStatus.TimedOut),
+    ],
+)
+def test_only_new_failures_count_as_failed(requests_mock, tmp_path, records, forcebuild, build_status, expected):
+    builder = _make_builder_with_params(requests_mock)
+    builder.current_commit_hash = "abc123"
+    builder.forcebuild = forcebuild
+    requests_mock.get(_FAILED_URL, json=records)
+    # Reporting a failure adds a record, which must not make this same failure look like a retry.
+    record_failure = mock.Mock(side_effect=lambda *_: setattr(builder, "_failed_builds", [_failed_record()]))
+    with (
+        patch.object(builder, "writebuildscript"),
+        patch.object(builder, "writeconanfile"),
+        patch.object(builder, "is_already_uploaded", return_value=False),
+        patch.object(builder, "conanproxy_login"),
+        patch.object(builder, "executebuildscript", return_value=build_status),
+        patch.object(builder, "save_build_logging", record_failure),
+        patch("lib.library_builder.shutil.copytree"),
+    ):
+        status = builder.makebuildfor(
+            "g141",
+            "",
+            "/opt/gcc/bin/g++",
+            "",
+            "/opt/gcc",
+            "Linux",
+            "Debug",
+            "x86_64",
+            "",
+            "",
+            [""],
+            "",
+            mock.Mock(path=tmp_path),
+            {},
+            1,
+        )
+    assert status == expected
+    assert record_failure.call_args.args[0] == build_status
+
+
 # Direct unit tests for fetch_all_annotations.
 
 _ANNOTATIONS_BULK_URL = "https://conan.compiler-explorer.com/annotations/testlib/1.0.0"
@@ -2101,6 +2175,12 @@ def test_read_log_tail_cuts_large_logs_to_their_tail(tmp_path):
     assert read_log_tail(str(log), 15) == f"[{log}: first 1000 bytes cut]\nerror: the end\n"
 
 
+def test_read_log_tail_replaces_invalid_utf8(tmp_path):
+    log = tmp_path / "log.txt"
+    log.write_bytes(b"caf\xf3 error\n")
+    assert read_log_tail(str(log), 100) == "caf\ufffd error\n"
+
+
 def _write_cross_buildscript(tmp_path, requests_mock, *, target, sysroot, options=""):
     with (
         mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value=target),
@@ -2148,9 +2228,3 @@ def test_writebuildscript_native_build_searches_the_host(tmp_path, requests_mock
     script = _write_cross_buildscript(tmp_path, requests_mock, target="x86_64-linux-gnu", sysroot="/sysroot")
     assert "CMAKE_FIND_ROOT_PATH" not in script
     assert "PKG_CONFIG" not in script
-
-
-def test_read_log_tail_replaces_invalid_utf8(tmp_path):
-    log = tmp_path / "log.txt"
-    log.write_bytes(b"caf\xf3 error\n")
-    assert read_log_tail(str(log), 100) == "caf\ufffd error\n"

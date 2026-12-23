@@ -34,8 +34,13 @@ def test_check_discovery_json_rejects_invalid_json():
         check_discovery_json_contents("{definitely not json")
 
 
+def test_check_discovery_json_accepts_compilers_with_shared_values():
+    compilers = json.loads(make_compilers(MIN_EXPECTED_COMPILERS))
+    check_discovery_json_contents(json.dumps({"compilers": compilers, "sharedValues": []}))
+
+
 def test_check_discovery_json_rejects_non_list():
-    with pytest.raises(RuntimeError, match="expected a list"):
+    with pytest.raises(RuntimeError, match="does not have a list of compilers"):
         check_discovery_json_contents('{"id": "gcc"}')
 
 

@@ -126,7 +126,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "compiler-explorer-logs" {
       cloudfront     = "cloudfront"
       quick-bench    = "cloudfront-quick-bench"
       elb            = "elb"
-      elb-internal   = "elb-internal"
+      elb-internal   = "elb-internal" # No longer written: can go once the last ones have expired
       s3-access      = "s3-access"
       athena-results = "athena-results"
     }
@@ -220,12 +220,9 @@ data "aws_iam_policy_document" "compiler-explorer-logs-s3-policy" {
       identifiers = ["arn:aws:iam::127311923021:root"]
       type        = "AWS"
     }
-    sid     = "Allow ELB to write logs"
-    actions = ["s3:PutObject"]
-    resources = [
-      "${aws_s3_bucket.compiler-explorer-logs.arn}/elb/*",
-      "${aws_s3_bucket.compiler-explorer-logs.arn}/elb-internal/*"
-    ]
+    sid       = "Allow ELB to write logs"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.compiler-explorer-logs.arn}/elb/*"]
   }
   statement {
     principals {
