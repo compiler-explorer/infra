@@ -530,6 +530,10 @@ class FortranLibraryBuilder:
             functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
         )
 
+    def has_failure_record(self) -> bool:
+        """Whether this combination's last build failed, on whichever commit that was."""
+        return match_failed_build(self._get_failed_builds(), self.current_buildparameters_obj, None)
+
     def is_already_uploaded(self, buildfolder):
         annotations = self.get_build_annotations(buildfolder)
 
@@ -620,6 +624,7 @@ class FortranLibraryBuilder:
         if not self.forcebuild and self.has_failed_before():
             self.logger.info("Build has failed before, not re-attempting")
             return BuildStatus.Skipped
+        is_retry = not self.forcebuild and self.has_failure_record()
 
         if self.is_already_uploaded(build_folder):
             self.logger.info("Build already uploaded")
@@ -647,6 +652,11 @@ class FortranLibraryBuilder:
         if build_status == BuildStatus.Ok:
             if self.buildconfig.build_type == "fpm":
                 self.build_cleanup(build_folder)
+
+        if is_retry and build_status in (BuildStatus.Failed, BuildStatus.TimedOut):
+            # The run that first recorded this failure reported it. Only new failures should fail a run.
+            self.logger.info("Build failed again, as it did on an earlier commit: counting it as skipped")
+            return BuildStatus.Skipped
 
         return build_status
 

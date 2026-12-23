@@ -661,6 +661,11 @@ than the current one, so a nightly library, which gets a new commit most days,
 retries each failing compiler about once a week rather than every night. A
 library that changes less often than that retries at its next commit.
 
+A retry that fails again is logged and counted as skipped, not failed, so a known
+failure doesn't fail the run again. A build forced with `--force` or `--buildfor`
+always counts its failures. Debug and Release builds share one record, so if the
+Debug retry succeeds, a Release failure after it counts as new.
+
 To manually clear failure records and force a retry, use `ce_install build-status`:
 
 ```bash
