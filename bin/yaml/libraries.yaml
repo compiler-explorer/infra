@@ -2011,6 +2011,34 @@ libraries:
         make_utility: ninja
         method: nightlyclone
         repo: google/benchmark
+        skip_compilers:
+        # trunk needs C++17 and <string_view>: these use a libstdc++ older than GCC 7's.
+        - g481
+        - g485
+        - g492
+        - g510
+        - g540
+        - g550
+        - g6
+        - g63
+        - clang390
+        # Bare metal: these have no threads, and the ARM ones can't link a program at all.
+        - arduinouno189
+        - armug1520
+        - armug1610
+        - armug1620
+        - avrg920
+        - avrg1620
+        - shg1610
+        # EDG's GCC mode rejects the -std=gnu++17 CMake passes, and its default mode can't compile <pthread.h>.
+        - edg-6_5-default-13
+        - edg-6_9-default-16
+        - edg-6_9-gcc-16
+        - edg-7_0-default-16
+        - edg-7_0-gcc-16
+        - edg-experimental-reflection
+        - edg-trunk-default
+        - edg-trunk-gcc
         subdir: google-benchmark
         targets:
         - after_stage_script:
