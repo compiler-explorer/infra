@@ -9,7 +9,14 @@ from unittest.mock import MagicMock
 
 import pytest
 from lib.config import Config
-from lib.installation_context import ChecksumMismatch, FetchFailure, InstallationContext, fix_permissions, parse_sha256
+from lib.installation_context import (
+    ChecksumMismatch,
+    FetchFailure,
+    InstallationContext,
+    fix_permissions,
+    is_windows,
+    parse_sha256,
+)
 from lib.library_platform import LibraryPlatform
 
 
@@ -191,3 +198,12 @@ def test_parse_sha256_passes_through_none():
 def test_parse_sha256_rejects_malformed_digests(value):
     with pytest.raises(ValueError, match="expected 64 hex digits"):
         parse_sha256(value)
+
+
+@pytest.mark.skipif(is_windows(), reason="runs a bash script")
+def test_run_script_uses_bash_when_installing_windows_compilers_from_linux(tmp_path):
+    context = make_context("compiler-explorer", "opt")
+    context.platform = LibraryPlatform.Windows
+    context.dry_run = False
+    context.run_script(MagicMock(path=tmp_path), tmp_path, ["touch {one,two}.dll"])
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["one.dll", "two.dll"]
