@@ -262,7 +262,7 @@ class TestGetLinkProps:
         assert self.link_props(linux_props) == "libs.foo.staticliblink=gtest:gmock\nlibs.foo.dependencies=z\n"
 
     def test_writes_nothing_when_only_system_libraries_are_listed(self):
-        assert self.link_props({"staticliblink": ["pthread"]}) == ""
+        assert not self.link_props({"staticliblink": ["pthread"]})
 
     def test_qt_links_to_debug_libraries(self):
         assert self.link_props({"liblink": ["Qt6Core"]}, "libs.qt") == "libs.qt.liblink=Qt6Cored\n"
