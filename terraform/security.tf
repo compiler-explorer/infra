@@ -62,16 +62,6 @@ resource "aws_security_group_rule" "CE_HttpFromAdminNode" {
   description              = "Allow HTTP access from admin node for health checks"
 }
 
-resource "aws_security_group_rule" "CE_ConanHttpFromAlb" {
-  security_group_id        = aws_security_group.CompilerExplorer.id
-  type                     = "ingress"
-  from_port                = 1080
-  to_port                  = 1080
-  source_security_group_id = aws_security_group.InternalServicesAlb.id
-  protocol                 = "tcp"
-  description              = "Allow HTTP access from the internal services ALB"
-}
-
 resource "aws_security_group_rule" "CE_HttpsFromAlb" {
   security_group_id        = aws_security_group.CompilerExplorer.id
   type                     = "ingress"
@@ -80,16 +70,6 @@ resource "aws_security_group_rule" "CE_HttpsFromAlb" {
   source_security_group_id = aws_security_group.CompilerExplorerAlb.id
   protocol                 = "tcp"
   description              = "Allow HTTPS access from the ALB"
-}
-
-resource "aws_security_group_rule" "CE_ConanHttpsFromAlb" {
-  security_group_id        = aws_security_group.CompilerExplorer.id
-  type                     = "ingress"
-  from_port                = 1443
-  to_port                  = 1443
-  source_security_group_id = aws_security_group.InternalServicesAlb.id
-  protocol                 = "tcp"
-  description              = "Allow HTTPS access from the internal services ALB"
 }
 
 resource "aws_security_group" "CompilerExplorerAlb" {
@@ -132,31 +112,21 @@ resource "aws_security_group_rule" "ALB_EgressToAnywhere" {
   description       = "Allow egress to anywhere"
 }
 
-# TODO: Consider restricting these ports to CloudFront IP ranges only for better security.
-# Can use AWS managed prefix list: prefix_list_ids = ["pl-3b927c52"] instead of cidr_blocks.
-# Ports 1080/1443 are only used by conan via CloudFront, so there's no legitimate direct access.
-# Check with CE team before tightening to ensure no one is using direct ALB access for debugging.
-
-resource "aws_security_group_rule" "InternalALB_ConanHttpsFromAnywhere" {
-  security_group_id = aws_security_group.InternalServicesAlb.id
-  type              = "ingress"
-  from_port         = 1443
-  to_port           = 1443
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
-  protocol          = "tcp"
-  description       = "Allow HTTPS access from anywhere (port 1443 for conan)"
+# Conan is served through CloudFront only, so the load balancer takes connections from CloudFront's
+# origin-facing addresses and nowhere else. One rule over the port range: the prefix list counts as
+# 55 entries against the 60-rule limit of a security group.
+data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
 }
 
-resource "aws_security_group_rule" "InternalALB_ConanHttpFromAnywhere" {
+resource "aws_security_group_rule" "InternalALB_ConanFromCloudFront" {
   security_group_id = aws_security_group.InternalServicesAlb.id
   type              = "ingress"
   from_port         = 1080
-  to_port           = 1080
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
+  to_port           = 1443
+  prefix_list_ids   = [data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id]
   protocol          = "tcp"
-  description       = "Allow HTTP access from anywhere (port 1080 for conan)"
+  description       = "Conan (1080, 1443) from CloudFront only"
 }
 
 resource "aws_security_group_rule" "InternalALB_EgressToAnywhere" {
@@ -178,6 +148,49 @@ resource "aws_security_group_rule" "ALB_IngressFromCE" {
   source_security_group_id = aws_security_group.CompilerExplorer.id
   protocol                 = "tcp"
   description              = "Allow ingress from CE nodes"
+}
+
+# The conan server has its own group. It needs the load balancer in and ssh from the admin node; being
+# outside the compile nodes' group also means the file servers that admit compile nodes do not admit it.
+resource "aws_security_group" "Conan" {
+  vpc_id      = module.ce_network.vpc.id
+  name        = "Conan"
+  description = "Conan server"
+  tags = {
+    Name = "Conan"
+  }
+}
+
+resource "aws_security_group_rule" "Conan_HttpFromAlb" {
+  security_group_id        = aws_security_group.Conan.id
+  type                     = "ingress"
+  from_port                = 1080
+  to_port                  = 1080
+  source_security_group_id = aws_security_group.InternalServicesAlb.id
+  protocol                 = "tcp"
+  description              = "Conan proxy from the internal services ALB"
+}
+
+resource "aws_security_group_rule" "Conan_SshFromAdminNode" {
+  security_group_id        = aws_security_group.Conan.id
+  type                     = "ingress"
+  from_port                = 22
+  to_port                  = 22
+  source_security_group_id = aws_security_group.AdminNode.id
+  protocol                 = "tcp"
+  description              = "Allow SSH access from the admin node only"
+}
+
+# git pull, npm, the parameter store, log shipping and time sync.
+resource "aws_security_group_rule" "Conan_EgressToAll" {
+  security_group_id = aws_security_group.Conan.id
+  type              = "egress"
+  from_port         = 0
+  to_port           = 65535
+  cidr_blocks       = ["0.0.0.0/0"]
+  ipv6_cidr_blocks  = ["::/0"]
+  protocol          = "-1"
+  description       = "Outbound access"
 }
 
 resource "aws_security_group" "AdminNode" {

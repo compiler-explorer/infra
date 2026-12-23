@@ -105,6 +105,25 @@ if (cd / && sudo -u ${CE_USER} find "${CONAN_VENV}" -writable -print -quit) | gr
 fi
 (cd / && sudo -u ${CE_USER} "${CONAN_VENV}/bin/gunicorn" --version)
 
+# The server's configuration and plugin directory live here, not on the data volume: the server loads
+# code from the plugin directory and takes its users and permissions from the configuration, so the
+# service user gets to read them and nothing more. start-conan.sh writes server.conf at each start.
+# version.txt is what the server would otherwise try to create on first run.
+CONAN_HOME=/opt/ce-conan-home
+mkdir -p "${CONAN_HOME}/plugins/authenticator" "${CONAN_HOME}/plugins/authorizer"
+echo -n "1.66.0" >"${CONAN_HOME}/version.txt"
+chown -R root:${CE_USER} "${CONAN_HOME}"
+chmod -R u=rwX,g=rX,o= "${CONAN_HOME}"
+# The request-path check the server runs behind (see init/conan_guard.py).
+mkdir -p /opt/ce-conan-guard
+cp "${DIR}/init/conan_guard.py" /opt/ce-conan-guard/
+chown -R root:root /opt/ce-conan-guard
+chmod -R go-w /opt/ce-conan-guard
+if (cd / && sudo -u ${CE_USER} find "${CONAN_HOME}" /opt/ce-conan-guard -writable -print -quit) | grep -q .; then
+    echo "conan configuration or guard is writable by ${CE_USER}" >&2
+    exit 1
+fi
+
 # Make /home/ubuntu world-traversable so the ce user can reach conanproxy and
 # the node binary at runtime. Noble defaults adduser HOME_MODE to 0750; bionic
 # was 0755, which is what start-conan.sh's `sudo -u ce -H /home/ubuntu/...`
