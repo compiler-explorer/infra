@@ -6,10 +6,10 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from lib import library_builder
 from lib.go_library_builder import (
     BuildStatus,
     GoLibraryBuilder,
-    clear_properties_cache,
     get_build_method,
     get_compiler_type,
 )
@@ -19,9 +19,9 @@ from lib.library_build_config import LibraryBuildConfig
 @pytest.fixture(autouse=True)
 def clear_props_cache():
     """Clear the properties cache before each test."""
-    clear_properties_cache()
+    library_builder._propsandlibs.clear()
     yield
-    clear_properties_cache()
+    library_builder._propsandlibs.clear()
 
 
 def create_go_test_build_config():
@@ -68,7 +68,7 @@ class TestCompilerTypeHelpers:
 class TestGoLibraryBuilderInit:
     """Tests for GoLibraryBuilder initialization."""
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_init_basic(self, mock_get_props):
         """Test basic initialization."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -90,7 +90,7 @@ class TestGoLibraryBuilderInit:
         assert builder.module_path == "github.com/google/uuid"
         assert builder.language == "go"
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_init_import_path_defaults_to_module_path(self, mock_get_props):
         """Test that import_path defaults to module_path when not specified."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -109,7 +109,7 @@ class TestGoLibraryBuilderInit:
 
         assert builder.import_path == builder.module_path
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_init_import_path_custom(self, mock_get_props):
         """Test that import_path can be set to a subpackage for modules with main root."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -134,7 +134,7 @@ class TestGoLibraryBuilderInit:
         assert builder.module_path == "google.golang.org/protobuf"
         assert builder.import_path == "google.golang.org/protobuf/proto"
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_init_missing_module_raises(self, mock_get_props):
         """Test that missing module config raises error."""
         mock_get_props.return_value = ({}, {})
@@ -157,7 +157,7 @@ class TestGoLibraryBuilderInit:
 class TestGoLibraryBuilderHelpers:
     """Tests for helper methods."""
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_get_go_binary(self, mock_get_props):
         """Test getting Go binary path."""
         mock_get_props.return_value = (
@@ -180,7 +180,7 @@ class TestGoLibraryBuilderHelpers:
         binary = builder._get_go_binary("gl1238")
         assert binary == Path("/opt/compiler-explorer/golang-1.23.8/go/bin/go")
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_get_goroot(self, mock_get_props):
         """Test getting GOROOT path."""
         mock_get_props.return_value = (
@@ -203,7 +203,7 @@ class TestGoLibraryBuilderHelpers:
         goroot = builder._get_goroot("gl1238")
         assert goroot == Path("/opt/compiler-explorer/golang-1.23.8/go")
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_makebuildhash(self, mock_get_props):
         """Test build hash generation."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -235,7 +235,7 @@ class TestGoLibraryBuilderHelpers:
 class TestGoLibraryBuilderConanHelpers:
     """Tests for Conan-related helper methods."""
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_set_conan_build_parameters(self, mock_get_props):
         """Test setting Conan build parameters."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -252,7 +252,7 @@ class TestGoLibraryBuilderConanHelpers:
             buildconfig=buildconfig,
         )
 
-        builder.set_current_conan_build_parameters("Linux", "Debug", "gl1238", "x86_64")
+        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
 
         assert builder.current_buildparameters_obj["os"] == "Linux"
         assert builder.current_buildparameters_obj["buildtype"] == "Debug"
@@ -261,7 +261,7 @@ class TestGoLibraryBuilderConanHelpers:
         assert builder.current_buildparameters_obj["library"] == "go_uuid"
         assert builder.current_buildparameters_obj["library_version"] == "v1.6.0"
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_writeconanfile(self, mock_get_props, tmp_path):
         """Test writing Conan package file."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -287,7 +287,7 @@ class TestGoLibraryBuilderConanHelpers:
         assert 'name = "go_uuid"' in content
         assert 'version = "v1.6.0"' in content
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_get_conan_hash_via_search(self, mock_get_props, requests_mock):
         """get_conan_hash should match the search response settings rather than shelling out."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -304,7 +304,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.set_current_conan_build_parameters("Linux", "Debug", "gl1238", "x86_64")
+        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
 
         requests_mock.get(
             "https://conan.compiler-explorer.com/v1/conans/go_uuid/v1.6.0/go_uuid/v1.6.0/search",
@@ -326,9 +326,9 @@ class TestGoLibraryBuilderConanHelpers:
 
         assert builder.get_conan_hash(Path("/tmp/build")) == "go_hash"
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
-    def test_has_failed_before_via_failedbuilds(self, mock_get_props, requests_mock):
-        """has_failed_before should hit /failedbuilds/<libid>/<ver> and match in-memory."""
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
+    def test_has_failure_record_via_failedbuilds(self, mock_get_props, requests_mock):
+        """has_failure_record should hit /failedbuilds/<libid>/<ver> and match in-memory."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
         logger = MagicMock()
         install_context = MagicMock()
@@ -343,7 +343,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.set_current_conan_build_parameters("Linux", "Debug", "gl1238", "x86_64")
+        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
 
         # libid is go_uuid (Go always prefixes with go_); endpoint must use that, not bare libname.
         matcher = requests_mock.get(
@@ -360,12 +360,12 @@ class TestGoLibraryBuilderConanHelpers:
             ],
         )
 
-        assert builder.has_failed_before("gomod") is True
-        assert builder.has_failed_before("gccgo") is False
+        assert builder.has_failure_record("gomod") is True
+        assert builder.has_failure_record("gccgo") is False
         # one fetch shared across calls -- the match logic runs in-memory
         assert matcher.call_count == 1
 
-    @patch("lib.go_library_builder.get_properties_compilers_and_libraries")
+    @patch("lib.library_builder.get_properties_compilers_and_libraries")
     def test_is_already_uploaded_uses_bulk_annotations(self, mock_get_props, requests_mock):
         """is_already_uploaded should hit /annotations/<libid>/<ver> bulk endpoint and cache it."""
         mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
@@ -382,7 +382,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.set_current_conan_build_parameters("Linux", "Debug", "gl1238", "x86_64")
+        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
 
         # /search returns a matching package
         requests_mock.get(

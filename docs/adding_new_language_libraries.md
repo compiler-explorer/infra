@@ -78,12 +78,15 @@ The key must match the `type` field in your YAML entries.
 ### 3. Create a builder class
 
 Create `bin/lib/<language>_library_builder.py`. This is where the bulk
-of the work lives. The builder must:
+of the work lives. Extend `BaseLibraryBuilder` from
+`bin/lib/library_builder.py`, which loads the compiler properties, writes
+and runs the `conan export-pkg` script, uploads packages, and tracks
+success/failure via the Conan proxy server's API. The builder must:
 
-- Accept compiler properties, library config, and build parameters
+- Call `completeBuildConfig()` in its constructor
+- Implement `conan_package_lines()`, the body of the Conan recipe's
+  `package()`
 - For each compiler version, compile the library and package the output
-- Upload packages to Conan via `conan export-pkg` and `conan upload`
-- Track success/failure via the Conan proxy server's API
 
 The builder must expose a `makebuild(buildfor)` method that returns
 `[succeeded, skipped, failed]` counts.
@@ -97,8 +100,9 @@ token, so deferring the login until after the build will send
 Existing builders to reference:
 - `bin/lib/go_library_builder.py` -- Go (GOCACHE delta capture)
 - `bin/lib/rust_library_builder.py` -- Rust (Cargo)
-- `bin/lib/fortran_library_builder.py` -- Fortran (FPM)
-- `bin/lib/library_builder.py` -- C++ (cmake/make)
+- `bin/lib/fortran_library_builder.py` -- Fortran (FPM; extends the C++
+  builder, which chooses the compilers and architectures)
+- `bin/lib/library_builder.py` -- C++ (cmake/make), and the shared base
 
 ### 4. Wire the builder into the build dispatch
 

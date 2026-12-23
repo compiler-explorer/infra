@@ -18,7 +18,6 @@ from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     BuildStatus,
     LibraryBuilder,
-    build_timeout,
     cmake_find_root_args,
     cmake_system_name,
     compiler_sysroot,
@@ -1505,7 +1504,7 @@ def test_execute_build_script_success(mock_subprocess, requests_mock):
     result = builder.executebuildscript("/tmp/buildfolder")
 
     assert result == BuildStatus.Ok
-    mock_subprocess.assert_called_once_with(["./cebuild.sh"], cwd="/tmp/buildfolder", timeout=build_timeout)
+    mock_subprocess.assert_called_once_with(["./cebuild.sh"], cwd="/tmp/buildfolder", timeout=builder.build_timeout)
 
 
 @patch("subprocess.call")
@@ -1668,6 +1667,34 @@ def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
     assert builder.does_compiler_support(exe, "gcc", "x86", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "x86_64", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "arm64", "", "") is False
+
+
+def test_get_commit_hash_with_git(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(logger, "cpp", "testlib", "2.0.0", "/tmp/source", install_context, build_config, False)
+
+    with patch("os.path.exists", return_value=True):
+        with patch("subprocess.check_output") as mock_subprocess:
+            mock_subprocess.return_value = b"abc1234 Latest commit\n"
+
+            result = builder.get_commit_hash()
+
+            assert result == "abc1234"
+
+
+def test_get_commit_hash_without_git(requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    logger = mock.Mock(spec_set=Logger)
+    install_context = mock.Mock(spec_set=InstallationContext)
+    build_config = create_test_build_config()
+    builder = LibraryBuilder(logger, "cpp", "testlib", "2.0.0", "/tmp/source", install_context, build_config, False)
+
+    with patch("os.path.exists", return_value=False):
+        result = builder.get_commit_hash()
+        assert result == "2.0.0"  # target_name
 
 
 def test_script_env_linux(requests_mock):

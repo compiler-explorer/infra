@@ -537,8 +537,6 @@ class BuildStatus(Enum):
     TimedOut = 3
 
 
-build_timeout = 1200
-
 conanserver_url = "https://conan.compiler-explorer.com"
 # The conan proxy rejects request bodies over 10 MB, which would lose the whole build result, so each log file
 # sent with a result is cut to its tail, where the errors are.
@@ -573,7 +571,340 @@ def open_script(script: Path) -> Generator[TextIO, None, None]:
     script.chmod(0o755)
 
 
-class LibraryBuilder:
+class BaseLibraryBuilder:
+    """What the builders for every language share.
+
+    That is running the build and export scripts, and finding, uploading and annotating the resulting packages on the
+    conan server, along with its records of which builds failed.
+    """
+
+    script_filename = "cebuild.sh"
+    build_timeout = 600
+    # The files whose contents go to the conan server as a build's log.
+    log_files: tuple[str, ...] = ("buildlog.txt",)
+    conan_imports = "ConanFile, tools"
+
+    def __init__(
+        self,
+        logger,
+        language: str,
+        libname: str,
+        target_name: str,
+        install_context,
+        buildconfig: LibraryBuildConfig,
+        platform: LibraryPlatform = LibraryPlatform.Linux,
+    ):
+        self.logger = logger
+        self.language = language
+        self.libname = libname
+        self.buildconfig = buildconfig
+        self.install_context = install_context
+        self.target_name = target_name
+        self.platform = platform
+        self.forcebuild = False
+        self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
+        self.needs_uploading = 0
+        self.libid = self.libname  # TODO: CE libid might be different from yaml libname
+        self.conanserverproxy_token: str | None = None
+        self._possible_builds: PossibleBuilds | None = None
+        self._failed_builds: FailedBuilds | None = None
+        self._annotations_bulk: AnnotationsBulk | None = None
+        self._annotations_cache: dict[str, dict] = {}
+        self.http_session = requests.Session()
+
+        if self.language in _propsandlibs:
+            [self.compilerprops, self.libraryprops] = _propsandlibs[self.language]
+        else:
+            [self.compilerprops, self.libraryprops] = get_properties_compilers_and_libraries(
+                self.language, self.logger, self.platform, True
+            )
+            _propsandlibs[self.language] = [self.compilerprops, self.libraryprops]
+
+    def completeBuildConfig(self):
+        props = self.libraryprops[self.libid]
+        if "description" in props:
+            self.buildconfig.description = props["description"]
+        if "name" in props:
+            self.buildconfig.description = props["name"]
+        if "url" in props:
+            self.buildconfig.url = props["url"]
+
+    def get_commit_hash(self) -> str:
+        return self.target_name
+
+    @property
+    def conan_script_filename(self) -> str:
+        return "conanexport.ps1" if self.platform == LibraryPlatform.Windows else "conanexport.sh"
+
+    def setCurrentConanBuildParameters(
+        self, buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
+    ):
+        self.current_buildparameters_obj["os"] = buildos
+        self.current_buildparameters_obj["buildtype"] = buildtype
+        self.current_buildparameters_obj["compiler"] = compilerTypeOrGcc
+        self.current_buildparameters_obj["compiler_version"] = compiler
+        self.current_buildparameters_obj["libcxx"] = libcxx
+        self.current_buildparameters_obj["arch"] = arch
+        self.current_buildparameters_obj["stdver"] = stdver
+        self.current_buildparameters_obj["flagcollection"] = extraflags
+        self.current_buildparameters_obj["library"] = self.libid
+        self.current_buildparameters_obj["library_version"] = self.target_name
+
+    def writeconanscript(self, buildfolder):
+        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
+        with open_script(Path(buildfolder) / self.conan_script_filename) as f:
+            if self.platform == LibraryPlatform.Linux:
+                f.write("#!/bin/sh\n\n")
+            f.write(f"conan export-pkg . {self.libid}/{self.target_name} -f {conanparamsstr}\n")
+
+    def write_conan_file_to(self, f: TextIO) -> None:
+        f.write(f"from conans import {self.conan_imports}\n")
+        # The class name must be a valid Python identifier; library names may contain hyphens.
+        classname = re.sub(r"\W", "_", self.libid)
+        f.write(f"class {classname}Conan(ConanFile):\n")
+        f.write(f'    name = "{self.libid}"\n')
+        f.write(f'    version = "{self.target_name}"\n')
+        f.write('    settings = "os", "compiler", "build_type", "arch", "stdver", "flagcollection"\n')
+        f.write(f'    description = "{self.buildconfig.description}"\n')
+        f.write(f'    url = "{self.buildconfig.url}"\n')
+        f.write('    license = "None"\n')
+        f.write('    author = "None"\n')
+        f.write("    topics = None\n")
+        f.write("    def package(self):\n")
+        for line in self.conan_package_lines():
+            f.write(f"        {line}\n")
+        if package_info := self.conan_package_info_lines():
+            f.write("    def package_info(self):\n")
+            for line in package_info:
+                f.write(f"        {line}\n")
+
+    def conan_package_lines(self) -> list[str]:
+        """The body of the conan recipe's package(), which copies the built files into the package."""
+        raise NotImplementedError
+
+    def conan_package_info_lines(self) -> list[str]:
+        """The body of the conan recipe's package_info(), or nothing to leave it out."""
+        return []
+
+    def writeconanfile(self, buildfolder):
+        conanfile = Path(buildfolder) / "conanfile.py"
+        if conanfile.exists():
+            conanfile.unlink()
+        with (conanfile).open(mode="w", encoding="utf-8") as f:
+            self.write_conan_file_to(f)
+
+    def _run_script(self, filename: str, folder, timeout: float | None = None) -> bool:
+        shell = ["pwsh"] if self.platform == LibraryPlatform.Windows else []
+        return subprocess.call([*shell, f"./{filename}"], cwd=folder, timeout=timeout) == 0
+
+    def executeconanscript(self, buildfolder) -> BuildStatus:
+        if self._run_script(self.conan_script_filename, buildfolder):
+            self.logger.info("Export succesful")
+            return BuildStatus.Ok
+        return BuildStatus.Failed
+
+    def executebuildscript(self, buildfolder) -> BuildStatus:
+        try:
+            if self._run_script(self.script_filename, buildfolder, self.build_timeout):
+                self.logger.info(f"Build succeeded in {buildfolder}")
+                return BuildStatus.Ok
+            self.logger.debug(f"Build failed in {buildfolder}")
+            return BuildStatus.Failed
+        except subprocess.TimeoutExpired:
+            self.logger.info(f"Build timed out and was killed ({buildfolder})")
+            return BuildStatus.TimedOut
+
+    def _conan_get(self, url: str) -> requests.Response | None:
+        return resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT)
+
+    def _conan_post(self, path: str, payload: dict[str, Any]) -> requests.Response:
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {self.conanserverproxy_token}"}
+        return resil_post(
+            self.http_session, f"{conanserver_url}/{path}", json_data=json.dumps(payload), headers=headers
+        )
+
+    def _get_possible_builds(self) -> PossibleBuilds:
+        """Return the conan-server /search response for this (libid, target_name), cached."""
+        if self._possible_builds is None:
+            self._possible_builds = fetch_possible_builds(self.libid, self.target_name, self._conan_get, self.logger)
+        return self._possible_builds
+
+    def get_conan_hash(self, buildfolder: str) -> str | None:
+        if self.install_context.dry_run:
+            return None
+        target = build_target_settings(self.current_buildparameters_obj)
+        return find_matching_package_id(self._get_possible_builds(), target)
+
+    def conanproxy_login(self):
+        url = f"{conanserver_url}/login"
+
+        login_body = defaultdict(lambda: [])
+        if os.environ.get("CONAN_PASSWORD"):
+            login_body["password"] = os.environ.get("CONAN_PASSWORD")
+        else:
+            try:
+                login_body["password"] = get_ssm_param("/compiler-explorer/conanpwd")
+            except SIGNED_OUT_ERRORS as exc:
+                raise RuntimeError(
+                    "No password found for conan server, setup AWS credentials to access the CE SSM, or set CONAN_PASSWORD environment variable"
+                ) from exc
+
+        request = resil_post(self.http_session, url, json_data=json.dumps(login_body))
+        if not request.ok:
+            self.logger.info(request.text)
+            raise PostFailure(f"Post failure for {url}: {request}")
+        else:
+            response = json.loads(request.content)
+            self.conanserverproxy_token = response["token"]
+
+    def read_log(self, path: str) -> str:
+        return Path(path).read_text(encoding="utf-8")
+
+    def post_build_result(
+        self, status: BuildStatus, logfolder, extralogtext: str | None = None, failed_flags: str | None = None
+    ) -> requests.Response:
+        """Record a build's result and logs on the conan server.
+
+        failed_flags replaces the flagcollection of a failed build.
+        """
+        logging_data = ""
+        for pattern in self.log_files:
+            for logfile in glob.glob(f"{logfolder}/{pattern}"):
+                logging_data += self.read_log(logfile)
+        if status == BuildStatus.TimedOut:
+            logging_data += "\n\nBUILD TIMED OUT!!"
+        if extralogtext is not None:
+            logging_data += f"\n\n{extralogtext}"
+
+        params = self.current_buildparameters_obj | {"logging": logging_data, "commithash": self.get_commit_hash()}
+        if failed_flags is not None and status != BuildStatus.Ok:
+            params["flagcollection"] = failed_flags
+
+        response = self._conan_post("buildsuccess" if status == BuildStatus.Ok else "buildfailed", params)
+
+        # Failed/TimedOut add a failure row server-side; Ok deletes one. Either way the cache is stale.
+        self._failed_builds = None
+
+        return response
+
+    def _get_annotations_bulk(self) -> AnnotationsBulk:
+        if self._annotations_bulk is None:
+            self._annotations_bulk = fetch_all_annotations(self.libid, self.target_name, self._conan_get, self.logger)
+        return self._annotations_bulk
+
+    def get_build_annotations(self, buildfolder) -> dict[str, Any]:
+        cachekey = str(buildfolder)
+        if cachekey in self._annotations_cache:
+            self.logger.debug(f"Using cached annotations for {buildfolder}")
+            return self._annotations_cache[cachekey]
+
+        conanhash = self.get_conan_hash(buildfolder)
+        # Copy the entry from the bulk cache, because set_as_uploaded changes it before POSTing it back to the server.
+        result = {} if conanhash is None else dict(self._get_annotations_bulk().get(conanhash, {}))
+        self._annotations_cache[cachekey] = result
+        return result
+
+    def _get_failed_builds(self) -> FailedBuilds:
+        if self._failed_builds is None:
+            self._failed_builds = fetch_failed_builds(self.libid, self.target_name, self._conan_get, self.logger)
+        return self._failed_builds
+
+    def has_failure_record(self, failed_flags: str | None = None) -> bool:
+        """Whether this combination's last build failed, on whichever commit that was.
+
+        failed_flags is what post_build_result recorded as the flagcollection of the failed build, if it was given any.
+        """
+        params = self.current_buildparameters_obj
+        if failed_flags is not None:
+            params = params | {"flagcollection": failed_flags}
+        return match_failed_build(self._get_failed_builds(), params, None)
+
+    def is_already_uploaded(self, buildfolder) -> bool:
+        annotations = self.get_build_annotations(buildfolder)
+        return "commithash" in annotations and annotations["commithash"] == self.get_commit_hash()
+
+    def describe_binaries(self, buildfolder) -> dict[str, Any]:
+        """Annotations about the built files, to store with the package."""
+        return {}
+
+    def set_as_uploaded(self, buildfolder, build_method: dict[str, str] | None = None) -> None:
+        """Upload the package if the server doesn't have it yet, then annotate it with its commit and build_method."""
+        # We need the conan package_id (a deterministic SHA from compiler+version+libcxx+arch+...)
+        # to PUT annotations against /annotations/{lib}/{ver}/{package_id}. get_conan_hash
+        # derives the id by querying the server's /search index, which only lists packages
+        # already on the server -- so for a freshly built package, we must upload first.
+        annotations = self.get_build_annotations(buildfolder)
+        if "commithash" not in annotations:
+            self.upload_builds()
+
+        conanhash = self.get_conan_hash(buildfolder)
+        if conanhash is None:
+            raise RuntimeError(f"Error determining conan hash in {buildfolder}")
+
+        self.logger.info(f"conanhash: {conanhash}")
+        annotations["commithash"] = self.get_commit_hash()
+
+        annotations.update(self.describe_binaries(buildfolder))
+        annotations.update(build_method or {})
+        self.logger.info(annotations)
+
+        path = f"annotations/{self.libid}/{self.target_name}/{conanhash}"
+        request = self._conan_post(path, annotations)
+        if not request.ok:
+            raise PostFailure(f"Post failure for {path}: {request}")
+
+        # We just wrote a new annotation server-side; the bulk cache is now stale.
+        self._annotations_bulk = None
+
+    def export_package(self, buildfolder, build_method: dict[str, str] | None = None) -> BuildStatus:
+        """Export the built files to the local conan cache, then upload and annotate the package."""
+        self.writeconanscript(buildfolder)
+        if self.install_context.dry_run:
+            return BuildStatus.Ok
+        status = self.executeconanscript(buildfolder)
+        if status == BuildStatus.Ok:
+            self.needs_uploading += 1
+            self.set_as_uploaded(buildfolder, build_method)
+        return status
+
+    def build_cleanup(self, buildfolder):
+        if self.install_context.dry_run:
+            self.logger.info(f"Would remove directory {buildfolder} but in dry-run mode")
+        else:
+            shutil.rmtree(buildfolder, ignore_errors=True)
+            self.logger.info(f"Removing {buildfolder}")
+
+    def upload_builds(self):
+        if self.needs_uploading > 0:
+            if not self.install_context.dry_run:
+                self.logger.info("Uploading cached builds")
+                subprocess.check_call([
+                    "conan",
+                    "upload",
+                    f"{self.libid}/{self.target_name}",
+                    "--all",
+                    "-r=ceserver",
+                    "-c",
+                ])
+                self.logger.debug("Clearing cache to speed up next upload")
+                subprocess.check_call(["conan", "remove", "-f", f"{self.libid}/{self.target_name}"])
+            self.needs_uploading = 0
+            # Force re-fetch on next get_conan_hash so post-upload set_as_uploaded sees the new package.
+            self._possible_builds = None
+
+
+class LibraryBuilder(BaseLibraryBuilder):
+    build_timeout = 1200
+    log_files: tuple[str, ...] = (
+        "cebuild.sh",
+        "cebuild.ps1",
+        "cecmake*.txt",
+        "ceconfiglog.txt",
+        "cemake*.txt",
+        "ceinstall*.txt",
+    )
+    supported_archs = ["x86_64", "x86"]
+
     def __init__(
         self,
         logger,
@@ -584,56 +915,21 @@ class LibraryBuilder:
         install_context,
         buildconfig: LibraryBuildConfig,
         popular_compilers_only: bool,
-        platform: LibraryPlatform,
+        platform: LibraryPlatform = LibraryPlatform.Linux,
     ):
-        self.logger = logger
-        self.language = language
-        self.libname = libname
-        self.buildconfig = buildconfig
-        self.install_context = install_context
+        super().__init__(logger, language, libname, target_name, install_context, buildconfig, platform)
         self.sourcefolder = sourcefolder
-        self.target_name = target_name
-        self.forcebuild = False
-        self.current_buildparameters_obj: dict[str, Any] = defaultdict(lambda: [])
-        self.needs_uploading = 0
-        self.libid = self.libname  # TODO: CE libid might be different from yaml libname
-        self.conanserverproxy_token = None
         self.current_commit_hash = ""
-        self.platform = platform
-        self._possible_builds: PossibleBuilds | None = None
-        self._failed_builds: FailedBuilds | None = None
-        self._annotations_bulk: AnnotationsBulk | None = None
-        self._annotations_cache: dict[str, dict] = {}
-        self.http_session = requests.Session()
-
         self.history = LibraryBuildHistory(self.logger)
-
-        if self.language in _propsandlibs:
-            [self.compilerprops, self.libraryprops] = _propsandlibs[self.language]
-        else:
-            [self.compilerprops, self.libraryprops] = get_properties_compilers_and_libraries(
-                self.language, self.logger, self.platform, True
-            )
-            _propsandlibs[self.language] = [self.compilerprops, self.libraryprops]
-
         self.check_compiler_popularity = popular_compilers_only
 
-        self.script_filename = "cebuild.sh"
         if self.platform == LibraryPlatform.Windows:
             self.script_filename = "cebuild.ps1"
-
-        if self.platform == LibraryPlatform.Windows:
-            self.buildconfig.package_install = True
 
         self.completeBuildConfig()
 
     def completeBuildConfig(self):
-        if "description" in self.libraryprops[self.libid]:
-            self.buildconfig.description = self.libraryprops[self.libid]["description"]
-        if "name" in self.libraryprops[self.libid]:
-            self.buildconfig.description = self.libraryprops[self.libid]["name"]
-        if "url" in self.libraryprops[self.libid]:
-            self.buildconfig.url = self.libraryprops[self.libid]["url"]
+        super().completeBuildConfig()
 
         if "staticliblink" in self.libraryprops[self.libid]:
             self.buildconfig.staticliblink = list(
@@ -1493,77 +1789,24 @@ class LibraryBuilder:
                 buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
             )
 
-    def setCurrentConanBuildParameters(
-        self, buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
-    ):
-        self.current_buildparameters_obj["os"] = buildos
-        self.current_buildparameters_obj["buildtype"] = buildtype
-        self.current_buildparameters_obj["compiler"] = compilerTypeOrGcc
-        self.current_buildparameters_obj["compiler_version"] = compiler
-        self.current_buildparameters_obj["libcxx"] = libcxx
-        self.current_buildparameters_obj["arch"] = arch
-        self.current_buildparameters_obj["stdver"] = stdver
-        self.current_buildparameters_obj["flagcollection"] = extraflags
-        self.current_buildparameters_obj["library"] = self.libid
-        self.current_buildparameters_obj["library_version"] = self.target_name
+    def conan_package_lines(self) -> list[str]:
+        if self.buildconfig.package_install:
+            return ['self.copy("*", src="../install", dst=".", keep_path=True)']
 
-    def writeconanscript(self, buildfolder):
-        conanparamsstr = conan_settings_args(self.current_buildparameters_obj)
+        static, shared = self.buildconfig.staticliblink, self.buildconfig.sharedliblink
+        return [
+            *self.buildconfig.copy_files,
+            *(f'self.copy("lib{lib}*.a", dst="lib", keep_path=False)' for lib in static),
+            *(f'self.copy("lib{lib}*.so*", dst="lib", keep_path=False)' for lib in shared),
+            *(f'self.copy("{lib}*.lib", dst="lib", keep_path=False)' for lib in static),
+            *(f'self.copy("{lib}*.dll*", dst="lib", keep_path=False)' for lib in shared),
+        ]
 
-        if self.platform == LibraryPlatform.Linux:
-            with open_script(Path(buildfolder) / "conanexport.sh") as f:
-                f.write("#!/bin/sh\n\n")
-                f.write(f"conan export-pkg . {self.libname}/{self.target_name} -f {conanparamsstr}\n")
-        elif self.platform == LibraryPlatform.Windows:
-            with open_script(Path(buildfolder) / "conanexport.ps1") as f:
-                f.write(f"conan export-pkg . {self.libname}/{self.target_name} -f {conanparamsstr}\n")
-
-    def write_conan_file_to(self, f: TextIO) -> None:
-        libsum = ",".join(
+    def conan_package_info_lines(self) -> list[str]:
+        libs = ",".join(
             f'"{lib}"' for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink)
         )
-
-        f.write("from conans import ConanFile, tools\n")
-        # The class name must be a valid Python identifier; library names may contain hyphens.
-        classname = re.sub(r"\W", "_", self.libname)
-        f.write(f"class {classname}Conan(ConanFile):\n")
-        f.write(f'    name = "{self.libname}"\n')
-        f.write(f'    version = "{self.target_name}"\n')
-        f.write('    settings = "os", "compiler", "build_type", "arch", "stdver", "flagcollection"\n')
-        f.write(f'    description = "{self.buildconfig.description}"\n')
-        f.write(f'    url = "{self.buildconfig.url}"\n')
-        f.write('    license = "None"\n')
-        f.write('    author = "None"\n')
-        f.write("    topics = None\n")
-        f.write("    def package(self):\n")
-
-        if self.buildconfig.package_install:
-            f.write('        self.copy("*", src="../install", dst=".", keep_path=True)\n')
-        else:
-            for copy_line in self.buildconfig.copy_files:
-                f.write(f"        {copy_line}\n")
-
-            for lib in self.buildconfig.staticliblink:
-                f.write(f'        self.copy("lib{lib}*.a", dst="lib", keep_path=False)\n')
-
-            for lib in self.buildconfig.sharedliblink:
-                f.write(f'        self.copy("lib{lib}*.so*", dst="lib", keep_path=False)\n')
-
-            for lib in self.buildconfig.staticliblink:
-                f.write(f'        self.copy("{lib}*.lib", dst="lib", keep_path=False)\n')
-
-            for lib in self.buildconfig.sharedliblink:
-                f.write(f'        self.copy("{lib}*.dll*", dst="lib", keep_path=False)\n')
-
-        f.write("    def package_info(self):\n")
-        f.write(f"        self.cpp_info.libs = [{libsum}]\n")
-
-    def writeconanfile(self, buildfolder):
-        conanfile = Path(buildfolder) / "conanfile.py"
-        if conanfile.exists():
-            conanfile.unlink()
-        with (conanfile).open(mode="w", encoding="utf-8") as f:
-            self.write_conan_file_to(f)
+        return [f"self.cpp_info.libs = [{libs}]"]
 
     def countHeaders(self, buildfolder) -> int:
         headerfiles = []
@@ -1662,41 +1905,6 @@ class LibraryBuilder:
 
         return filesfound
 
-    def executeconanscript(self, buildfolder):
-        if self.platform == LibraryPlatform.Linux:
-            if subprocess.call(["./conanexport.sh"], cwd=buildfolder) == 0:
-                self.logger.info("Export succesful")
-                return BuildStatus.Ok
-            else:
-                return BuildStatus.Failed
-        elif self.platform == LibraryPlatform.Windows:
-            if subprocess.call(["pwsh", "./conanexport.ps1"], cwd=buildfolder) == 0:
-                self.logger.info("Export succesful")
-                return BuildStatus.Ok
-            else:
-                return BuildStatus.Failed
-
-    def executebuildscript(self, buildfolder):
-        try:
-            if self.platform == LibraryPlatform.Linux:
-                if subprocess.call(["./" + self.script_filename], cwd=buildfolder, timeout=build_timeout) == 0:
-                    self.logger.info(f"Build succeeded in {buildfolder}")
-                    return BuildStatus.Ok
-                else:
-                    self.logger.debug(f"Build failed in {buildfolder}")
-                    return BuildStatus.Failed
-            elif self.platform == LibraryPlatform.Windows:
-                if subprocess.call(["pwsh", "./" + self.script_filename], cwd=buildfolder, timeout=build_timeout) == 0:
-                    self.logger.info(f"Build succeeded in {buildfolder}")
-                    return BuildStatus.Ok
-                else:
-                    self.logger.debug(f"Build failed in {buildfolder}")
-                    return BuildStatus.Failed
-
-        except subprocess.TimeoutExpired:
-            self.logger.info(f"Build timed out and was killed ({buildfolder})")
-            return BuildStatus.TimedOut
-
     def makebuildhash(
         self, compiler, options, toolchain, buildos, buildtype, arch, stdver, stdlib, flagscombination, iteration
     ):
@@ -1707,116 +1915,6 @@ class LibraryBuilder:
         )
 
         return compiler + "_" + str(iteration)
-
-    def _get_possible_builds(self) -> PossibleBuilds:
-        """Return the conan-server /search response for this (libname, target_name), cached."""
-        if self._possible_builds is None:
-            self._possible_builds = fetch_possible_builds(
-                self.libname,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._possible_builds
-
-    def get_conan_hash(self, buildfolder: str) -> str | None:
-        if self.install_context.dry_run:
-            return None
-        target = build_target_settings(self.current_buildparameters_obj)
-        return find_matching_package_id(self._get_possible_builds(), target)
-
-    def conanproxy_login(self):
-        url = f"{conanserver_url}/login"
-
-        login_body = defaultdict(lambda: [])
-        if os.environ.get("CONAN_PASSWORD"):
-            login_body["password"] = os.environ.get("CONAN_PASSWORD")
-        else:
-            try:
-                login_body["password"] = get_ssm_param("/compiler-explorer/conanpwd")
-            except SIGNED_OUT_ERRORS as exc:
-                raise RuntimeError(
-                    "No password found for conan server, setup AWS credentials to access the CE SSM, or set CONAN_PASSWORD environment variable"
-                ) from exc
-
-        request = resil_post(self.http_session, url, json_data=json.dumps(login_body))
-        if not request.ok:
-            self.logger.info(request.text)
-            raise PostFailure(f"Post failure for {url}: {request}")
-        else:
-            response = json.loads(request.content)
-            self.conanserverproxy_token = response["token"]
-
-    def save_build_logging(self, builtok, buildfolder, extralogtext):
-        if builtok == BuildStatus.Failed:
-            url = f"{conanserver_url}/buildfailed"
-        elif builtok == BuildStatus.Ok:
-            url = f"{conanserver_url}/buildsuccess"
-        elif builtok == BuildStatus.TimedOut:
-            url = f"{conanserver_url}/buildfailed"
-        else:
-            return
-
-        loggingfiles = []
-        loggingfiles += glob.glob(buildfolder + "/" + self.script_filename)
-        loggingfiles += glob.glob(buildfolder + "/cecmake*.txt")
-        loggingfiles += glob.glob(buildfolder + "/ceconfiglog.txt")
-        loggingfiles += glob.glob(buildfolder + "/cemake*.txt")
-        loggingfiles += glob.glob(buildfolder + "/ceinstall*.txt")
-
-        logging_data = ""
-        for logfile in loggingfiles:
-            logging_data += read_log_tail(logfile, build_log_max_bytes)
-
-        if builtok == BuildStatus.TimedOut:
-            logging_data = logging_data + "\n\n" + "BUILD TIMED OUT!!"
-
-        buildparameters_copy = self.current_buildparameters_obj.copy()
-        buildparameters_copy["logging"] = logging_data + "\n\n" + extralogtext
-        commit_hash = self.get_commit_hash()
-        buildparameters_copy["commithash"] = commit_hash
-
-        if builtok == BuildStatus.Ok:
-            self.history.success(self.current_buildparameters_obj, commit_hash)
-        elif builtok != BuildStatus.Skipped:
-            self.history.failed(self.current_buildparameters_obj, commit_hash)
-
-        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + self.conanserverproxy_token}
-
-        result = resil_post(self.http_session, url, json_data=json.dumps(buildparameters_copy), headers=headers)
-
-        # Failed/TimedOut add a failure row server-side; Ok deletes one. Either way the cache is stale.
-        self._failed_builds = None
-
-        return result
-
-    def _get_annotations_bulk(self) -> AnnotationsBulk:
-        if self._annotations_bulk is None:
-            self._annotations_bulk = fetch_all_annotations(
-                self.libname,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._annotations_bulk
-
-    def get_build_annotations(self, buildfolder):
-        if buildfolder in self._annotations_cache:
-            self.logger.debug(f"Using cached annotations for {buildfolder}")
-            return self._annotations_cache[buildfolder]
-
-        conanhash = self.get_conan_hash(buildfolder)
-        if conanhash is None:
-            result = defaultdict(lambda: [])
-            self._annotations_cache[buildfolder] = result
-            return result
-
-        # Look up in the bulk-cached annotations dict; defensive copy because callers
-        # (set_as_uploaded) mutate the result before POSTing it back to the server.
-        bulk_entry = self._get_annotations_bulk().get(conanhash, {})
-        result = dict(bulk_entry) if bulk_entry else defaultdict(lambda: [])
-        self._annotations_cache[buildfolder] = result
-        return result
 
     def get_commit_hash(self) -> str:
         if self.current_commit_hash:
@@ -1844,55 +1942,18 @@ class LibraryBuilder:
 
         return self.current_commit_hash
 
-    def _get_failed_builds(self) -> FailedBuilds:
-        if self._failed_builds is None:
-            self._failed_builds = fetch_failed_builds(
-                self.libname,
-                self.target_name,
-                lambda url: resil_get(self.http_session, url, stream=False, timeout=_TIMEOUT),
-                self.logger,
-            )
-        return self._failed_builds
+    def read_log(self, path: str) -> str:
+        return read_log_tail(path, build_log_max_bytes)
 
-    def has_failed_before(self):
-        commit_hash = self.get_commit_hash()
-        return match_failed_build(
-            self._get_failed_builds(),
-            self.current_buildparameters_obj,
-            commit_hash,
-            functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
-        )
-
-    def has_failure_record(self) -> bool:
-        """Whether this combination's last build failed, on whichever commit that was."""
-        return match_failed_build(self._get_failed_builds(), self.current_buildparameters_obj, None)
-
-    def is_already_uploaded(self, buildfolder):
-        annotations = self.get_build_annotations(buildfolder)
-
-        if "commithash" in annotations:
-            commithash = self.get_commit_hash()
-
-            return commithash == annotations["commithash"]
+    def save_build_logging(self, builtok, buildfolder, extralogtext):
+        if builtok == BuildStatus.Ok:
+            self.history.success(self.current_buildparameters_obj, self.get_commit_hash())
         else:
-            return False
+            self.history.failed(self.current_buildparameters_obj, self.get_commit_hash())
+        return self.post_build_result(builtok, buildfolder, extralogtext)
 
-    def set_as_uploaded(self, buildfolder):
-        # We need the conan package_id (a deterministic SHA from compiler+version+libcxx+arch+...)
-        # to PUT annotations against /annotations/{lib}/{ver}/{package_id}. get_conan_hash
-        # derives the id by querying the server's /search index, which only lists packages
-        # already on the server -- so for a freshly built package, we must upload first.
-        annotations = self.get_build_annotations(buildfolder)
-        if "commithash" not in annotations:
-            self.upload_builds()
-
-        conanhash = self.get_conan_hash(buildfolder)
-        if conanhash is None:
-            raise RuntimeError(f"Error determining conan hash in {buildfolder}")
-
-        self.logger.info(f"conanhash: {conanhash}")
-        annotations["commithash"] = self.get_commit_hash()
-
+    def describe_binaries(self, buildfolder) -> dict[str, Any]:
+        annotations: dict[str, Any] = {}
         for lib in itertools.chain(self.buildconfig.staticliblink, self.buildconfig.sharedliblink):
             lib_filepath = ""
             if os.path.exists(os.path.join(buildfolder, f"lib{lib}.a")):
@@ -1912,16 +1973,31 @@ class LibraryBuilder:
                     annotations["osabi"] = archinfo["obj_arch"]
                 else:
                     annotations["osabi"] = archinfo["elf_osabi"]
+        return annotations
 
-        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + self.conanserverproxy_token}
+    def has_failed_before(self):
+        commit_hash = self.get_commit_hash()
+        return match_failed_build(
+            self._get_failed_builds(),
+            self.current_buildparameters_obj,
+            commit_hash,
+            functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
+        )
 
-        url = f"{conanserver_url}/annotations/{self.libname}/{self.target_name}/{conanhash}"
-        request = resil_post(self.http_session, url, json_data=json.dumps(annotations), headers=headers)
-        if not request.ok:
-            raise PostFailure(f"Post failure for {url}: {request}")
+    def has_files_to_export(self, build_folder, install_folder, arch, stdlib, is_msvc: bool) -> bool:
+        if not self.buildconfig.package_install:
+            return self.countValidLibraryBinaries(build_folder, arch, stdlib, is_msvc) != 0
 
-        # We just wrote a new annotation server-side; the bulk cache is now stale.
-        self._annotations_bulk = None
+        if self.buildconfig.lib_type in ("headeronly", "cmake_built_headeronly"):
+            # No archive/shared object expected: validate the cmake-install
+            # tree by counting the headers it placed under include/.
+            self.logger.debug(f"{self.buildconfig.lib_type} library, no binaries to upload")
+            return self.countHeaders(Path(install_folder) / "include") != 0
+
+        return any(
+            self.countValidLibraryBinaries(Path(install_folder) / subdir, arch, stdlib, is_msvc) != 0
+            for subdir in ("lib", "bin")
+        )
 
     def makebuildfor(
         self,
@@ -1996,29 +2072,8 @@ class LibraryBuilder:
 
         build_status = self.executebuildscript(build_folder)
         if build_status == BuildStatus.Ok:
-            if self.buildconfig.package_install:
-                if self.buildconfig.lib_type in ("headeronly", "cmake_built_headeronly"):
-                    # No archive/shared object expected: validate the cmake-install
-                    # tree by counting the headers it placed under include/.
-                    self.logger.debug(f"{self.buildconfig.lib_type} library, no binaries to upload")
-                    filesfound = self.countHeaders(Path(install_folder) / "include")
-                else:
-                    filesfound = self.countValidLibraryBinaries(
-                        Path(install_folder) / "lib", arch, stdlib, compiler_type == "win32-vc"
-                    )
-                    filesfound = filesfound + self.countValidLibraryBinaries(
-                        Path(install_folder) / "bin", arch, stdlib, compiler_type == "win32-vc"
-                    )
-            else:
-                filesfound = self.countValidLibraryBinaries(build_folder, arch, stdlib, compiler_type == "win32-vc")
-
-            if filesfound != 0:
-                self.writeconanscript(build_folder)
-                if not self.install_context.dry_run:
-                    build_status = self.executeconanscript(build_folder)
-                    if build_status == BuildStatus.Ok:
-                        self.needs_uploading += 1
-                        self.set_as_uploaded(build_folder)
+            if self.has_files_to_export(build_folder, install_folder, arch, stdlib, compiler_type == "win32-vc"):
+                build_status = self.export_package(build_folder)
             else:
                 extralogtext = "No binaries found to export"
                 self.logger.info(extralogtext)
@@ -2028,7 +2083,7 @@ class LibraryBuilder:
             self.save_build_logging(build_status, build_folder, extralogtext)
 
         if build_status == BuildStatus.Ok:
-            if self.buildconfig.build_type == "cmake":
+            if self.buildconfig.build_type in ("cmake", "fpm"):
                 self.build_cleanup(build_folder)
             elif self.buildconfig.build_type == "make":
                 subprocess.call(["make", "clean"], cwd=build_folder)
@@ -2039,31 +2094,6 @@ class LibraryBuilder:
             return BuildStatus.Skipped
 
         return build_status
-
-    def build_cleanup(self, buildfolder):
-        if self.install_context.dry_run:
-            self.logger.info(f"Would remove directory {buildfolder} but in dry-run mode")
-        else:
-            shutil.rmtree(buildfolder, ignore_errors=True)
-            self.logger.info(f"Removing {buildfolder}")
-
-    def upload_builds(self):
-        if self.needs_uploading > 0:
-            if not self.install_context.dry_run:
-                self.logger.info("Uploading cached builds")
-                subprocess.check_call([
-                    "conan",
-                    "upload",
-                    f"{self.libname}/{self.target_name}",
-                    "--all",
-                    "-r=ceserver",
-                    "-c",
-                ])
-                self.logger.debug("Clearing cache to speed up next upload")
-                subprocess.check_call(["conan", "remove", "-f", f"{self.libname}/{self.target_name}"])
-            self.needs_uploading = 0
-            # Force re-fetch on next get_conan_hash so post-upload set_as_uploaded sees the new package.
-            self._possible_builds = None
 
     def get_compiler_type(self, compiler):
         compilerType = ""
@@ -2139,7 +2169,7 @@ class LibraryBuilder:
 
         build_supported_os = [self.platform.value]
         build_supported_buildtype = list(self.buildconfig.build_types)
-        build_supported_arch = ["x86_64", "x86"]
+        build_supported_arch = self.supported_archs
         build_supported_stdver = [""]
         build_supported_stdlib = ["", "libc++"]
         build_supported_flagscollection = [[""]]
@@ -2174,7 +2204,7 @@ class LibraryBuilder:
         elif buildfor == "nonx86":
             self.forcebuild = True
             checkcompiler = ""
-        elif buildfor == "onlyx86":
+        elif buildfor == "onlyx86" and "x86" in self.supported_archs:
             self.forcebuild = True
             checkcompiler = ""
             build_supported_arch = ["x86"]
