@@ -233,7 +233,9 @@ class RustLibraryBuilder(BaseLibraryBuilder):
         source_staging,
     ):
         with self.install_context.new_staging_dir() as staging:
-            build_method = dict({"build_method": "--all-features", "linker": "/opt/compiler-explorer/gcc-12.4.0"})
+            features = ",".join(self.buildconfig.cargo_features)
+            method = f"--features {features}" if features else "--all-features"
+            build_method = dict({"build_method": method, "linker": "/opt/compiler-explorer/gcc-12.4.0"})
             build_status = self.makebuildfor_by_method(
                 compiler,
                 options,

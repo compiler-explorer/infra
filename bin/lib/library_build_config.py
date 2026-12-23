@@ -80,6 +80,7 @@ class LibraryBuildConfig:
         if self.build_type == "cargo":
             self.domainurl = self.config_get("domainurl", "https://github.com")
             self.repo = self.config_get("repo", "")
+            self.cargo_features = self.config_get("cargo_features", [])
 
     def config_get(self, config_key: str, default: Any | None = None) -> Any:
         if config_key not in self.config and default is None:

@@ -517,6 +517,12 @@ serde:
   type: cratesio
 ```
 
+Crates are built with `--all-features`, falling back to the default features if
+that fails. When a feature needs something the compile environment lacks (such as
+`pyarrow`, which links against libpython), list the features to build instead in
+`cargo_features`. They are added to the crate's default features and must exist
+in every target version.
+
 ### Fortran Libraries
 
 All Fortran libraries use `type: github` and `build_type: fpm`. All require

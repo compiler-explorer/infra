@@ -4200,6 +4200,16 @@ libraries:
       type: cratesio
     arrow:
       build_type: cargo
+      # Not --all-features: pyarrow links against libpython. Only features every target has.
+      cargo_features:
+      - canonical_extension_types
+      - chrono-tz
+      - csv
+      - ffi
+      - ipc
+      - ipc_compression
+      - json
+      - prettyprint
       targets:
       - 57.3.2
       - 58.4.1
