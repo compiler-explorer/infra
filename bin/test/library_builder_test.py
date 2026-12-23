@@ -2222,3 +2222,21 @@ def test_writebuildscript_native_build_searches_the_host(tmp_path, requests_mock
     script = _write_cross_buildscript(tmp_path, requests_mock, target="x86_64-linux-gnu", sysroot="/sysroot")
     assert "CMAKE_FIND_ROOT_PATH" not in script
     assert "PKG_CONFIG" not in script
+
+
+def test_writeconanfile_uses_lf_on_every_platform(tmp_path, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "1.0",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
+        builder.writeconanfile(tmp_path)
+    opened.assert_called_once_with(tmp_path / "conanfile.py", mode="w", encoding="utf-8", newline="\n")

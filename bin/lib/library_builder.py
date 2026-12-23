@@ -690,7 +690,8 @@ class BaseLibraryBuilder:
         conanfile = Path(buildfolder) / "conanfile.py"
         if conanfile.exists():
             conanfile.unlink()
-        with (conanfile).open(mode="w", encoding="utf-8") as f:
+        # LF everywhere: Windows and Linux builds upload the same recipe, and conan compares it byte for byte.
+        with (conanfile).open(mode="w", encoding="utf-8", newline="\n") as f:
             self.write_conan_file_to(f)
 
     def _run_script(self, filename: str, folder, timeout: float | None = None) -> bool:
