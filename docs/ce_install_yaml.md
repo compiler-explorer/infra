@@ -125,7 +125,7 @@ Several properties control pre, post, and installation scripts:
 | Property | Description |
 |----------|-------------|
 | `after_stage_script` | Commands to run after staging but before installation |
-| `after_stage_script_pwsh` | PowerShell commands for Windows installation |
+| `after_stage_script_pwsh` | PowerShell version, used instead when `ce_install` itself runs on Windows. Windows compilers are installed from Linux, so they need `after_stage_script` too |
 | `prebuild_script` | Commands to run before building libraries |
 | `postbuild_script` | Commands to run after building libraries |
 | `script` | The script content for targets of type `script` |
