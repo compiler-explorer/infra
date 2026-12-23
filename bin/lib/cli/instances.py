@@ -34,6 +34,8 @@ from lib.ssh import exec_remote, exec_remote_all, run_remote_shell
 
 LOGGER = logging.getLogger(__name__)
 
+RESTART_HEALTH_TIMEOUT_SECONDS = 600
+
 
 @cli.group()
 def instances():
@@ -511,7 +513,10 @@ def is_everything_awesome(instance):
 def wait_for_healthok(instance):
     LOGGER.info("Waiting for instance to be Online %s", instance)
     sys.stdout.write("Waiting")
+    deadline = time.monotonic() + RESTART_HEALTH_TIMEOUT_SECONDS
     while not is_everything_awesome(instance):
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Not healthy after {RESTART_HEALTH_TIMEOUT_SECONDS} seconds")
         sys.stdout.write(".")
         # Flush stdout so tmux updates
         sys.stdout.flush()

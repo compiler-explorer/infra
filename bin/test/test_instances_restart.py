@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
 from lib.cli.instances import wait_for_healthok
 
 
@@ -21,3 +22,12 @@ def test_wait_for_healthok_keeps_polling_while_nothing_answers(mock_popen, _mock
 
     assert mock_popen.call_count == 3
     assert mock_sleep.call_count == 2
+
+
+@patch("lib.cli.instances.time")
+@patch("lib.cli.instances.exec_remote", return_value="")
+def test_wait_for_healthok_gives_up_on_an_instance_that_never_recovers(_mock_exec_remote, mock_time):
+    mock_time.monotonic.side_effect = [0, 10, 601]
+
+    with pytest.raises(RuntimeError, match="Not healthy after 600 seconds"):
+        wait_for_healthok(MagicMock())
