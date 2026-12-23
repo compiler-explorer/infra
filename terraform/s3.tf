@@ -127,6 +127,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "compiler-explorer-logs" {
       quick-bench    = "cloudfront-quick-bench"
       elb            = "elb"
       elb-internal   = "elb-internal"
+      s3-access      = "s3-access"
       athena-results = "athena-results"
     }
     content {
@@ -226,6 +227,20 @@ data "aws_iam_policy_document" "compiler-explorer-logs-s3-policy" {
       "${aws_s3_bucket.compiler-explorer-logs.arn}/elb-internal/*"
     ]
   }
+  statement {
+    principals {
+      identifiers = ["logging.s3.amazonaws.com"]
+      type        = "Service"
+    }
+    sid       = "Allow S3 to write access logs"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.compiler-explorer-logs.arn}/s3-access/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "compiler-explorer" {
@@ -251,6 +266,12 @@ resource "aws_s3_bucket" "storage-godbolt-org" {
 resource "aws_s3_bucket_acl" "storage-godbolt-org" {
   bucket = aws_s3_bucket.storage-godbolt-org.id
   acl    = "private"
+}
+
+resource "aws_s3_bucket_logging" "storage-godbolt-org" {
+  bucket        = aws_s3_bucket.storage-godbolt-org.id
+  target_bucket = aws_s3_bucket.compiler-explorer-logs.id
+  target_prefix = "s3-access/storage.godbolt.org/"
 }
 
 resource "aws_s3_bucket_versioning" "storage-godbolt-org" {
