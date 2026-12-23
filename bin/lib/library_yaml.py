@@ -18,6 +18,9 @@ from lib.library_props import (
 )
 from lib.rust_crates import TopRustCrates
 
+# Linux's own libraries. MSVC has no such files, and stops with "cannot open input file" if asked for one.
+LINUX_SYSTEM_LIBS = {"dl", "m", "pthread", "rt"}
+
 
 def _round_trip_yaml() -> YAML:
     # Round-trip mode keeps comments, key order and quoting, so a tool-driven edit only
@@ -224,19 +227,14 @@ class LibraryYaml:
     def get_link_props(self, linux_lib_version, prefix) -> str:
         libverprops = ""
         if linux_lib_version:
-            if "staticliblink" in linux_lib_version and linux_lib_version["staticliblink"]:
-                linklist = ":".join(linux_lib_version["staticliblink"])
-                libverprops += f"{prefix}.staticliblink={linklist}\n"
-            if "liblink" in linux_lib_version and linux_lib_version["liblink"]:
-                if prefix.startswith("libs.qt"):
+            for key in ("staticliblink", "liblink", "dependencies"):
+                links = [link for link in linux_lib_version.get(key) or [] if link not in LINUX_SYSTEM_LIBS]
+                if key == "liblink" and prefix.startswith("libs.qt"):
                     # special case for qt, we need to add a 'd' to the end of the liblink on windows
-                    linklist = ":".join(map(lambda link: link + "d", linux_lib_version["liblink"]))
-                else:
-                    linklist = ":".join(linux_lib_version["liblink"])
-                libverprops += f"{prefix}.liblink={linklist}\n"
-            if "dependencies" in linux_lib_version and linux_lib_version["dependencies"]:
-                linklist = ":".join(linux_lib_version["dependencies"])
-                libverprops += f"{prefix}.dependencies={linklist}\n"
+                    links = [link + "d" for link in links]
+                if links:
+                    linklist = ":".join(links)
+                    libverprops += f"{prefix}.{key}={linklist}\n"
 
         return libverprops
 

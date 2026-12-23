@@ -251,3 +251,18 @@ def _plain(node):
         if isinstance(node, kind):
             return kind(node)
     return str(node)
+
+
+class TestGetLinkProps:
+    def link_props(self, linux_props: dict, prefix: str = "libs.foo") -> str:
+        return LibraryYaml.__new__(LibraryYaml).get_link_props(defaultdict(lambda: [], linux_props), prefix)
+
+    def test_leaves_out_linux_system_libraries(self):
+        linux_props = {"staticliblink": ["gtest", "gmock", "pthread"], "dependencies": ["rt", "dl", "z"]}
+        assert self.link_props(linux_props) == "libs.foo.staticliblink=gtest:gmock\nlibs.foo.dependencies=z\n"
+
+    def test_writes_nothing_when_only_system_libraries_are_listed(self):
+        assert not self.link_props({"staticliblink": ["pthread"]})
+
+    def test_qt_links_to_debug_libraries(self):
+        assert self.link_props({"liblink": ["Qt6Core"]}, "libs.qt") == "libs.qt.liblink=Qt6Cored\n"
