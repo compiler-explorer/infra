@@ -1928,6 +1928,53 @@ def test_has_failed_before_no_records_returns_false(requests_mock):
     assert builder.has_failed_before() is False
 
 
+@pytest.mark.parametrize(
+    "records, forcebuild, build_status, expected",
+    [
+        ([_failed_record(commithash="prev")], False, BuildStatus.Failed, BuildStatus.Skipped),
+        ([_failed_record(commithash="prev")], False, BuildStatus.TimedOut, BuildStatus.Skipped),
+        ([_failed_record(commithash="prev")], True, BuildStatus.Failed, BuildStatus.Failed),
+        ([_failed_record(commithash="prev", compiler_version="other")], False, BuildStatus.Failed, BuildStatus.Failed),
+        ([], False, BuildStatus.TimedOut, BuildStatus.TimedOut),
+    ],
+)
+def test_only_new_failures_count_as_failed(requests_mock, tmp_path, records, forcebuild, build_status, expected):
+    builder = _make_builder_with_params(requests_mock)
+    builder.current_commit_hash = "abc123"
+    builder.forcebuild = forcebuild
+    requests_mock.get(_FAILED_URL, json=records)
+    # Reporting a failure adds a record, which must not make this same failure look like a retry.
+    record_failure = mock.Mock(side_effect=lambda *_: setattr(builder, "_failed_builds", [_failed_record()]))
+    with (
+        patch.object(builder, "writebuildscript"),
+        patch.object(builder, "writeconanfile"),
+        patch.object(builder, "is_already_uploaded", return_value=False),
+        patch.object(builder, "conanproxy_login"),
+        patch.object(builder, "executebuildscript", return_value=build_status),
+        patch.object(builder, "save_build_logging", record_failure),
+        patch("lib.library_builder.shutil.copytree"),
+    ):
+        status = builder.makebuildfor(
+            "g141",
+            "",
+            "/opt/gcc/bin/g++",
+            "",
+            "/opt/gcc",
+            "Linux",
+            "Debug",
+            "x86_64",
+            "",
+            "",
+            [""],
+            "",
+            mock.Mock(path=tmp_path),
+            {},
+            1,
+        )
+    assert status == expected
+    assert record_failure.call_args.args[0] == build_status
+
+
 # Direct unit tests for fetch_all_annotations.
 
 _ANNOTATIONS_BULK_URL = "https://conan.compiler-explorer.com/annotations/testlib/1.0.0"
