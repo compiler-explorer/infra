@@ -47,9 +47,6 @@ class CERouterInstance:
 
     def __init__(self, instance):
         self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "ce-router"
 
     def __str__(self):
         return f"{self.instance.id}@{self.instance.private_ip_address}"

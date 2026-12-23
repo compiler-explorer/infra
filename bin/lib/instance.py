@@ -3,6 +3,7 @@ from __future__ import annotations
 import functools
 import logging
 from multiprocessing.pool import ThreadPool
+from typing import ClassVar
 
 from lib.amazon import as_client, ec2, ec2_client, elb_client, get_all_releases, release_for
 from lib.ssh import can_ssh_to, exec_remote
@@ -83,170 +84,62 @@ class Instance:
             )
 
 
-class AdminInstance:
+class SingletonInstance:
+    """A machine that there is only one of, found by its Name tag."""
+
+    name_tag: ClassVar[str]
+
     def __init__(self, instance):
         self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "admin"
+
+    @classmethod
+    def instance(cls):
+        return cls(_singleton_instance(cls.name_tag))
+
+    def start(self):
+        self.instance.start()
+
+    def stop(self):
+        self.instance.stop()
+
+    def status(self):
+        self.instance.load()
+        return self.instance.state["Name"]
+
+
+class AdminInstance(SingletonInstance):
+    name_tag = "AdminNode"
 
     @property
     def address(self):
         return self.instance.public_ip_address
 
-    @staticmethod
-    def instance():
-        return AdminInstance(_singleton_instance("AdminNode"))
+
+class ConanInstance(SingletonInstance):
+    name_tag = "ConanNode"
 
 
-class ConanInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "conan"
-
-    @staticmethod
-    def instance():
-        return ConanInstance(_singleton_instance("ConanNode"))
+class SMBInstance(SingletonInstance):
+    name_tag = "CESMBServer"
 
 
-class SMBInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "smbserver"
-
-    @staticmethod
-    def instance():
-        return SMBInstance(_singleton_instance("CESMBServer"))
+class SMBTestInstance(SingletonInstance):
+    name_tag = "CESMBTestServer"
 
 
-class SMBTestInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "smbtestserver"
-
-    @staticmethod
-    def instance():
-        return SMBTestInstance(_singleton_instance("CESMBTestServer"))
+class RunnerInstance(SingletonInstance):
+    name_tag = "CERunner"
 
 
-class RunnerInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "runner"
-
-    @staticmethod
-    def instance():
-        return RunnerInstance(_singleton_instance("CERunner"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
+class GpuRunnerInstance(SingletonInstance):
+    name_tag = "CEGPURunner"
 
 
-class GpuRunnerInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "gpu-runner"
-
-    @staticmethod
-    def instance():
-        return GpuRunnerInstance(_singleton_instance("CEGPURunner"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
-
-
-class WinRunnerInstance:
+class WinRunnerInstance(SingletonInstance):
+    name_tag = "CEWinRunner"
     # No ubuntu user on Windows; sshd matches this against the administrators group, which is
     # what init/start.ps1 installs the authorized keys for.
     ssh_user = "Administrator"
-
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "winrunner"
-
-    @staticmethod
-    def instance():
-        return WinRunnerInstance(_singleton_instance("CEWinRunner"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
-
-
-class SMBServerInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "runner"
-
-    @staticmethod
-    def instance():
-        return SMBServerInstance(_singleton_instance("CESMBServer"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
-
-
-class SMBTestServerInstance:
-    def __init__(self, instance):
-        self.instance = instance
-        self.elb_health = "unknown"
-        self.service_status = {"SubState": "unknown"}
-        self.running_version = "runner"
-
-    @staticmethod
-    def instance():
-        return SMBTestServerInstance(_singleton_instance("CESMBTestServer"))
-
-    def start(self):
-        self.instance.start()
-
-    def stop(self):
-        self.instance.stop()
-
-    def status(self):
-        self.instance.load()
-        return self.instance.state["Name"]
 
 
 def print_instances(instances, number=False):

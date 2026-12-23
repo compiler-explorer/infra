@@ -4,19 +4,16 @@ import json
 import sys
 import time
 from collections.abc import Sequence
-from tempfile import NamedTemporaryFile
 
-import boto3
 import click
 
-from lib.discovery import copy_discovery, s3_key_for_discovery
+from lib.discovery import copy_discovery, upload_discovery
 from lib.env import Environment
 from lib.instance import WinRunnerInstance
-from lib.ssh import exec_remote, exec_remote_to_stdout, get_remote_file, run_remote_shell
+from lib.runner_startup import start_and_wait_for_ssh
+from lib.ssh import exec_remote, exec_remote_to_stdout, run_remote_shell
 
 from .cli import cli
-
-_S3_CONFIG = dict(ACL="public-read")
 
 # Absolute paths through Win32-OpenSSH's sftp server are rooted at a leading slash.
 DISCOVERY_REMOTE_PATH = "/C:/tmp/discovered-compilers.json"
@@ -123,19 +120,9 @@ def check_discovery_json_contents(contents: str) -> None:
 @click.argument("version", required=True)
 def win_runner_uploaddiscovery(environment: str, version: str):
     """Download discovery json from the Windows runner and upload it to S3."""
-    with NamedTemporaryFile(suffix=".json") as temp_json_file:
-        get_remote_file(WinRunnerInstance.instance(), DISCOVERY_REMOTE_PATH, temp_json_file.name)
-        temp_json_file.seek(0)
-
-        check_discovery_json_contents(temp_json_file.read().decode("utf-8"))
-        temp_json_file.seek(0)
-
-        boto3.client("s3").put_object(
-            Bucket="compiler-explorer",
-            Key=s3_key_for_discovery(environment, version),
-            Body=temp_json_file,
-            **_S3_CONFIG,
-        )
+    upload_discovery(
+        WinRunnerInstance.instance(), DISCOVERY_REMOTE_PATH, environment, version, check_discovery_json_contents
+    )
     print(f"Uploaded discovery for {environment}/{version}")
 
 
@@ -152,26 +139,7 @@ def win_runner_promote(version: str):
 def win_runner_start():
     """Start the Windows runner instance."""
     instance = WinRunnerInstance.instance()
-    if instance.status() == "stopped":
-        print("Starting Windows runner instance...")
-        instance.start()
-        for _ in range(60):
-            if instance.status() == "running":
-                break
-            time.sleep(5)
-        else:
-            raise RuntimeError(f"Unable to start instance, still in state: {instance.status()}")
-
-    for _ in range(60):
-        try:
-            r = exec_remote(instance, ["echo", "hello"], timeout=BOOT_SSH_TIMEOUT)
-            if r.strip() == "hello":
-                break
-        except RuntimeError as e:
-            print(f"Still waiting for SSH: got: {e}")
-        time.sleep(5)
-    else:
-        raise RuntimeError("Unable to get SSH access")
+    start_and_wait_for_ssh(instance, "Windows runner", ssh_timeout=BOOT_SSH_TIMEOUT)
 
     # There is no journalctl here, so wait on the file init/start.ps1 writes when it finishes.
     for _ in range(60):

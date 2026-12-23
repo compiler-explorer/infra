@@ -18,8 +18,7 @@ def conan():
 def conan_status():
     """Show the status of the conan instance."""
     instance = ConanInstance.instance()
-    instance.instance.load()
-    state = instance.instance.state["Name"]
+    state = instance.status()
     print(f"Instance:  {instance.instance.id} ({instance.instance.instance_type})")
     print(f"State:     {state}")
     if state != "running":
