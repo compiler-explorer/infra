@@ -10,7 +10,8 @@ Managed today: folder **CE Alerts** and its rule groups -- Instance Restarts
 low, infra#2310), Staging Instances (staging left running). Every hand-made
 alert has been adopted or replaced; the remaining rules in the stack
 (`integrations-linux-node`, synthetic monitoring) are vendor/plugin-owned --
-leave them alone. Contact point **Discord Alerts** is managed here too (provisioned, so read-only in the UI); its
+leave them alone. The synthetic monitoring checks and their alerts (godbolt.org, its
+compiler list API and the public conan pages) are managed in `synthetics.tf`. Contact point **Discord Alerts** is managed here too (provisioned, so read-only in the UI); its
 webhook comes from SSM `/admin/discord_webhook_url`, shared with the AWS root's
 `cloudwatch_to_discord` Lambda so CloudWatch and Grafana alerts reach the same
 channel. Change the channel by updating that parameter and applying both roots.
@@ -47,6 +48,10 @@ same exposure as other secrets in the AWS state. Current token expires
 **2026-12-31**; rotate by creating a new service-account token and
 `aws ssm put-parameter --overwrite`, and update this date.
 
+Synthetic monitoring uses a separate access token, read from SSM
+`/admin/grafanaSyntheticsToken`. Create one in Grafana under Testing & synthetics,
+Synthetics, Config, Access tokens.
+
 Folders with restricted permissions are invisible to the service account;
 rules in them cannot be listed, adopted or deleted with this token.
 
@@ -61,6 +66,8 @@ because the provider config depends on a data source.) Import ids:
   for in-place updates
 - `grafana_contact_point`: the name. Secure fields export as `[REDACTED]`, so
   supply the real value (via `data "aws_ssm_parameter"`); it then sits in state
+- `grafana_synthetic_monitoring_check` and `grafana_synthetic_monitoring_check_alerts`:
+  the check's numeric id
 - `grafana_dashboard`: dashboard uid; keep JSON in a file via `config_json`
 
 The notification policy tree is managed in `main.tf` as a whole (`grafana_notification_policy` is a singleton); rules still use
