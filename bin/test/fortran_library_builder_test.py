@@ -6,6 +6,7 @@ from subprocess import TimeoutExpired
 from unittest import mock
 from unittest.mock import patch
 
+import pytest
 from lib.fortran_library_builder import BuildStatus, FortranLibraryBuilder
 from lib.installation_context import InstallationContext
 from lib.library_build_config import LibraryBuildConfig
@@ -471,3 +472,40 @@ def test_writebuildscript_fpm_shows_log_tail_on_failure(tmp_path, requests_mock)
     script = (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
     assert "fpm build --verbose > cefpmbuildlog.txt 2>&1 || " in script
     assert "tail -200 cefpmbuildlog.txt >&2; exit 1;" in script
+
+
+@pytest.mark.parametrize(
+    "records, expected",
+    [([_fortran_failed_record(commithash="prev")], BuildStatus.Skipped), ([], BuildStatus.Failed)],
+)
+def test_fortran_only_new_failures_count_as_failed(requests_mock, tmp_path, records, expected):
+    builder = _make_fortran_builder_with_buildparams(requests_mock)
+    requests_mock.get(_FORTRAN_FAILED_URL, json=records)
+    # Reporting a failure adds a record, which must not make this same failure look like a retry.
+    record_failure = mock.Mock(side_effect=lambda *_: setattr(builder, "_failed_builds", [_fortran_failed_record()]))
+    with (
+        patch.object(builder, "writebuildscript"),
+        patch.object(builder, "writeconanfile"),
+        patch.object(builder, "is_already_uploaded", return_value=False),
+        patch.object(builder, "conanproxy_login"),
+        patch.object(builder, "executebuildscript", return_value=BuildStatus.Failed),
+        patch.object(builder, "save_build_logging", record_failure),
+        patch("lib.fortran_library_builder.shutil.copytree"),
+    ):
+        status = builder.makebuildfor(
+            "f2018",
+            "",
+            "/opt/f/bin/gfortran",
+            "",
+            "/opt/f",
+            "Linux",
+            "Debug",
+            "x86_64",
+            "",
+            "",
+            [""],
+            "",
+            mock.Mock(path=tmp_path),
+        )
+    assert status == expected
+    assert record_failure.call_args.args[0] == BuildStatus.Failed

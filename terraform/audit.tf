@@ -4,9 +4,68 @@ resource "aws_cloudtrail" "audit" {
   name                          = "ce-audit"
   s3_bucket_name                = aws_s3_bucket.cloudtrail.id
   include_global_service_events = true
-  event_selector {
-    include_management_events = true
-    read_write_type           = "All"
+  advanced_event_selector {
+    name = "Management events"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Management"]
+    }
+  }
+  # Item-level calls on the short link tables, so reads in bulk leave a record.
+  advanced_event_selector {
+    name = "Short link tables"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Data"]
+    }
+    field_selector {
+      field  = "resources.type"
+      equals = ["AWS::DynamoDB::Table"]
+    }
+    field_selector {
+      field  = "resources.ARN"
+      equals = [aws_dynamodb_table.links.arn, aws_dynamodb_table.goo_gl_links.arn]
+    }
+  }
+  # The main bucket is a CloudFront origin for public static files, so reads are
+  # left out: only changes and listings are recorded.
+  advanced_event_selector {
+    name = "Main bucket writes"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Data"]
+    }
+    field_selector {
+      field  = "resources.type"
+      equals = ["AWS::S3::Object"]
+    }
+    field_selector {
+      field       = "resources.ARN"
+      starts_with = ["${aws_s3_bucket.compiler-explorer.arn}/"]
+    }
+    field_selector {
+      field  = "readOnly"
+      equals = ["false"]
+    }
+  }
+  advanced_event_selector {
+    name = "Main bucket listings"
+    field_selector {
+      field  = "eventCategory"
+      equals = ["Data"]
+    }
+    field_selector {
+      field  = "resources.type"
+      equals = ["AWS::S3::Object"]
+    }
+    field_selector {
+      field       = "resources.ARN"
+      starts_with = ["${aws_s3_bucket.compiler-explorer.arn}/"]
+    }
+    field_selector {
+      field       = "eventName"
+      starts_with = ["ListObject"]
+    }
   }
   is_multi_region_trail      = true
   enable_log_file_validation = true

@@ -486,7 +486,7 @@ class InstallationContext:
         from_path = Path(from_path)
         if len(lines) > 0:
             _LOGGER.info("Running script")
-            if self.platform == LibraryPlatform.Linux:
+            if not is_windows():
                 script_file = from_path / "ce_script.sh"
                 with script_file.open("w", encoding="utf-8") as f:
                     f.write("#!/bin/bash\n\nset -euo pipefail\n\n")
@@ -497,7 +497,7 @@ class InstallationContext:
                 self.stage_command(staging, [str(script_file)], cwd=from_path)
                 if not self.dry_run:
                     script_file.unlink()
-            elif self.platform == LibraryPlatform.Windows:
+            else:
                 script_file = from_path / "ce_script.ps1"
                 with script_file.open("w", encoding="utf-8") as f:
                     for line in lines:

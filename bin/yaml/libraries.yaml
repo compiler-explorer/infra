@@ -1870,6 +1870,14 @@ libraries:
         targets:
         - trunk
         type: github
+      bdifferential:
+        build_type: none
+        check_file: include/boost/differential/dual.hpp
+        method: nightlyclone
+        repo: correaa/boost-differential
+        targets:
+        - trunk
+        type: gitlab
       belleviews:
         build_type: none
         check_file: sources/belleviews.hpp
@@ -1935,9 +1943,6 @@ libraries:
           targets:
           - main
         beman_inplace_vector:
-          targets:
-          - main
-        beman_integer_division:
           targets:
           - main
         beman_iterator_interface:
