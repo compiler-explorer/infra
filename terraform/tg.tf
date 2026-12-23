@@ -30,35 +30,6 @@ resource "aws_alb_target_group" "ce" {
   }
 }
 
-resource "aws_alb_target_group" "conan" {
-  lifecycle {
-    create_before_destroy = true
-  }
-  name                 = "ConanGroup"
-  port                 = 1080
-  protocol             = "HTTP"
-  vpc_id               = module.ce_network.vpc.id
-  deregistration_delay = 15
-  health_check {
-    path                = "/healthcheck"
-    timeout             = 3
-    unhealthy_threshold = 3
-    healthy_threshold   = 2
-    interval            = 5
-    protocol            = "HTTP"
-  }
-  stickiness {
-    type    = "lb_cookie"
-    enabled = false
-  }
-}
-
-resource "aws_alb_target_group_attachment" "CEConanServerTargetInstance" {
-  target_group_arn = aws_alb_target_group.conan.id
-  target_id        = aws_instance.ConanNode.id
-  port             = 1080
-}
-
 # Target group for the status Lambda
 resource "aws_alb_target_group" "lambda_status" {
   name        = "StatusApiTargetGroup"

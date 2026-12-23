@@ -81,15 +81,6 @@ resource "aws_security_group" "CompilerExplorerAlb" {
   }
 }
 
-resource "aws_security_group" "InternalServicesAlb" {
-  vpc_id      = module.ce_network.vpc.id
-  name        = "internal-services-alb-sg"
-  description = "Security group for internal services load balancer (conan, etc)"
-  tags = {
-    Name = "InternalServicesLoadBalancer"
-  }
-}
-
 resource "aws_security_group_rule" "ALB_HttpsFromAnywhere" {
   security_group_id = aws_security_group.CompilerExplorerAlb.id
   type              = "ingress"
@@ -103,34 +94,6 @@ resource "aws_security_group_rule" "ALB_HttpsFromAnywhere" {
 
 resource "aws_security_group_rule" "ALB_EgressToAnywhere" {
   security_group_id = aws_security_group.CompilerExplorerAlb.id
-  type              = "egress"
-  from_port         = 0
-  to_port           = 65535
-  cidr_blocks       = ["0.0.0.0/0"]
-  ipv6_cidr_blocks  = ["::/0"]
-  protocol          = "-1"
-  description       = "Allow egress to anywhere"
-}
-
-# Conan is served through CloudFront only, so the load balancer takes connections from CloudFront's
-# origin-facing addresses and nowhere else. One rule over the port range: the prefix list counts as
-# 55 entries against the 60-rule limit of a security group.
-data "aws_ec2_managed_prefix_list" "cloudfront_origin_facing" {
-  name = "com.amazonaws.global.cloudfront.origin-facing"
-}
-
-resource "aws_security_group_rule" "InternalALB_ConanFromCloudFront" {
-  security_group_id = aws_security_group.InternalServicesAlb.id
-  type              = "ingress"
-  from_port         = 1080
-  to_port           = 1443
-  prefix_list_ids   = [data.aws_ec2_managed_prefix_list.cloudfront_origin_facing.id]
-  protocol          = "tcp"
-  description       = "Conan (1080, 1443) from CloudFront only"
-}
-
-resource "aws_security_group_rule" "InternalALB_EgressToAnywhere" {
-  security_group_id = aws_security_group.InternalServicesAlb.id
   type              = "egress"
   from_port         = 0
   to_port           = 65535
@@ -159,16 +122,6 @@ resource "aws_security_group" "Conan" {
   tags = {
     Name = "Conan"
   }
-}
-
-resource "aws_security_group_rule" "Conan_HttpFromAlb" {
-  security_group_id        = aws_security_group.Conan.id
-  type                     = "ingress"
-  from_port                = 1080
-  to_port                  = 1080
-  source_security_group_id = aws_security_group.InternalServicesAlb.id
-  protocol                 = "tcp"
-  description              = "Conan proxy from the internal services ALB"
 }
 
 resource "aws_security_group_rule" "Conan_SshFromAdminNode" {
