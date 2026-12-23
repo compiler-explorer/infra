@@ -518,7 +518,8 @@ function AddToHosts {
 
 function AddConanToHostsAndFirewall {
     $hostname = "conan.compiler-explorer.com"
-    $ip = "18.160.18.12"
+    # The internal load balancer: conan_private_ip in terraform/conan_internal.tf.
+    $ip = "172.30.0.10"
 
     $content = Get-Content "C:\Windows\System32\drivers\etc\hosts"
     $content = $content,($ip + " " + $hostname)
