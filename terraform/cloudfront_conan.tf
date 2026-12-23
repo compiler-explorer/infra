@@ -1,24 +1,21 @@
+# The public side of conan.compiler-explorer.com: the pages conanproxy publishes to a bucket. The conan
+# server itself is only reachable from inside the VPC (conan_internal.tf).
+resource "aws_cloudfront_origin_access_control" "conan-public" {
+  name                              = "conan-public"
+  origin_access_control_origin_type = "s3"
+  signing_behavior                  = "always"
+  signing_protocol                  = "sigv4"
+}
+
 resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
   origin {
-    domain_name = "compiler-explorer.s3.amazonaws.com"
-    origin_id   = "S3-compiler-explorer"
+    domain_name              = aws_s3_bucket.conan-public.bucket_regional_domain_name
+    origin_id                = "conan-public"
+    origin_access_control_id = aws_cloudfront_origin_access_control.conan-public.id
   }
-  origin {
-    domain_name = aws_alb.InternalServices.dns_name
-    origin_id   = "InternalServices"
-    custom_origin_config {
-      http_port                = 1080
-      https_port               = 1443
-      origin_read_timeout      = 60
-      origin_keepalive_timeout = 60
-      origin_protocol_policy   = "https-only"
-      origin_ssl_protocols = [
-        "TLSv1",
-        "TLSv1.2",
-        "TLSv1.1"
-      ]
-    }
-  }
+
+  # Without the policy, every page would be a 403.
+  depends_on = [aws_s3_bucket_policy.conan-public]
 
   enabled          = true
   is_ipv6_enabled  = true
@@ -39,9 +36,8 @@ resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
     prefix          = "cloudfront/"
   }
 
-  http_version = "http2"
-
-  web_acl_id = aws_wafv2_web_acl.conan.arn
+  http_version        = "http2"
+  default_root_object = "index.html"
 
   restrictions {
     geo_restriction {
@@ -57,192 +53,68 @@ resource "aws_cloudfront_distribution" "conan-compiler-explorer-com" {
   }
 
   default_cache_behavior {
-    allowed_methods = [
-      "HEAD",
-      "DELETE",
-      "POST",
-      "GET",
-      "OPTIONS",
-      "PUT",
-      "PATCH"
-    ]
-    cached_methods = [
-      "HEAD",
-      "GET"
-    ]
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.security-notice.id
-    forwarded_values {
-      cookies {
-        forward = "all"
-      }
-      query_string = true
-      headers = [
-        "*"
-      ]
-    }
-    target_origin_id       = "InternalServices"
-    viewer_protocol_policy = "redirect-to-https"
-    compress               = true
+    allowed_methods            = ["HEAD", "GET"]
+    cached_methods             = ["HEAD", "GET"]
+    cache_policy_id            = data.aws_cloudfront_cache_policy.caching_optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.conan-public.id
+    target_origin_id           = "conan-public"
+    viewer_protocol_policy     = "redirect-to-https"
+    compress                   = true
   }
 }
 
-# Kept separate from the main site's ACL: its rate limits are tuned for browsers, and the
-# conan clients here are library builders and compile nodes fetching many files quickly.
-resource "aws_wafv2_web_acl" "conan" {
-  name  = "Conan"
-  scope = "CLOUDFRONT"
-  default_action {
-    allow {}
+data "aws_cloudfront_cache_policy" "caching_optimized" {
+  name = "Managed-CachingOptimized"
+}
+
+# The library list on the main site reads /annotations from the browser, so this needs CORS as well as
+# the notice in the ce-security-notice policy: a behaviour can only have one policy.
+resource "aws_cloudfront_response_headers_policy" "conan-public" {
+  name    = "conan-public"
+  comment = "CORS, and the notice that no security testing of the service is authorised"
+
+  cors_config {
+    access_control_allow_credentials = false
+    access_control_allow_headers {
+      items = ["*"]
+    }
+    access_control_allow_methods {
+      items = ["GET", "HEAD"]
+    }
+    access_control_allow_origins {
+      items = ["*"]
+    }
+    origin_override = true
   }
 
-  rule {
-    name     = "deny-ipv4"
-    priority = 0
-    action {
-      block {}
-    }
-    statement {
-      ip_set_reference_statement {
-        arn = aws_wafv2_ip_set.banned-ipv4.arn
-      }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "conan-deny-ipv4"
-      sampled_requests_enabled   = true
+  custom_headers_config {
+    items {
+      header   = "X-Security-Notice"
+      value    = local.security_notice
+      override = true
     }
   }
+}
 
-  rule {
-    name     = "deny-ipv6"
-    priority = 1
-    action {
-      block {}
+data "aws_iam_policy_document" "conan-public" {
+  # ListBucket makes a page that isn't there a 404 instead of a 403.
+  statement {
+    actions   = ["s3:GetObject", "s3:ListBucket"]
+    resources = [aws_s3_bucket.conan-public.arn, "${aws_s3_bucket.conan-public.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
     }
-    statement {
-      ip_set_reference_statement {
-        arn = aws_wafv2_ip_set.banned-ipv6.arn
-      }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "conan-deny-ipv6"
-      sampled_requests_enabled   = true
+    # Any distribution of ours, not just the one above, so that the policy can be in place before it.
+    condition {
+      test     = "ArnLike"
+      variable = "AWS:SourceArn"
+      values   = ["arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/*"]
     }
   }
+}
 
-  # The main site only counts these addresses now; nothing they could want is served from here,
-  # so this ACL keeps refusing them.
-  rule {
-    name     = "deny-counted-ipv4"
-    priority = 3
-    action {
-      block {}
-    }
-    statement {
-      ip_set_reference_statement {
-        arn = aws_wafv2_ip_set.counted-ipv4.arn
-      }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "conan-deny-counted-ipv4"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # No conan path has a parent-directory segment; the proxy refuses them too.
-  rule {
-    name     = "deny-dot-dot"
-    priority = 2
-    action {
-      block {}
-    }
-    statement {
-      byte_match_statement {
-        positional_constraint = "CONTAINS"
-        search_string         = "../"
-        field_to_match {
-          uri_path {}
-        }
-        text_transformation {
-          priority = 0
-          type     = "URL_DECODE"
-        }
-        text_transformation {
-          priority = 1
-          type     = "URL_DECODE_UNI"
-        }
-      }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "conan-deny-dot-dot"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  # Conan paths are plain names separated by slashes. An encoded slash, backslash or percent sign in
-  # the path is never one of ours; the proxy and the server refuse them too.
-  rule {
-    name     = "deny-encoded-separators"
-    priority = 4
-    action {
-      block {}
-    }
-    statement {
-      or_statement {
-        statement {
-          byte_match_statement {
-            positional_constraint = "CONTAINS"
-            search_string         = "%2f"
-            field_to_match {
-              uri_path {}
-            }
-            text_transformation {
-              priority = 0
-              type     = "LOWERCASE"
-            }
-          }
-        }
-        statement {
-          byte_match_statement {
-            positional_constraint = "CONTAINS"
-            search_string         = "%5c"
-            field_to_match {
-              uri_path {}
-            }
-            text_transformation {
-              priority = 0
-              type     = "LOWERCASE"
-            }
-          }
-        }
-        statement {
-          byte_match_statement {
-            positional_constraint = "CONTAINS"
-            search_string         = "%25"
-            field_to_match {
-              uri_path {}
-            }
-            text_transformation {
-              priority = 0
-              type     = "LOWERCASE"
-            }
-          }
-        }
-      }
-    }
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "conan-deny-encoded-separators"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  visibility_config {
-    cloudwatch_metrics_enabled = true
-    metric_name                = "conan-ok"
-    sampled_requests_enabled   = true
-  }
+resource "aws_s3_bucket_policy" "conan-public" {
+  bucket = aws_s3_bucket.conan-public.id
+  policy = data.aws_iam_policy_document.conan-public.json
 }
