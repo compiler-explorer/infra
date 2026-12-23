@@ -618,3 +618,20 @@ def test_writebuildscript_cargo_line(tmp_path, requests_mock, json_messages):
         )
     else:
         assert cargo_line == "$CARGO build --all-features --target-dir /b/build > /b/log/buildlog.txt 2>&1"
+
+
+def test_save_build_logging_survives_invalid_utf8(tmp_path, requests_mock):
+    requests_mock.get(f"{BASE}rust.amazon.properties", text="")
+    builder = RustLibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "rust",
+        "rustlib",
+        "1.0.0",
+        mock.Mock(spec_set=InstallationContext),
+        create_rust_test_build_config(),
+    )
+    builder.conanserverproxy_token = "token"
+    (tmp_path / "buildlog.txt").write_bytes(b"caf\xf3 error\n")
+    with patch("lib.rust_library_builder.resil_post") as post:
+        builder.save_build_logging(BuildStatus.Failed, str(tmp_path), "", {"build_method": "--all-features"})
+    assert json.loads(post.call_args.args[2])["logging"] == "caf\ufffd error\n"

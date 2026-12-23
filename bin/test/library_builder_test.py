@@ -2148,3 +2148,9 @@ def test_writebuildscript_native_build_searches_the_host(tmp_path, requests_mock
     script = _write_cross_buildscript(tmp_path, requests_mock, target="x86_64-linux-gnu", sysroot="/sysroot")
     assert "CMAKE_FIND_ROOT_PATH" not in script
     assert "PKG_CONFIG" not in script
+
+
+def test_read_log_tail_replaces_invalid_utf8(tmp_path):
+    log = tmp_path / "log.txt"
+    log.write_bytes(b"caf\xf3 error\n")
+    assert read_log_tail(str(log), 100) == "caf\ufffd error\n"

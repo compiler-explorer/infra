@@ -26,6 +26,7 @@ from lib.library_builder import (
     BuildStatus,
     FailedBuilds,
     PossibleBuilds,
+    build_log_max_bytes,
     build_target_settings,
     conan_settings_args,
     failed_on_recent_commit,
@@ -35,6 +36,7 @@ from lib.library_builder import (
     find_matching_package_id,
     match_failed_build,
     open_script,
+    read_log_tail,
     resil_get,
     resil_post,
 )
@@ -447,7 +449,7 @@ class FortranLibraryBuilder:
 
         logging_data = ""
         for logfile in loggingfiles:
-            logging_data += Path(logfile).read_text(encoding="utf-8")
+            logging_data += read_log_tail(logfile, build_log_max_bytes)
 
         if builtok == BuildStatus.TimedOut:
             logging_data = logging_data + "\n\n" + "BUILD TIMED OUT!!"

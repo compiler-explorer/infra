@@ -29,6 +29,7 @@ from lib.library_builder import (
     BuildStatus,
     FailedBuilds,
     PossibleBuilds,
+    build_log_max_bytes,
     build_target_settings,
     conan_settings_args,
     fetch_all_annotations,
@@ -37,6 +38,7 @@ from lib.library_builder import (
     find_matching_package_id,
     match_failed_build,
     open_script,
+    read_log_tail,
     resil_get,
     resil_post,
 )
@@ -431,7 +433,7 @@ require {self.module_path} {self.target_name}
         logging_data = ""
         log_file = logfolder / "buildlog.txt"
         if log_file.exists():
-            logging_data = log_file.read_text()
+            logging_data = read_log_tail(str(log_file), build_log_max_bytes)
 
         if builtok == BuildStatus.TimedOut:
             logging_data += "\n\nBUILD TIMED OUT!!"
