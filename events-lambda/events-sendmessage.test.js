@@ -184,3 +184,57 @@ test('an ack that gets a 410 is delivered by the retry', async t => {
         ['worker-conn', 'worker-conn'],
     );
 });
+
+function lookupFailure() {
+    const message = 'getaddrinfo EBUSY example.com';
+    return Object.assign(new Error(message), {code: 'EBUSY', syscall: 'getaddrinfo', $metadata: {attempts: 1}});
+}
+
+// Runs setTimeout callbacks at once, and returns the delays that were asked for.
+function skipDelays(t) {
+    const delays = [];
+    t.mock.method(globalThis, 'setTimeout', (callback, ms) => {
+        delays.push(ms);
+        setImmediate(callback);
+    });
+    return delays;
+}
+
+test('a post whose hostname lookup fails is retried', async t => {
+    t.mock.method(DynamoDBClient.prototype, 'send', async () => ({}));
+    const delays = skipDelays(t);
+    let attempts = 0;
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
+        attempts++;
+        if (attempts < 3) throw lookupFailure();
+        return {};
+    });
+    const res = await handler(event('subscribe-with-ack: guid-dns'));
+    assert.equal(res.statusCode, 200);
+    assert.equal(attempts, 3);
+    assert.deepEqual(delays, [250, 500]);
+});
+
+test('a post gives up when the hostname lookup keeps failing', async t => {
+    const delays = skipDelays(t);
+    let attempts = 0;
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
+        attempts++;
+        throw lookupFailure();
+    });
+    const res = await handler(event('ping'));
+    assert.equal(res.statusCode, 501);
+    assert.equal(attempts, 5);
+    assert.ok(delays.reduce((total, ms) => total + ms, 0) < 5000);
+});
+
+test('a post that fails after the lookup is not retried', async t => {
+    let attempts = 0;
+    t.mock.method(ApiGatewayManagementApiClient.prototype, 'send', async () => {
+        attempts++;
+        throw Object.assign(new Error('Forbidden'), {$metadata: {httpStatusCode: 403}});
+    });
+    const res = await handler(event('ping'));
+    assert.equal(res.statusCode, 501);
+    assert.equal(attempts, 1);
+});

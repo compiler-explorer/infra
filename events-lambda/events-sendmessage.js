@@ -6,12 +6,30 @@ import {EventsConnections} from './events-connections.js';
 // $disconnect removes them when the connection really closes, and they expire anyway.
 const GONE_RETRY_DELAY_MS = 200;
 
+// Looking up the events API's hostname can fail for a few seconds at a time. Nothing has been sent at that point, so
+// the post can safely be repeated. These delays add up to less than the 5 seconds ce-router waits for a subscription.
+const LOOKUP_RETRY_DELAYS_MS = [250, 500, 1000, 2000];
+
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function post_retrying_lookups(apiGwClient, connectionId, postData) {
+    for (const delay of LOOKUP_RETRY_DELAYS_MS) {
+        try {
+            return await apiGwClient.send(new PostToConnectionCommand({ConnectionId: connectionId, Data: postData}));
+        } catch (e) {
+            if (e.syscall !== 'getaddrinfo') throw e;
+            // eslint-disable-next-line no-console
+            console.warn(`PostToConnection to ${connectionId} failed (${e.message}), retrying in ${delay}ms`);
+            await sleep(delay);
+        }
+    }
+    return apiGwClient.send(new PostToConnectionCommand({ConnectionId: connectionId, Data: postData}));
+}
 
 // Returns false on a 410, and throws any other error.
 async function post_to_connection(apiGwClient, connectionId, postData) {
     try {
-        await apiGwClient.send(new PostToConnectionCommand({ConnectionId: connectionId, Data: postData}));
+        await post_retrying_lookups(apiGwClient, connectionId, postData);
         return true;
     } catch (e) {
         if (e.$metadata?.httpStatusCode === 410 || e.statusCode === 410) {
