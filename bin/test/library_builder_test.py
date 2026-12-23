@@ -2175,6 +2175,12 @@ def test_read_log_tail_cuts_large_logs_to_their_tail(tmp_path):
     assert read_log_tail(str(log), 15) == f"[{log}: first 1000 bytes cut]\nerror: the end\n"
 
 
+def test_read_log_tail_replaces_invalid_utf8(tmp_path):
+    log = tmp_path / "log.txt"
+    log.write_bytes(b"caf\xf3 error\n")
+    assert read_log_tail(str(log), 100) == "caf\ufffd error\n"
+
+
 def _write_cross_buildscript(tmp_path, requests_mock, *, target, sysroot, options=""):
     with (
         mock.patch.object(LibraryBuilder, "getDefaultTargetFromCompiler", return_value=target),

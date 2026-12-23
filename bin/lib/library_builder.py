@@ -758,9 +758,6 @@ class BaseLibraryBuilder:
             response = json.loads(request.content)
             self.conanserverproxy_token = response["token"]
 
-    def read_log(self, path: str) -> str:
-        return Path(path).read_text(encoding="utf-8")
-
     def post_build_result(
         self, status: BuildStatus, logfolder, extralogtext: str | None = None, failed_flags: str | None = None
     ) -> requests.Response:
@@ -771,7 +768,7 @@ class BaseLibraryBuilder:
         logging_data = ""
         for pattern in self.log_files:
             for logfile in glob.glob(f"{logfolder}/{pattern}"):
-                logging_data += self.read_log(logfile)
+                logging_data += read_log_tail(logfile, build_log_max_bytes)
         if status == BuildStatus.TimedOut:
             logging_data += "\n\nBUILD TIMED OUT!!"
         if extralogtext is not None:
@@ -1942,9 +1939,6 @@ class LibraryBuilder(BaseLibraryBuilder):
             self.current_commit_hash = self.target_name
 
         return self.current_commit_hash
-
-    def read_log(self, path: str) -> str:
-        return read_log_tail(path, build_log_max_bytes)
 
     def save_build_logging(self, builtok, buildfolder, extralogtext):
         if builtok == BuildStatus.Ok:
