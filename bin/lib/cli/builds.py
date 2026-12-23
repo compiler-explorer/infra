@@ -36,7 +36,7 @@ from lib.builds_core import (
 from lib.cdn import DeploymentJob
 from lib.ce_utils import are_you_sure, confirm_action, confirm_branch, describe_current_release, display_releases
 from lib.cli import cli
-from lib.cli.runner import runner_discoveryexists
+from lib.discovery import discovery_exists
 from lib.env import Config, Environment
 from lib.releases import Release, Version, VersionSource
 
@@ -152,7 +152,7 @@ def builds_set_current(
             print(f"Found release {release}")
             to_set = release.key
     if to_set is not None and release is not None:
-        if cfg.env.discovery_required and not runner_discoveryexists(cfg.env.value, str(release.version)):
+        if cfg.env.discovery_required and not discovery_exists(cfg.env.value, str(release.version)):
             if not confirm_action(
                 f"Compiler discovery has not run for {cfg.env.value}/{release.version}, are you sure you want to continue?"
             ):

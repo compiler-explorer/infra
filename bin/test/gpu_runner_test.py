@@ -13,8 +13,8 @@ def test_gpu_runner_uploaddiscovery_uploads():
 
     with (
         patch("lib.cli.gpu_runner.GpuRunnerInstance") as mock_cls,
-        patch("lib.cli.gpu_runner.get_remote_file") as mock_get_remote,
-        patch("lib.cli.gpu_runner.boto3") as mock_boto3,
+        patch("lib.discovery.get_remote_file") as mock_get_remote,
+        patch("lib.discovery.boto3") as mock_boto3,
     ):
         mock_cls.instance.return_value = mock_instance
         mock_boto3.client.return_value = mock_s3

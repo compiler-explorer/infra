@@ -19,7 +19,7 @@ from lib.amazon import (
     set_current_key,
 )
 from lib.cdn import DeploymentJob
-from lib.cli.runner import runner_discoveryexists
+from lib.discovery import discovery_exists
 from lib.env import Config
 from lib.releases import Release, Version
 
@@ -102,7 +102,7 @@ def check_compiler_discovery(cfg: Config, version: str, branch: str | None = Non
             return None
 
     # Check compiler discovery
-    if cfg.env.discovery_required and not runner_discoveryexists(cfg.env.value, str(release.version)):
+    if cfg.env.discovery_required and not discovery_exists(cfg.env.value, str(release.version)):
         raise RuntimeError(f"Compiler discovery has not run for {cfg.env.value}/{release.version}")
 
     return release

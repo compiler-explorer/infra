@@ -1,19 +1,15 @@
 from __future__ import annotations
 
-import time
 from collections.abc import Sequence
-from tempfile import NamedTemporaryFile
 
-import boto3
 import click
 
-from lib.discovery import s3_key_for_discovery
+from lib.discovery import LINUX_DISCOVERY_PATH, upload_discovery
 from lib.instance import GpuRunnerInstance
-from lib.ssh import exec_remote, exec_remote_to_stdout, get_remote_file, run_remote_shell
+from lib.runner_startup import start_and_wait_for_ssh, wait_for_startup_service
+from lib.ssh import exec_remote_to_stdout, run_remote_shell
 
 from .cli import cli
-
-_S3_CONFIG = dict(ACL="public-read")
 
 
 @cli.group(name="gpu-runner")
@@ -51,56 +47,15 @@ def gpu_runner_discovery():
 @click.argument("version", required=True)
 def gpu_runner_uploaddiscovery(environment: str, version: str):
     """Download discovery JSON from GPU runner and upload to S3."""
-    with NamedTemporaryFile(suffix=".json") as temp_json_file:
-        get_remote_file(GpuRunnerInstance.instance(), "/home/ce/discovered-compilers.json", temp_json_file.name)
-        temp_json_file.seek(0)
-
-        boto3.client("s3").put_object(
-            Bucket="compiler-explorer",
-            Key=s3_key_for_discovery(environment, version),
-            Body=temp_json_file,
-            **_S3_CONFIG,
-        )
+    upload_discovery(GpuRunnerInstance.instance(), LINUX_DISCOVERY_PATH, environment, version)
 
 
 @gpu_runner.command(name="start")
 def gpu_runner_start():
     """Start the GPU runner instance."""
     instance = GpuRunnerInstance.instance()
-    if instance.status() == "stopped":
-        print("Starting GPU runner instance...")
-        instance.start()
-        for _ in range(60):
-            if instance.status() == "running":
-                break
-            time.sleep(5)
-        else:
-            raise RuntimeError(f"Unable to start instance, still in state: {instance.status()}")
-    for _ in range(60):
-        try:
-            r = exec_remote(instance, ["echo", "hello"])
-            if r.strip() == "hello":
-                break
-        except RuntimeError as e:
-            print(f"Still waiting for SSH: got: {e}")
-        time.sleep(5)
-    else:
-        raise RuntimeError("Unable to get SSH access")
-
-    for _ in range(60):
-        try:
-            r = exec_remote(instance, ["journalctl", "-b", "0", "-u", "compiler-explorer", "-r", "-n", "5", "-q"])
-            if (
-                "compiler-explorer.service: Deactivated successfully." in r  # 22.04
-                or "compiler-explorer.service: Succeeded." in r  # 20.04
-            ):
-                break
-        except:  # noqa: E722
-            print("Waiting for startup to complete")
-        time.sleep(5)
-    else:
-        raise RuntimeError("compiler-explorer service did not exit cleanly")
-
+    start_and_wait_for_ssh(instance, "GPU runner")
+    wait_for_startup_service(instance)
     print("GPU runner started OK")
 
 

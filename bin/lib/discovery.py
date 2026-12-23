@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from tempfile import NamedTemporaryFile
+
 import boto3
 import botocore.exceptions
+
+from lib.instance import SingletonInstance
+from lib.ssh import get_remote_file
+
+LINUX_DISCOVERY_PATH = "/home/ce/discovered-compilers.json"
 
 
 def s3_key_for_discovery(environment: str, version: str) -> str:
@@ -23,6 +31,29 @@ def discovery_exists(environment: str, version: str) -> bool:
         if e.response["Error"]["Code"] == "404":
             return False
         raise
+
+
+def upload_discovery(
+    instance: SingletonInstance,
+    remote_path: str,
+    environment: str,
+    version: str,
+    check: Callable[[str], None] | None = None,
+) -> None:
+    """Copy the discovery json from a runner to S3, unless check raises on its contents."""
+    with NamedTemporaryFile(suffix=".json") as temp_json_file:
+        get_remote_file(instance, remote_path, temp_json_file.name)
+
+        if check:
+            check(temp_json_file.read().decode("utf-8"))
+            temp_json_file.seek(0)
+
+        boto3.client("s3").put_object(
+            Bucket="compiler-explorer",
+            Key=s3_key_for_discovery(environment, version),
+            Body=temp_json_file,
+            ACL="public-read",
+        )
 
 
 def copy_discovery_to_prod(source_environment: str, version: str) -> bool:
