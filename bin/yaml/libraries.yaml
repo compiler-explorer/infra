@@ -1937,9 +1937,6 @@ libraries:
         beman_inplace_vector:
           targets:
           - main
-        beman_integer_division:
-          targets:
-          - main
         beman_iterator_interface:
           after_stage_script:
           - sed -i 's/add_subdirectory(examples)//g' CMakeLists.txt
