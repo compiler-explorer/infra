@@ -997,7 +997,7 @@ class LibraryBuilder(BaseLibraryBuilder):
         if match:
             return match[1]
         else:
-            match = re.search(r"--gxx-name=(\S*)", options)
+            match = re.search(r"-gxx-name=(\S*)", options)
             if match:
                 toolchainpath = Path(match[1]).parent / ".."
                 return os.path.abspath(toolchainpath)
