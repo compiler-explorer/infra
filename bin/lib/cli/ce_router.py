@@ -862,7 +862,7 @@ def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
         health_summary = format_healthcheck(health)
         version_summary = format_installed_version(installed, latest)
         click.echo(f"  {instance}: {health_summary}, version {version_summary}")
-        if not is_healthy(health) or (latest and installed != latest):
+        if not is_healthy(health) or installed != latest:
             failed = True
     if failed:
         sys.exit(1)
@@ -895,7 +895,8 @@ def is_healthy(response: str) -> bool:
         payload = json.loads(response)
     except json.JSONDecodeError:
         return False
-    return isinstance(payload, dict) and payload.get("status") == "healthy"
+    # A router whose websocket is still connecting says it is healthy, but can't return any results yet.
+    return isinstance(payload, dict) and payload.get("status") == "healthy" and payload.get("websocket") == "connected"
 
 
 def _fetch_healthcheck(instance: CERouterInstance) -> str:
