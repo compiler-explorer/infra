@@ -312,7 +312,7 @@ Deployment cancelled.
 ```
 
 `--promote-discovery` copies the discovery from staging (winstaging for winprod) without asking. If staging has none for
-that version either, the deployment is still cancelled.
+that version either, the deployment is cancelled under `--skip-confirmation`, and otherwise asks what to do as usual.
 
 ### Discovery Copy Process
 
