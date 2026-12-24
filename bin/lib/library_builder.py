@@ -1132,7 +1132,8 @@ class LibraryBuilder(BaseLibraryBuilder):
 
         Generating code for 32-bit x86, or compiling against libc++, is not enough: the runtime has to be installed
         too, and often isn't. CE's clangs ship libc++ for x86_64 only, and a clang without --gcc-toolchain links
-        against the host gcc, which has no 32-bit runtime. Every library build for such a combination fails.
+        against the host gcc, which has no 32-bit runtime. MinGW compilers list x86 as a target, but come with 64-bit
+        libraries only. Every library build for such a combination fails.
         """
         compiler_type = self.get_compiler_type(compiler)
         flags = []
@@ -1140,7 +1141,7 @@ class LibraryBuilder(BaseLibraryBuilder):
             flags += x86_32_arch_flag(compiler_type).split()
         if stdlib and is_clang_variant(compiler_type):
             flags.append(f"-stdlib={stdlib}")
-        if self.platform != LibraryPlatform.Linux or not flags:
+        if not flags:
             return True
 
         props = self.compilerprops[compiler]
@@ -1489,11 +1490,9 @@ class LibraryBuilder(BaseLibraryBuilder):
                 # CMake turns EXTERNAL_TOOLCHAIN into --gcc-toolchain= for clang and nvhpc. Both locate
                 # their own gcc -- nvhpc's is baked into its localrc by makelocalrc at install time --
                 # and the toolchain we derive for them is their own install root, which holds no gcc.
-                # Only pass one when the compiler options name a specific one. win32-mingw-clang is
-                # the exception: its install root is the mingw toolchain, so the derived path is right.
-                picks_own_gcc = (
-                    is_clang_variant(compilerTypeOrGcc) and compilerTypeOrGcc != "win32-mingw-clang"
-                ) or is_nvhpc_compiler(compilerexe)
+                # Only pass one when the compiler options name a specific one. MinGW clangs find their
+                # libraries relative to themselves and never read the flag, which -Werror turns into an error.
+                picks_own_gcc = is_clang_variant(compilerTypeOrGcc) or is_nvhpc_compiler(compilerexe)
                 if picks_own_gcc and "--gcc-toolchain=" not in compileroptions:
                     toolchainparam = ""
                 else:
