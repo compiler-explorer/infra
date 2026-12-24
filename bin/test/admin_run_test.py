@@ -18,7 +18,7 @@ from lib.admin_run import (
     start_command,
     wait_for_command,
 )
-from lib.cli.admin import admin_announce_run, admin_run, admin_run_result
+from lib.cli.admin import admin_announce_run, admin_log, admin_run, admin_run_result
 
 _DISCORD_IDS = {"mattgodbolt": "1", "partouf": "2"}
 
@@ -305,3 +305,24 @@ def test_announce_run_fails_if_it_cannot_post():
     assert result.exit_code == 1
     assert not result.stdout
     assert "no Discord" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "options, tail_options",
+    [([], ["--since=10m", "--follow"]), (["--no-follow", "--since", "2h"], ["--since=2h"])],
+)
+def test_log_becomes_the_aws_cli(options, tail_options):
+    with (
+        patch("lib.cli.admin.find_aws_cli", return_value="/bin/aws"),
+        patch("lib.cli.admin.os.execvp") as execvp,
+    ):
+        assert CliRunner().invoke(admin_log, options).exit_code == 0
+    tail = ["/bin/aws", "logs", "tail", "/ce/admin-run", "--region=us-east-1", "--format=short"]
+    execvp.assert_called_once_with("/bin/aws", tail + tail_options)
+
+
+def test_log_needs_the_aws_cli():
+    with patch("lib.cli.admin.find_aws_cli", side_effect=RuntimeError("no aws")):
+        result = CliRunner().invoke(admin_log)
+    assert result.exit_code == 1
+    assert "no aws" in result.output

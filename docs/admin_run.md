@@ -29,6 +29,10 @@ permission to change production, and every command as a production change.
   but not during a deploy: it may not get to clean up after itself.
 - It can't contain `{{`, which Systems Manager would try to expand.
 
+To watch the output of running commands, use `ce admin log` (it needs version 2 of the AWS CLI). It shows the last 10
+minutes and then follows; `--since 2h` goes further back and `--no-follow` stops at the end. It only reads, so it needs
+nobody's OK.
+
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
 prints secrets. Don't put a secret in the command or the reason either, as both also go to Discord.
 
