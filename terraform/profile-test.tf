@@ -2,7 +2,7 @@
 # the "profile" execution environment (dedicated benchmark hosts, compiler-explorer#9731). Like the
 # runners, it can sit stopped between uses.
 #
-# The molty user may run shell commands on it as root (see molty_profile_test below), so it is kept
+# AI agents (agents.tf) may run shell commands on it as root (see agents_profile_test below), so it is kept
 # outside CE's trust zone: a stock Ubuntu image rather than the node AMI (which has credentials
 # baked in), its own security group with no route to EFS, and a role that only lets the SSM agent
 # register. Toolchains, nsjail and perf are installed on the box from public sources.
@@ -109,12 +109,12 @@ resource "aws_instance" "CEProfileTest" {
   }
 }
 
-# Lets the molty user run shell commands as root on this instance. Its only other one is the admin node
+# Lets AI agents run shell commands as root on this instance. Their only other one is the admin node
 # (admin_run.tf). Scoped by ARN rather than by tag, so tagging another instance cannot extend it. Reading command output is
 # already covered by ReadOnlyAccess. CancelCommand has no resource-level scoping.
-resource "aws_iam_user_policy" "molty_profile_test" {
-  name = "molty-profile-test"
-  user = aws_iam_user.molty.name
+resource "aws_iam_group_policy" "agents_profile_test" {
+  name  = "agents-profile-test"
+  group = aws_iam_group.agents.name
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

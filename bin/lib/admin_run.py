@@ -23,9 +23,10 @@ _DISCORD_IDS_PARAM = "/admin/discord_user_ids"
 _MAX_ANNOUNCED_COMMAND = 1500
 _MAX_ANNOUNCED_REASON = 200
 _MAX_ANNOUNCED_NAME = 64
-_OWNER = "mattgodbolt"
-# The AWS user that assistants share.
-_ASSISTANT = "molty"
+# Pinged about every agent's commands, so that naming someone else can't hide one.
+_ALWAYS_PINGED = "mattgodbolt"
+# Each person's AI agent has an AWS user named after them: see terraform/agents.tf.
+_AGENT_SUFFIX = "-agent"
 POLL_SECONDS = 5
 TIMEOUT_SECONDS = 12 * 60 * 60
 _FINISHED = {"Success", "Failed", "TimedOut", "Cancelled"}
@@ -52,6 +53,8 @@ _send_client = LazyObjectWrapper(lambda: boto3.client("ssm", config=Config(retri
 class AdminRequest:
     command: str
     who: str
+    # Where an agent is running: "cloud" or "local".
+    where: str | None = None
     approved_by: str | None = None
     reason: str | None = None
 
@@ -65,6 +68,8 @@ def build_script(request: AdminRequest) -> str:
     log = shlex.join(["printf", "%s\\n", f"+ {request.command}"])
     # The time limit stops a slow announcement from holding up an urgent command.
     details = [f"--who={request.who}"]
+    if request.where:
+        details.append(f"--where={request.where}")
     if request.approved_by:
         details.append(f"--approved-by={request.approved_by}")
     if request.reason:
@@ -84,46 +89,54 @@ def build_script(request: AdminRequest) -> str:
 
 
 def caller_name() -> str:
-    """Who the current AWS credentials belong to, such as molty or an SSO user name."""
+    """Who the current AWS credentials belong to, such as mattgodbolt-agent or an SSO user name."""
     arn = boto3.client("sts").get_caller_identity()["Arn"]
     return arn.rsplit("/", 1)[-1]
 
 
 def request_for(command: str, approved_by: str | None, reason: str | None) -> AdminRequest:
-    """Describe a command for Discord. The assistants' user must say who approved it and why it's needed."""
+    """Describe a command for Discord. An AI agent must say who approved it and why it's needed."""
     who = caller_name()
-    if who != _ASSISTANT:
-        return AdminRequest(command, who, approved_by, reason)
+    if not who.endswith(_AGENT_SUFFIX):
+        return AdminRequest(command, who, approved_by=approved_by, reason=reason)
     if not approved_by or not reason:
-        raise ValueError(f"{_ASSISTANT} has to give --approved-by and --reason")
+        raise ValueError(f"{who} has to give --approved-by and --reason")
     # Claude Code sets this variable in its cloud sessions.
     where = "cloud" if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else "local"
-    return AdminRequest(command, f"{_ASSISTANT} ({where})", approved_by, reason)
+    return AdminRequest(command, who, where, approved_by, reason)
+
+
+def _discord_name(user: str, discord_ids: dict[str, str]) -> str:
+    return f"<@{discord_ids[user]}>" if user in discord_ids else f"**{user[:_MAX_ANNOUNCED_NAME]}**"
 
 
 def announcement(request: AdminRequest, exit_code: int | None, discord_ids: dict[str, str]) -> dict:
     """The Discord message for a command that is starting, or has finished if there is an exit code.
 
-    An assistant's command pings its approver and the owner when it starts, and again if it fails. The owner is always
-    pinged so that naming someone else can't hide a command from them.
+    An agent's command pings its owner, its approver and _ALWAYS_PINGED when it starts, and again if it fails.
     """
-    names = {user: f"<@{discord_id}>" for user, discord_id in discord_ids.items()}
     if exit_code is None:
         status = "is running this on the admin node"
     elif exit_code == 0:
         status = "ran this on the admin node, and it worked"
     else:
         status = f"ran this on the admin node, and it FAILED with exit code {exit_code}"
-    who = names.get(request.who, f"**{request.who}**")
+    who = _discord_name(request.who, discord_ids)
+    pinged = set()
+    if request.who.endswith(_AGENT_SUFFIX):
+        owner = request.who.removesuffix(_AGENT_SUFFIX)
+        owner_name = _discord_name(owner, discord_ids)
+        who = f"{owner_name}'s agent ({request.where})"
+        pinged = {owner, _ALWAYS_PINGED, request.approved_by}
     text = f"{who} {status}"
-    pinged = []
     if request.approved_by:
-        approver = names.get(request.approved_by, f"**{request.approved_by[:_MAX_ANNOUNCED_NAME]}**")
+        approver = _discord_name(request.approved_by, discord_ids)
         text += f", approved by {approver}"
-        if request.approved_by != _OWNER:
-            text += f" (cc {names[_OWNER]})"
-        if exit_code != 0:
-            pinged = sorted({discord_ids[user] for user in (request.approved_by, _OWNER) if user in discord_ids})
+    always_pinged = _discord_name(_ALWAYS_PINGED, discord_ids)
+    if pinged and always_pinged not in text:
+        text += f" (cc {always_pinged})"
+    if exit_code == 0:
+        pinged = set()
     if request.reason:
         text += f". Reason: {request.reason[:_MAX_ANNOUNCED_REASON]}"
     # Without backticks, the only code block is the command's.
@@ -132,8 +145,9 @@ def announcement(request: AdminRequest, exit_code: int | None, discord_ids: dict
     command = request.command.replace("`", "`\u200b")
     if len(command) > _MAX_ANNOUNCED_COMMAND:
         command = command[:_MAX_ANNOUNCED_COMMAND] + "... (cut short)"
+    ping_ids = sorted({discord_ids[user] for user in pinged if user in discord_ids})
     # Only these people are pinged, whatever the reason and the command contain.
-    return {"content": f"{text}\n```\n{command}\n```", "allowed_mentions": {"parse": [], "users": pinged}}
+    return {"content": f"{text}\n```\n{command}\n```", "allowed_mentions": {"parse": [], "users": ping_ids}}
 
 
 def _secret_parameter(name: str) -> str:
@@ -150,8 +164,8 @@ def parse_discord_ids(text: str) -> dict[str, str]:
         raise ValueError(f"{_DISCORD_IDS_PARAM} isn't a JSON object")
     if not all(isinstance(value, str) and value.isascii() and value.isdecimal() for value in ids.values()):
         raise ValueError(f"{_DISCORD_IDS_PARAM} needs a string of digits for every name")
-    if _OWNER not in ids:
-        raise ValueError(f"{_DISCORD_IDS_PARAM} has no entry for {_OWNER}")
+    if _ALWAYS_PINGED not in ids:
+        raise ValueError(f"{_DISCORD_IDS_PARAM} has no entry for {_ALWAYS_PINGED}")
     return ids
 
 

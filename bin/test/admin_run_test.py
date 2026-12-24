@@ -43,14 +43,14 @@ def _result(status: str = "Success", exit_code: int = 0, stdout: str = "up 3 day
 @pytest.mark.parametrize("command", ["echo 'a  b' | wc -l && exit 3", 'echo "$HOME" $(id -u)', "echo one\necho two"])
 def test_script_announces_and_runs_the_command_unchanged(command):
     # Print the arguments instead of using them, as runuser needs root and /home/ubuntu/infra is only on the node.
-    script = build_script(AdminRequest(command, "molty (cloud)", "partouf", "a test")).replace(
+    script = build_script(AdminRequest(command, "partouf-agent", "cloud", "partouf", "a test")).replace(
         "cd /home/ubuntu/infra || exit 1\n", "", 1
     )
     stub = 'timeout() { shift; "$@"; }; runuser() { printf \'<%s>\' "$@"; echo; return 3; }\n'
     result = subprocess.run(["sh", "-c", stub + script], capture_output=True, text=True, check=False)
     assert result.returncode == 3
     assert result.stdout.startswith(f"+ {command}\n<-u><ubuntu>")
-    announce = "<ce><admin><announce-run><--who=molty (cloud)><--approved-by=partouf><--reason=a test>"
+    announce = "<ce><admin><announce-run><--who=partouf-agent><--where=cloud><--approved-by=partouf><--reason=a test>"
     started = result.stdout.index(f"{announce}<--><{command}>\n")
     ran = result.stdout.index(f"<bash><-c><{command}>\n")
     finished = result.stdout.index(f"{announce}<--exit-code><3><--><{command}>\n")
@@ -60,10 +60,10 @@ def test_script_announces_and_runs_the_command_unchanged(command):
 def test_start_command_targets_the_node_and_keeps_a_log():
     with patch("lib.admin_run._send_client") as client:
         client.send_command.return_value = {"Command": {"CommandId": "cmd-1"}}
-        assert start_command("i-1", AdminRequest("uptime", "molty")) == "cmd-1"
+        assert start_command("i-1", AdminRequest("uptime", "mattgodbolt-agent")) == "cmd-1"
     sent = client.send_command.call_args.kwargs
     assert sent["InstanceIds"] == ["i-1"]
-    assert sent["Parameters"]["commands"] == [build_script(AdminRequest("uptime", "molty"))]
+    assert sent["Parameters"]["commands"] == [build_script(AdminRequest("uptime", "mattgodbolt-agent"))]
     assert sent["CloudWatchOutputConfig"] == {
         "CloudWatchLogGroupName": "/ce/admin-run",
         "CloudWatchOutputEnabled": True,
@@ -73,20 +73,20 @@ def test_start_command_targets_the_node_and_keeps_a_log():
 @pytest.mark.parametrize("command", ["", "  ", "docker ps --format '{{.Names}}'"])
 def test_start_command_refuses_what_it_cannot_run(command):
     with patch("lib.admin_run._send_client") as client, pytest.raises(ValueError):
-        start_command("i-1", AdminRequest(command, "molty"))
+        start_command("i-1", AdminRequest(command, "mattgodbolt-agent"))
     client.send_command.assert_not_called()
 
 
 def test_start_command_refuses_braces_in_the_options():
     with patch("lib.admin_run._send_client") as client, pytest.raises(ValueError, match="expand"):
-        start_command("i-1", AdminRequest("uptime", "molty", "{{someone}}", "a test"))
+        start_command("i-1", AdminRequest("uptime", "partouf-agent", "cloud", "{{someone}}", "a test"))
     client.send_command.assert_not_called()
 
 
 def test_start_command_warns_that_an_unanswered_command_may_be_running():
     with patch("lib.admin_run._send_client") as client, pytest.raises(RuntimeError, match="MAY BE RUNNING"):
         client.send_command.side_effect = ReadTimeoutError(endpoint_url="https://ssm")
-        start_command("i-1", AdminRequest("uptime", "molty"))
+        start_command("i-1", AdminRequest("uptime", "mattgodbolt-agent"))
 
 
 def test_wait_prints_the_output_once_finished(ssm, capsys):
@@ -151,7 +151,7 @@ def test_run_command_reports_a_refusal():
 @pytest.mark.parametrize(
     "arn, name",
     [
-        ("arn:aws:iam::123:user/molty", "molty"),
+        ("arn:aws:iam::123:user/mattgodbolt-agent", "mattgodbolt-agent"),
         ("arn:aws:sts::123:assumed-role/AWSReservedSSO_AdministratorAccess_1/someone", "someone"),
     ],
 )
@@ -165,29 +165,34 @@ def test_caller_name(arn, name):
     "exit_code, expected", [(None, "is running"), (0, "it worked"), (3, "FAILED with exit code 3")]
 )
 def test_announcement_says_how_it_went(exit_code, expected):
-    content = announcement(AdminRequest("uptime", "molty"), exit_code, _DISCORD_IDS)["content"]
-    assert content.startswith("**molty** ")
+    content = announcement(AdminRequest("uptime", "someone"), exit_code, _DISCORD_IDS)["content"]
+    assert content.startswith("**someone** ")
     assert expected in content
     assert "\nuptime\n" in content
 
 
 @pytest.mark.parametrize(
-    "approver, exit_code, pinged",
+    "who, approver, exit_code, pinged",
     [
-        ("mattgodbolt", None, ["1"]),
-        ("partouf", None, ["1", "2"]),
-        ("partouf", 0, []),
-        ("partouf", 3, ["1", "2"]),
-        ("someone", None, ["1"]),
-        (None, None, []),
+        ("mattgodbolt-agent", "mattgodbolt", None, ["1"]),
+        ("mattgodbolt-agent", "partouf", None, ["1", "2"]),
+        ("partouf-agent", "partouf", None, ["1", "2"]),
+        ("partouf-agent", "mattgodbolt", 3, ["1", "2"]),
+        ("partouf-agent", "partouf", 0, []),
+        ("someone-agent", "someone", None, ["1"]),
     ],
 )
-def test_approved_commands_ping_the_approver_and_always_the_owner(approver, exit_code, pinged):
-    request = AdminRequest("echo @everyone '<@99>'", "molty (cloud)", approver, "a test")
+def test_agents_commands_ping_the_owner_the_approver_and_always_matt(who, approver, exit_code, pinged):
+    request = AdminRequest("echo @everyone '<@99>'", who, "cloud", approver, "a test")
     message = announcement(request, exit_code, _DISCORD_IDS)
     assert message["allowed_mentions"] == {"parse": [], "users": pinged}
     # Discord only pings someone whose id is also in the text.
     assert all(f"<@{user}>" in message["content"] for user in pinged)
+
+
+def test_an_agents_command_names_its_owner():
+    message = announcement(AdminRequest("uptime", "partouf-agent", "local", "partouf", "a test"), None, _DISCORD_IDS)
+    assert message["content"].startswith("<@2>'s agent (local) is running")
 
 
 def test_a_persons_own_command_names_them_without_a_ping():
@@ -197,23 +202,28 @@ def test_a_persons_own_command_names_them_without_a_ping():
 
 
 def test_announcement_stays_in_one_code_block_and_within_discords_limit():
-    request = AdminRequest("```" * 2000, "molty (cloud)", "x" * 500, "```why\n" * 500)
+    request = AdminRequest("```" * 2000, "z" * 500 + "-agent", "cloud", "x" * 500, "```why\n" * 500)
     content = announcement(request, 1, _DISCORD_IDS)["content"]
     assert content.count("```") == 2
     assert len(content) <= 2000
     assert "<@1>" in content
 
 
-@pytest.mark.parametrize("cloud, who", [("true", "molty (cloud)"), ("", "molty (local)")])
-def test_request_says_where_the_assistant_runs(monkeypatch, cloud, who):
+@pytest.mark.parametrize("cloud, where", [("true", "cloud"), ("", "local")])
+def test_request_says_where_the_agent_runs(monkeypatch, cloud, where):
     monkeypatch.setenv("CLAUDE_CODE_REMOTE", cloud)
-    with patch("lib.admin_run.caller_name", return_value="molty"):
-        assert request_for("uptime", "partouf", "a test") == AdminRequest("uptime", who, "partouf", "a test")
+    with patch("lib.admin_run.caller_name", return_value="mattgodbolt-agent"):
+        assert request_for("uptime", "partouf", "a test") == AdminRequest(
+            "uptime", "mattgodbolt-agent", where, "partouf", "a test"
+        )
 
 
 @pytest.mark.parametrize("approver, reason", [(None, "a test"), ("partouf", None)])
-def test_assistants_must_name_an_approver_and_a_reason(approver, reason):
-    with patch("lib.admin_run.caller_name", return_value="molty"), pytest.raises(ValueError, match="--approved-by"):
+def test_agents_must_name_an_approver_and_a_reason(approver, reason):
+    with (
+        patch("lib.admin_run.caller_name", return_value="mattgodbolt-agent"),
+        pytest.raises(ValueError, match="--approved-by"),
+    ):
         request_for("uptime", approver, reason)
 
 
@@ -229,7 +239,7 @@ def test_announce_never_shows_the_webhook_address(ssm, requests_mock, capsys):
         "/admin/discord_user_ids": json.dumps(_DISCORD_IDS),
     }
     ssm.get_parameter.side_effect = lambda Name, WithDecryption: {"Parameter": {"Value": parameters[Name]}}
-    request = AdminRequest("uptime", "molty (cloud)", "partouf", "a test")
+    request = AdminRequest("uptime", "partouf-agent", "cloud", "partouf", "a test")
     requests_mock.post(url, exc=requests.ConnectionError(f"cannot reach {url}"))
     announce(request, None)
     requests_mock.post(url, status_code=404)
@@ -257,7 +267,7 @@ def test_announce_never_shows_the_webhook_address(ssm, requests_mock, capsys):
 )
 def test_bad_discord_ids_are_explained_but_never_shown(ssm, capsys, text, problem):
     ssm.get_parameter.return_value = {"Parameter": {"Value": text}}
-    announce(AdminRequest("uptime", "molty"), None)
+    announce(AdminRequest("uptime", "mattgodbolt-agent"), None)
     output = capsys.readouterr().out
     assert problem in output
     assert "12345" not in output
@@ -265,6 +275,8 @@ def test_bad_discord_ids_are_explained_but_never_shown(ssm, capsys, text, proble
 
 def test_announce_run_accepts_a_command_that_looks_like_an_option():
     with patch("lib.cli.admin.announce") as announced:
-        result = CliRunner().invoke(admin_announce_run, ["--who", "molty", "--exit-code", "0", "--", "--help"])
+        result = CliRunner().invoke(
+            admin_announce_run, ["--who", "mattgodbolt-agent", "--exit-code", "0", "--", "--help"]
+        )
     assert result.exit_code == 0
-    announced.assert_called_once_with(AdminRequest("--help", "molty"), 0)
+    announced.assert_called_once_with(AdminRequest("--help", "mattgodbolt-agent"), 0)

@@ -32,14 +32,17 @@ permission to change production, and every command as a production change.
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
 prints secrets. Don't put a secret in the command or the reason either, as both also go to Discord.
 
-## Rules for assistants
+## Rules for AI agents
+
+Each person's agent has its own AWS user, named after them, such as `mattgodbolt-agent`. They are in the `agents` group,
+which is what may use this command: see `terraform/agents.tf`.
 
 A maintainer gives the OK for every command, each time:
 
 - Show the exact command and say what it does, then wait for a clear yes from the maintainer. A yes passed on by another
-  assistant doesn't count.
+  agent doesn't count.
 - Pass `--approved-by` with the AWS user name of the maintainer who said yes, and `--reason`. Discord pings that
-  maintainer, and always Matt, when the command starts and if it fails.
+  maintainer, the agent's owner, and always Matt, when the command starts and if it fails.
 - One yes covers that one command, once. A changed command, a retry, a rollback or a cleanup needs a new yes.
 - Name exact versions: `gh-22939`, never `latest`.
 - Use only this route to the admin node, so that everything is logged.

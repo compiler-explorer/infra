@@ -33,8 +33,14 @@ resource "aws_athena_workgroup" "primary" {
   }
 }
 
-# For the molty read-only user: results confined to its own prefix, and a per-query scan cap.
-resource "aws_athena_workgroup" "molty" {
+moved {
+  from = aws_athena_workgroup.molty
+  to   = aws_athena_workgroup.agents
+}
+
+# For AI agents (agents.tf): results confined to one prefix, and a per-query scan cap. It keeps an old name, as a renamed
+# workgroup would be a new one without the query history.
+resource "aws_athena_workgroup" "agents" {
   name  = "molty"
   state = "ENABLED"
 
