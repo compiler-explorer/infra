@@ -123,12 +123,25 @@ def admin_run_result(command_id: str):
 @click.option("--approved-by")
 @click.option("--reason")
 @click.option("--exit-code", type=int)
+@click.option("--post", help="The id of the post to edit")
 @click.argument("command")
 def admin_announce_run(
-    who: str, where: str | None, approved_by: str | None, reason: str | None, exit_code: int | None, command: str
+    who: str,
+    where: str | None,
+    approved_by: str | None,
+    reason: str | None,
+    exit_code: int | None,
+    post: str | None,
+    command: str,
 ):
-    """Tell Discord about a command. `ce admin run` calls this on the admin node, before and after the command."""
-    announce(AdminRequest(command, who, where, approved_by, reason), exit_code)
+    """Tell Discord about a command, and print the id of the post.
+
+    `ce admin run` calls this on the admin node, before and after the command.
+    """
+    try:
+        click.echo(announce(AdminRequest(command, who, where, approved_by, reason), exit_code, post))
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
 
 
 @admin.command(name="ssh-proxy")
