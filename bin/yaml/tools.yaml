@@ -194,7 +194,7 @@ tools:
     url: https://www.floodgap.com/retrotech/xa/dists/xa-{{name}}.tar.gz
     compression: gz
     targets:
-      - 2.3.13
+      - 2.4.1
     after_stage_script:
       - mv xa-{{name}} xa-build
       - mkdir -p xa-{{name}}/bin
