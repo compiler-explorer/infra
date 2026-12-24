@@ -27,8 +27,9 @@ beforeEach(t => {
         if (constructor.name === 'GetItemCommand') return {Item: item};
         const values = input.ExpressionAttributeValues;
         if (input.ConditionExpression) {
-            assert.equal(input.ConditionExpression, '#state = :pending AND expires_at > :now');
-            if (!item || item.state.S !== 'pending' || Number(item.expires_at.N) <= Number(values[':now'].N))
+            assert.match(input.ConditionExpression, /^#state = :pending( AND expires_at > :now)?$/);
+            const late = ':now' in values && Number(item?.expires_at.N) <= Number(values[':now'].N);
+            if (item?.state.S !== 'pending' || late)
                 throw Object.assign(new Error('no'), {name: 'ConditionalCheckFailedException'});
         }
         for (const [short, name] of Object.entries(input.ExpressionAttributeNames)) {
@@ -149,6 +150,17 @@ test('the buttons of a request that may not have been posted do nothing', async 
     const [id] = Object.keys(aws.items);
     assert.match(await answer(press(`approve:${id}`)), /already decided/);
     assert.equal(aws.sent.length, 0);
+});
+
+test('a request approved before the post seemed to fail still counts', async t => {
+    t.mock.method(globalThis, 'fetch', async () => {
+        const [id] = Object.keys(aws.items);
+        await answer(press(`approve:${id}`));
+        return {ok: false, status: 500};
+    });
+    const {id} = await ask();
+    assert.equal(aws.items[id].state.S, 'approved');
+    assert.equal(aws.sent.length, 1);
 });
 
 test('only an alias can ask', async () => {

@@ -127,7 +127,14 @@ export async function request({command, reason, where}, context) {
         await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
     } catch (error) {
         // Discord may have posted it all the same, so make sure that its buttons do nothing.
-        await update(id, {state: 'failed'});
+        const pending = {expression: '#state = :pending', values: {':pending': {S: 'pending'}}};
+        try {
+            await update(id, {state: 'failed'}, pending);
+        } catch (updateError) {
+            // Someone has already pressed one, so it was posted.
+            if (updateError.name === 'ConditionalCheckFailedException') return {id};
+            throw updateError;
+        }
         throw error;
     }
     return {id};
