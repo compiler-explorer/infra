@@ -44,6 +44,9 @@ LANG=C.UTF-8 ./config.sh --unattended \
 # PATH this shell happens to have.
 echo "${INFRA_DIR}/.venv/bin:${INFRA_DIR}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin" >.path
 
+# Refuse jobs that aren't from infra's main branch.
+echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=${INFRA_DIR}/admin/check-runner-job.sh" >>.env
+
 sudo ./svc.sh install ubuntu
 sudo ./svc.sh start
 sudo ./svc.sh status
