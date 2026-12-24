@@ -6,9 +6,10 @@ import sys
 from collections.abc import Callable
 
 import click
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from lib import ami_cleanup
+from lib.admin_run import LOG_GROUP, start_command, wait_for_command
 from lib.amazon import ec2_client
 from lib.cli import cli
 from lib.instance import AdminInstance
@@ -76,6 +77,33 @@ def admin_exec(identity_file: str | None, command: list[str]):
         find_aws_cli()
         exec_ssm_to_stdout(AdminInstance.instance(), command, identity_file=identity_file)
     except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
+
+
+@admin.command(name="run")
+@click.argument("command")
+def admin_run(command: str):
+    """Run COMMAND on the admin node without ssh, keeping a log of it, and wait for the result.
+
+    COMMAND is a single quoted argument, run by bash as ubuntu in ~/infra. See docs/admin_run.md for when an assistant
+    may use this.
+    """
+    try:
+        command_id = start_command(AdminInstance.instance().instance.instance_id, command)
+        click.echo(f"Started {command_id}, logged to {LOG_GROUP}")
+        click.echo(f"If this is interrupted, carry on with: ce admin run-result {command_id}")
+        sys.exit(wait_for_command(command_id))
+    except (BotoCoreError, ClientError, RuntimeError, ValueError) as e:
+        raise click.ClickException(str(e)) from e
+
+
+@admin.command(name="run-result")
+@click.argument("command_id")
+def admin_run_result(command_id: str):
+    """Wait for an earlier `ce admin run` and show its result."""
+    try:
+        sys.exit(wait_for_command(command_id))
+    except (BotoCoreError, ClientError, RuntimeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
 
 

@@ -1069,7 +1069,8 @@ resource "aws_security_group_rule" "WinBuilder_SmbLocally" {
   description              = "Allow SMB access from Windows builder"
 }
 
-# Read-only IAM user for Molty (AI assistant) to monitor and debug CE infrastructure and AWS usage.
+# IAM user for Molty (AI assistant) to monitor and debug CE infrastructure and AWS usage. Read-only here;
+# profile-test.tf and admin_run.tf let it run commands on those two instances.
 # Access key is managed outside Terraform.
 # force_destroy allows terraform destroy to succeed even if an access key exists.
 resource "aws_iam_user" "molty" {

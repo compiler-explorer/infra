@@ -109,8 +109,8 @@ resource "aws_instance" "CEProfileTest" {
   }
 }
 
-# Lets the molty user run shell commands as root on this one instance, and nowhere else. Scoped by
-# ARN rather than by tag, so tagging another instance cannot extend it. Reading command output is
+# Lets the molty user run shell commands as root on this instance. Its only other one is the admin node
+# (admin_run.tf). Scoped by ARN rather than by tag, so tagging another instance cannot extend it. Reading command output is
 # already covered by ReadOnlyAccess. CancelCommand has no resource-level scoping.
 resource "aws_iam_user_policy" "molty_profile_test" {
   name = "molty-profile-test"

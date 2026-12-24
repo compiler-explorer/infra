@@ -307,9 +307,12 @@ Production deployments **cannot** use `--skip-confirmation` when discovery is mi
 ❌ ERROR: --skip-confirmation cannot be used for production deployments without discovery.
 Production deployments require either:
   1. Existing discovery file for the version
-  2. Manual confirmation to copy discovery from staging
+  2. --promote-discovery, to copy an existing discovery from staging
 Deployment cancelled.
 ```
+
+`--promote-discovery` copies the discovery from staging (winstaging for winprod) without asking. If staging has none for
+that version either, the deployment is still cancelled.
 
 ### Discovery Copy Process
 
