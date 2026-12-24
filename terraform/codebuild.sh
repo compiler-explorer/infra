@@ -33,7 +33,8 @@ plan() {
 apply() {
     local id=$1 age
     [[ "$id" =~ ^([0-9]{10})-([0-9a-f]{40})$ ]] || {
-        echo "'$id' isn't a plan id"
+        # Not showing it: a build can be started with a secret's value here.
+        echo "That isn't a plan id"
         return 1
     }
     local planned_at=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
