@@ -24,6 +24,30 @@ resource "aws_dynamodb_table" "admin_approvals" {
   }
 }
 
+# Only the two Lambdas can change a request, whatever else an identity's own policy allows.
+resource "aws_dynamodb_resource_policy" "admin_approvals" {
+  resource_arn = aws_dynamodb_table.admin_approvals.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "OnlyTheLambdasWrite"
+      Effect    = "Deny"
+      Principal = "*"
+      Action = [
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:PartiQLInsert",
+        "dynamodb:PartiQLUpdate",
+        "dynamodb:PartiQLDelete",
+      ]
+      Resource  = aws_dynamodb_table.admin_approvals.arn
+      Condition = { ArnNotEquals = { "aws:PrincipalArn" = [for role in aws_iam_role.admin_approvals : role.arn] } }
+    }]
+  })
+}
+
 data "aws_iam_policy_document" "admin_approvals_common" {
   statement {
     sid       = "ReadDiscordSettings"

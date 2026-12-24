@@ -1,6 +1,6 @@
 // Approvals for `ce admin run`. An AI agent can only ask for a command: `request` stores it and posts it on Discord
 // with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve. See docs/admin_run.md.
-import {createPublicKey, randomUUID, verify} from 'node:crypto';
+import {createHash, createPublicKey, randomUUID, verify} from 'node:crypto';
 import {DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand} from '@aws-sdk/client-dynamodb';
 import {
     GetUserIdCommand,
@@ -28,6 +28,7 @@ const MAX_LINES = 30;
 const MAX_REASON = 200;
 const TIMEOUT_SECONDS = 12 * 60 * 60;
 const SETTLE_MS = 3000;
+const SETTINGS_MS = 60_000;
 const AS_UBUNTU =
     'runuser -u ubuntu -- env -i HOME=/home/ubuntu USER=ubuntu LOGNAME=ubuntu SHELL=/bin/bash LANG=C.UTF-8 ' +
     'PATH=/home/ubuntu/infra/.venv/bin:/home/ubuntu/infra/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:' +
@@ -46,13 +47,17 @@ const identitystore = new IdentitystoreClient({});
 // A retry after a lost reply could run the command twice.
 const ssmOnce = new SSMClient({maxAttempts: 1});
 
-// Read each time, so that a changed token or id counts at once.
+let settings = {readAt: 0};
+
+// Kept for a minute, so that a flood of requests to the public URL can't use up the account's Parameter Store requests.
 async function discordSettings() {
+    if (Date.now() - settings.readAt < SETTINGS_MS) return settings;
     const {Parameters: found} = await ssm.send(
         new GetParametersCommand({Names: [DISCORD_PARAM, DISCORD_IDS_PARAM], WithDecryption: true}),
     );
     const read = name => JSON.parse(found.find(parameter => parameter.Name === name).Value);
-    return {app: read(DISCORD_PARAM), ids: read(DISCORD_IDS_PARAM)};
+    settings = {app: read(DISCORD_PARAM), ids: read(DISCORD_IDS_PARAM), readAt: Date.now()};
+    return settings;
 }
 
 // Whether someone is in the group whose members sign in to AWS as administrators. Read at each press, so that someone
@@ -117,6 +122,9 @@ export function content(item, status, ids) {
     );
 }
 
+// Goes in the buttons, which Discord sends back with a press, so that what runs has to be what was shown.
+const digest = command => createHash('sha256').update(command).digest('base64url');
+
 function button(label, style, custom_id) {
     return {type: 2, label, style, custom_id};
 }
@@ -152,7 +160,15 @@ export async function request({command, reason, where}, context) {
     const message = {
         content: content(item, 'asks to run this on the admin node', ids),
         allowed_mentions: {users: owner ? [owner] : []},
-        components: [{type: 1, components: [button('Approve', 3, `approve:${id}`), button('Deny', 4, `deny:${id}`)]}],
+        components: [
+            {
+                type: 1,
+                components: [
+                    button('Approve', 3, `approve:${id}:${digest(command)}`),
+                    button('Deny', 4, `deny:${id}:${digest(command)}`),
+                ],
+            },
+        ],
     };
     try {
         await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
@@ -233,7 +249,7 @@ async function pressed(interaction, ids) {
     const user = (interaction.member?.user ?? interaction.user).id;
     const approver = Object.keys(ids).find(name => ids[name] === user);
     if (!approver || !(await isAdmin(approver))) return tellPresser("You can't approve commands.");
-    const [action, id] = interaction.data.custom_id.split(':');
+    const [action, id, shown] = interaction.data.custom_id.split(':');
     const approved = action === 'approve';
 
     let item;
@@ -264,6 +280,8 @@ async function pressed(interaction, ids) {
     if (approved) {
         status = `is running this on the admin node, approved by ${mention(approver, ids)}`;
         try {
+            if (digest(item.command.S) !== shown)
+                throw Object.assign(new Error('Not the command that was shown'), {name: 'CommandChanged'});
             await update(id, {command_id: await start(item)});
         } catch (error) {
             // eslint-disable-next-line no-console
@@ -283,13 +301,17 @@ async function finished({'command-id': commandId}) {
     const [command] = commands;
     // Agents can send commands to another instance, with any comment.
     if (command.InstanceIds.join(',') !== process.env.ADMIN_NODE || !command.Comment) return;
-    const {Item: item} = await dynamodb.send(new GetItemCommand({TableName: TABLE, Key: {id: {S: command.Comment}}}));
-    if (!item) return;
+    // Let the button press be recorded, and its answer arrive, or it would replace this.
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
+    const {Item: item} = await dynamodb.send(
+        new GetItemCommand({TableName: TABLE, Key: {id: {S: command.Comment}}, ConsistentRead: true}),
+    );
+    // Anyone who can run commands can set any comment. The id is missing if it couldn't be recorded.
+    if (!item || !['approved', 'failed'].includes(item.state.S)) return;
+    if (item.command_id && item.command_id.S !== commandId) return;
     const {ResponseCode: exitCode, StatusDetails: details} = await ssm.send(
         new GetCommandInvocationCommand({CommandId: commandId, InstanceId: process.env.ADMIN_NODE}),
     );
-    // Let the answer to the button press arrive first, or it would replace this.
-    await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
     const {app, ids} = await discordSettings();
     const result = exitCode === 0 ? 'it worked' : `it FAILED (${details}, exit code ${exitCode})`;
     const status = `ran this on the admin node, approved by ${mention(item.decided_by.S, ids)}, and ${result}`;

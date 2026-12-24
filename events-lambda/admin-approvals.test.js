@@ -84,7 +84,10 @@ beforeEach(t => {
     });
 });
 
-function press(custom_id, {user = '1', key = privateKey} = {}) {
+// Presses the button whose id starts like this, if there is one.
+function press(start, {user = '1', key = privateKey} = {}) {
+    const buttons = aws.discord.flatMap(({components}) => components ?? []).flatMap(row => row.components);
+    const custom_id = buttons.find(button => button.custom_id.startsWith(`${start}:`))?.custom_id ?? start;
     const body = JSON.stringify({
         type: 3,
         channel_id: '55',
@@ -123,7 +126,7 @@ test("a request shows the whole command, pings only the agent's owner and runs n
     assert.ok(message.content.startsWith("<@2>'s agent (cloud) asks to run this on the admin node. Reason: `a test`"));
     assert.deepEqual(message.allowed_mentions, {users: ['2']});
     assert.deepEqual(
-        message.components[0].components.map(button => button.custom_id),
+        message.components[0].components.map(button => button.custom_id.replace(/:[\w-]{43}$/, '')),
         [`approve:${id}`, `deny:${id}`],
     );
     assert.equal(aws.items[id].state.S, 'pending');
@@ -173,7 +176,8 @@ test('the buttons of a request that may not have been posted do nothing', async 
 });
 
 test('a request approved before the post seemed to fail still counts', async t => {
-    t.mock.method(globalThis, 'fetch', async () => {
+    t.mock.method(globalThis, 'fetch', async (url, {body}) => {
+        aws.discord.push(JSON.parse(body));
         const [id] = Object.keys(aws.items);
         await answer(press(`approve:${id}`));
         return {ok: false, status: 500};
@@ -238,6 +242,15 @@ test("a press does nothing if AWS can't say who is an admin", async () => {
     assert.equal(aws.sent.length, 0);
 });
 
+test('only the command that was shown can run', async t => {
+    t.mock.method(console, 'error', () => {});
+    const {id} = await ask();
+    aws.items[id].command.S = 'ls';
+    assert.match(await answer(press(`approve:${id}`)), /MAY NOT HAVE STARTED \(CommandChanged\)/);
+    assert.equal(aws.items[id].state.S, 'failed');
+    assert.equal(aws.sent.length, 0);
+});
+
 test('any admin can approve', async () => {
     const {id} = await ask();
     await decide(press(`approve:${id}`, {user: '2'}));
@@ -263,6 +276,15 @@ test('the message says how the command ended', async t => {
     await decide(end);
     assert.equal(aws.discord.length, 1, 'another instance has nothing to do with this');
     aws.instance = 'i-1';
+    aws.items[id].command_id.S = 'cmd-2';
+    await decide(end);
+    assert.equal(aws.discord.length, 1, 'neither has another command with the same comment');
+    delete aws.items[id].command_id;
+    aws.items[id].state.S = 'denied';
+    await decide(end);
+    assert.equal(aws.discord.length, 1, 'nor has any command if it was denied');
+    // The start seemed to fail, so its id isn't known.
+    aws.items[id].state.S = 'failed';
     await decide(end);
     const edit = aws.discord[1];
     assert.equal(edit.method, 'PATCH');

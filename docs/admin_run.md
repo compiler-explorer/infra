@@ -46,12 +46,15 @@ permissions let it ask for a command, but not run one:
 2. Someone in the SSO group `admin` (see `docs/aws_sso.md`) presses one within an hour. Nobody else's press counts, and
    leaving the group ends it at once. Only the agent's owner is pinged.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
-   post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running".
+   post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running". If Discord
+   says that the interaction failed, the command may still have started: the post says so once it ends, and pressing
+   again does nothing.
 
 A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`). It approves the command,
-not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs.
-Commands that Discord couldn't show exactly are refused: over 1,500 characters or 30 lines, or with anything but
-printable ASCII. Every request and decision is kept in the DynamoDB table `admin-approvals`.
+not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs. Even
+`ce terraform plan` runs the build steps from `main` before there's a plan to read. Commands that Discord couldn't show
+exactly are refused: over 1,500 characters or 30 lines, or with anything but printable ASCII. Every request and decision
+is kept in the DynamoDB table `admin-approvals`.
 
 What an agent has to do itself:
 
