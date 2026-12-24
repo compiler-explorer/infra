@@ -27,6 +27,9 @@ jobs:
     env:
       # So progress lines appear as they happen rather than all at once when a step exits.
       PYTHONUNBUFFERED: '1'
+      BUILDNUMBER: ${{ inputs.buildnumber }}
+      BRANCH: ${{ inputs.branch }}
+      ENVIRONMENT: ${{ inputs.environment }}
 
     steps:
     - name: Update infra
@@ -35,7 +38,7 @@ jobs:
     # exist yet: it is built by deploy-win.yml in the compiler-explorer repo, separately from
     # the normal pipeline. See docs/windows_architecture.md.
     - name: Set build number ${{ github.event.inputs.buildnumber }}
-      run: ce --env winrunner builds set_current ${{ github.event.inputs.buildnumber }} --branch ${{ github.event.inputs.branch }} --confirm
+      run: ce --env winrunner builds set_current "$BUILDNUMBER" --branch "$BRANCH" --confirm
     # Booting is what updates infra on the instance: packer/Startup.ps1 clones it before
     # init/start.ps1 closes the firewall, and there is no reaching github afterwards.
     - name: Start Windows runner
@@ -45,7 +48,7 @@ jobs:
     - name: Do compiler discovery
       run: ce win-runner discovery
     - name: Upload discovered compilers
-      run: ce win-runner uploaddiscovery ${{ github.event.inputs.environment }} ${{ github.event.inputs.buildnumber }}
+      run: ce win-runner uploaddiscovery "$ENVIRONMENT" "$BUILDNUMBER"
     - name: Shut down Windows runner
       # Unconditionally: a failed discovery would otherwise leave the instance billing.
       if: always()
