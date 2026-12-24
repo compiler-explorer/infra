@@ -16,8 +16,8 @@ plan() {
     local id status=0
     id="$(date +%s)-$(git rev-parse HEAD)"
     git log -1 --format='Planning %h: %s'
-    # The plan pins the version of each Lambda package. Building them needs uv.
-    quietly make "$PWD/.uv/uv" upload-lambda upload-events-lambda
+    # The plan pins the version of each Lambda package.
+    quietly make upload-lambda upload-events-lambda
     quietly terraform -chdir=terraform init -input=false -lockfile=readonly
     terraform -chdir=terraform plan -no-color -input=false -lock-timeout=60s -detailed-exitcode -out=/tmp/plan || status=$?
     case "$status" in

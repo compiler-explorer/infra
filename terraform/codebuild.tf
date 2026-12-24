@@ -61,6 +61,9 @@ resource "aws_codebuild_project" "ce_terraform" {
             - curl -fsSLo /tmp/terraform.zip https://releases.hashicorp.com/terraform/1.11.4/terraform_1.11.4_linux_amd64.zip
             - echo "1ce994251c00281d6845f0f268637ba50c0005657eb3cf096b92f753b42ef4dc  /tmp/terraform.zip" | sha256sum --check --quiet
             - unzip -qo /tmp/terraform.zip terraform -d /usr/local/bin
+            - curl -fsSLo /tmp/uv.tar.gz https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-gnu.tar.gz
+            - echo "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9  /tmp/uv.tar.gz" | sha256sum --check --quiet
+            - tar xf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1
             - git clone --quiet https://github.com/compiler-explorer/infra.git /tmp/infra
         build:
           commands:
