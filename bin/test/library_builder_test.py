@@ -853,6 +853,19 @@ def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock
     assert "COMPILER_EXTERNAL_TOOLCHAIN" not in script
 
 
+def test_writebuildscript_mingw_clang_omits_external_toolchain(tmp_path, requests_mock):
+    # MinGW clang never reads --gcc-toolchain, and a library that builds with -Werror stops on the unused flag.
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="mingw64_ucrt_clang_1602",
+        exe="/opt/compiler-explorer/mingw-w64-16.0.2/bin/clang++",
+        compiler_type="win32-mingw-clang",
+        toolchain="/opt/compiler-explorer/mingw-w64-16.0.2",
+    )
+    assert "EXTERNAL_TOOLCHAIN" not in script
+
+
 def test_writebuildscript_gcc_keeps_external_toolchain(tmp_path, requests_mock):
     _, script = _write_buildscript_for(
         tmp_path,
@@ -1657,16 +1670,19 @@ def _link_probe_builder(platform: LibraryPlatform, compiler_type: str) -> Librar
 
 
 @pytest.mark.parametrize(
-    "compiler_type, arch, stdlib, flags",
+    "platform, compiler_type, arch, stdlib, flags",
     [
-        ("clang", "x86_64", "libc++", ["-stdlib=libc++"]),
-        ("clang", "x86", "libc++", ["-m32", "-stdlib=libc++"]),
-        ("", "x86", "", x86_32_arch_flag("").split()),
+        (LibraryPlatform.Linux, "clang", "x86_64", "libc++", ["-stdlib=libc++"]),
+        (LibraryPlatform.Linux, "clang", "x86", "libc++", ["-m32", "-stdlib=libc++"]),
+        (LibraryPlatform.Linux, "", "x86", "", x86_32_arch_flag("").split()),
+        (LibraryPlatform.Windows, "win32-mingw-gcc", "x86", "", x86_32_arch_flag("").split()),
+        (LibraryPlatform.Windows, "win32-mingw-clang", "x86", "", ["-m32"]),
     ],
 )
-def test_can_link_runtime_probes_with_the_build_flags(requests_mock, compiler_type, arch, stdlib, flags):
+def test_can_link_runtime_probes_with_the_build_flags(requests_mock, platform, compiler_type, arch, stdlib, flags):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
-    builder = _link_probe_builder(LibraryPlatform.Linux, compiler_type)
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    builder = _link_probe_builder(platform, compiler_type)
     with (
         patch.dict("lib.library_builder._can_link", clear=True),
         patch("lib.library_builder.host_multiarch", return_value=""),
@@ -1681,14 +1697,20 @@ def test_can_link_runtime_probes_with_the_build_flags(requests_mock, compiler_ty
 
 
 @pytest.mark.parametrize(
-    "platform, arch, stdlib",
-    [(LibraryPlatform.Linux, "x86_64", ""), (LibraryPlatform.Windows, "x86", "libc++")],
+    "platform, compiler_type, arch",
+    [
+        (LibraryPlatform.Linux, "clang", "x86_64"),
+        (LibraryPlatform.Windows, "win32-mingw-gcc", "x86_64"),
+        (LibraryPlatform.Windows, "win32-vc", "x86"),
+        (LibraryPlatform.Windows, "clang-cl", "x86"),
+    ],
 )
-def test_can_link_runtime_does_not_probe_native_or_windows_builds(requests_mock, platform, arch, stdlib):
+def test_can_link_runtime_does_not_probe_native_or_msvc_builds(requests_mock, platform, compiler_type, arch):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
-    builder = _link_probe_builder(platform, "clang")
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    builder = _link_probe_builder(platform, compiler_type)
     with patch("lib.library_builder.subprocess.run") as run:
-        assert builder.can_link_runtime("cc", arch, stdlib) is True
+        assert builder.can_link_runtime("cc", arch, "") is True
     run.assert_not_called()
 
 
