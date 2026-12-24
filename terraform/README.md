@@ -13,6 +13,7 @@ In either directory:
 
 * `terraform init` -> once, to set up (`-reconfigure` if it says the backend configuration changed)
 * `terraform plan` -> previews changes
+  (with read-only AWS access, add `-lock=false`; the plan can then be out of date if someone is applying)
 * `terraform apply` -> applies changes
 
 ## Variables that change behaviour
