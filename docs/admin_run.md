@@ -8,15 +8,16 @@ This sends one command to the admin node through Systems Manager, waits for it, 
 exit code. Unlike `ce admin exec` it needs no ssh key or Session Manager plugin, and it keeps a log. If it is
 interrupted the command carries on; `ce admin run-result ID` picks it up again.
 
-The admin node posts to a Discord channel when a command starts, and edits the post when it ends: who ran it, who
-approved it and why, the command (cut short after 1,500 characters) and whether it worked, but not its output. If it
-can't post, the log says why, and an AI agent's command doesn't run: a person has to run it. The post keeps saying that
-the command is running if it is cancelled or times out, if it leaves `ce` needing `make ce`, or if Discord took too long
-to answer. The channel's webhook is in the SSM parameter `/admin/admin_run_discord_webhook_url`, a SecureString.
+A person's command runs straight away. The admin node posts it to a Discord channel when it starts, and edits the post
+when it ends: who ran it and why, the command (cut short after 1,500 characters) and whether it worked, but not its
+output. If it can't post, the log says why and the command still runs. The channel's webhook is in the SSM parameter
+`/admin/admin_run_discord_webhook_url`, a SecureString.
+
+An AI agent's command only runs once a person has approved it on Discord: see below.
 
 The SecureString `/admin/discord_user_ids` holds the Discord user ids of the people who run and approve commands, as
-JSON keyed by AWS user name: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by that name and not pinged.
-Nothing can be posted without this parameter, or if it lacks `mattgodbolt`.
+JSON keyed by AWS user name: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by their AWS name, and can't
+approve anything.
 
 Commands run with the admin node's own AWS role, which can change production. Treat permission to use `ce admin run` as
 permission to change production, and every command as a production change.
@@ -36,22 +37,44 @@ nobody's OK.
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
 prints secrets. Don't put a secret in the command or the reason either, as both also go to Discord.
 
-## Rules for AI agents
+## AI agents
 
-Each person's agent has its own AWS user, named after them, such as `mattgodbolt-agent`. They are in the `agents` group,
-which is what may use this command: see `terraform/agents.tf`.
+Each person's agent has its own AWS user, named after them, such as `mattgodbolt-agent`: see `terraform/agents.tf`. Its
+permissions let it ask for a command, but not run one:
 
-A maintainer gives the OK for every command, each time:
+1. `ce admin run '<command>' --reason '<why>'` posts the whole command on Discord, with Approve and Deny buttons.
+2. A person in `admin_approvers` (`terraform/admin_approvals.tf`) presses one within an hour. Nobody else's press counts.
+3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
+   post says how it ended.
 
-- Show the exact command and say what it does, then wait for a clear yes from the maintainer. A yes passed on by another
-  agent doesn't count.
-- Pass `--approved-by` with the AWS user name of the maintainer who said yes, and `--reason`. Discord pings that
-  maintainer, the agent's owner, and always Matt, when the command starts. It doesn't ping when it ends, so tell them.
-- One yes covers that one command, once. A changed command, a retry, a rollback or a cleanup needs a new yes.
+A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`), so nothing the agent or
+the admin node does can stand in for the button. Commands that Discord couldn't show exactly are refused: over 1,500
+characters or 30 lines, or with anything but printable ASCII. Every request and decision is kept in the DynamoDB table
+`admin-approvals`.
+
+What an agent has to do itself:
+
+- Say what the command does in the chat with the maintainer, as well as asking on Discord.
+- A changed command, a retry, a rollback or a cleanup is a new request.
 - Name exact versions: `gh-22939`, never `latest`.
-- Use only this route to the admin node, so that everything is logged.
-- The `adhoc-command` workflows, which run commands on CI runners, need the same yes. Their logs are public.
+- Never press the button for someone, through their browser or otherwise.
+- The `adhoc-command` workflows, which run commands on CI runners, need a maintainer's yes too. Their logs are public.
 - For prod routers use `ce --env prod ce-router refresh --skip-confirmation`, never `ce-router restart`.
 - Don't run discovery for prod or winprod. `--promote-discovery` copies the one already tested on staging or winstaging.
-- For Terraform, merge the change first, run `ce terraform plan`, and show the maintainer the whole plan. The yes for
-  `ce terraform apply ID` is a yes to that plan. Only the main root works this way; a maintainer applies the others.
+- For Terraform, merge the change first, run `ce terraform plan`, and show the maintainer the whole plan before asking
+  for `ce terraform apply ID`. Only the main root works this way; a maintainer applies the others.
+
+### Setting up the Discord application
+
+Once, by hand, by someone who can administer the Discord server:
+
+1. Make an application at https://discord.com/developers/applications. On its Bot page, reset the token and copy it.
+2. Under OAuth2, make a URL with the `bot` scope and the "View Channels" and "Send Messages" permissions, open it and
+   add the bot to the server. If the channel is private, add the bot to it.
+3. Store the token, the application's public key (General Information page) and the channel's id (right-click the channel
+   in Discord with Developer Mode on) as the SecureString `/admin/approvals_discord_app`:
+   `{"bot_token": "...", "public_key": "...", "channel_id": "..."}`.
+4. Run `make terraform-apply`, and paste its output `admin_approvals_url` into the application's Interactions Endpoint URL.
+   Discord checks the Lambda's answers when you save it.
+
+Anyone with the bot's token could post a misleading message with a real button, so treat it like an admin password.

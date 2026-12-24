@@ -109,9 +109,9 @@ resource "aws_instance" "CEProfileTest" {
   }
 }
 
-# Lets AI agents run shell commands as root on this instance. Their only other one is the admin node
-# (admin_run.tf). Scoped by ARN rather than by tag, so tagging another instance cannot extend it. Reading command output is
-# already covered by ReadOnlyAccess. CancelCommand has no resource-level scoping.
+# Lets AI agents run shell commands as root on this instance, and no other. Scoped by ARN rather than by tag, so tagging
+# another instance cannot extend it. Reading command output is already covered by ReadOnlyAccess. They can't cancel
+# commands, as that permission can't be limited to an instance, and would cover deploys.
 resource "aws_iam_group_policy" "agents_profile_test" {
   name  = "agents-profile-test"
   group = aws_iam_group.agents.name
@@ -126,12 +126,6 @@ resource "aws_iam_group_policy" "agents_profile_test" {
           aws_instance.CEProfileTest.arn,
           "arn:aws:ssm:us-east-1::document/AWS-RunShellScript",
         ]
-      },
-      {
-        Sid      = "CancelCommands"
-        Effect   = "Allow"
-        Action   = "ssm:CancelCommand"
-        Resource = "*"
       },
     ]
   })
