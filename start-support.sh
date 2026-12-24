@@ -326,7 +326,10 @@ allow_unprivileged_http_port() {
 install_ce_router() {
     local latest_version
 
-    latest_version=$(curl -s https://api.github.com/repos/compiler-explorer/ce-router/releases/latest | jq -r '.tag_name')
+    if ! latest_version=$(curl -sf https://api.github.com/repos/compiler-explorer/ce-router/releases/latest | jq -er '.tag_name'); then
+        echo "Failed to look up the latest ce-router version"
+        return
+    fi
 
     if ! curl -sfL "https://github.com/compiler-explorer/ce-router/releases/download/${latest_version}/ce-router-${latest_version}.zip" -o /tmp/ce-router.zip; then
         echo "Failed to download ce-router version ${latest_version}"
