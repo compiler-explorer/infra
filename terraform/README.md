@@ -16,6 +16,20 @@ In either directory:
   (with read-only AWS access, add `-lock=false`; the plan can then be out of date if someone is applying)
 * `terraform apply` -> applies changes
 
+## Without your own machine
+
+On the admin node, for the main root only:
+
+* `ce terraform plan` -> plans what is on `main`, prints the plan and saves it
+* `ce terraform apply ID` -> applies exactly that plan, within an hour. Terraform refuses it if someone has applied
+  something else in the meantime
+
+They run in CodeBuild (`codebuild.tf`, `codebuild.sh`) under a role with full access to the account. The admin node
+can start the build but not change what it runs, so what's on `main` is what counts. The output is kept for a year in the log
+group `/ce/terraform`. Don't stop a running apply: it leaves the state locked and the change half made.
+
+An AI agent runs both through `ce admin run`, and needs a yes for each: see `docs/admin_run.md`.
+
 ## Variables that change behaviour
 
 * `prod_queue_scaling` (default `true`) -- scales prod's compilation fleet on SQS queue

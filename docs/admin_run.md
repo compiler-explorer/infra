@@ -49,4 +49,5 @@ A maintainer gives the OK for every command, each time:
 - The `adhoc-command` workflows, which run commands on CI runners, need the same yes. Their logs are public.
 - For prod routers use `ce --env prod ce-router refresh --skip-confirmation`, never `ce-router restart`.
 - Don't run discovery for prod or winprod. `--promote-discovery` copies the one already tested on staging or winstaging.
-- `terraform apply` is for a maintainer to run.
+- For Terraform, merge the change first, run `ce terraform plan`, and show the maintainer the whole plan. The yes for
+  `ce terraform apply ID` is a yes to that plan. Only the main root works this way; a maintainer applies the others.
