@@ -148,7 +148,7 @@ def parse_discord_ids(text: str) -> dict[str, str]:
         ids = None
     if not isinstance(ids, dict):
         raise ValueError(f"{_DISCORD_IDS_PARAM} isn't a JSON object")
-    if not all(isinstance(value, str) and value.isdecimal() for value in ids.values()):
+    if not all(isinstance(value, str) and value.isascii() and value.isdecimal() for value in ids.values()):
         raise ValueError(f"{_DISCORD_IDS_PARAM} needs a string of digits for every name")
     if _OWNER not in ids:
         raise ValueError(f"{_DISCORD_IDS_PARAM} has no entry for {_OWNER}")
@@ -176,13 +176,14 @@ def start_command(instance_id: str, request: AdminRequest) -> str:
     """Start a command on the admin node, and return its Systems Manager id."""
     if not request.command.strip():
         raise ValueError("There is no command to run")
-    if "{{" in request.command or "{{" in (request.reason or ""):
-        raise ValueError("Systems Manager would try to expand '{{', so the command and reason can't contain it")
+    script = build_script(request)
+    if "{{" in script:
+        raise ValueError("Systems Manager would try to expand '{{', so the command and options can't contain it")
     try:
         response = _send_client.send_command(
             InstanceIds=[instance_id],
             DocumentName="AWS-RunShellScript",
-            Parameters={"commands": [build_script(request)], "executionTimeout": [str(TIMEOUT_SECONDS)]},
+            Parameters={"commands": [script], "executionTimeout": [str(TIMEOUT_SECONDS)]},
             # How long to wait for the node to pick the command up.
             TimeoutSeconds=60,
             CloudWatchOutputConfig={"CloudWatchLogGroupName": LOG_GROUP, "CloudWatchOutputEnabled": True},

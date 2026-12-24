@@ -77,6 +77,12 @@ def test_start_command_refuses_what_it_cannot_run(command):
     client.send_command.assert_not_called()
 
 
+def test_start_command_refuses_braces_in_the_options():
+    with patch("lib.admin_run._send_client") as client, pytest.raises(ValueError, match="expand"):
+        start_command("i-1", AdminRequest("uptime", "molty", "{{someone}}", "a test"))
+    client.send_command.assert_not_called()
+
+
 def test_start_command_warns_that_an_unanswered_command_may_be_running():
     with patch("lib.admin_run._send_client") as client, pytest.raises(RuntimeError, match="MAY BE RUNNING"):
         client.send_command.side_effect = ReadTimeoutError(endpoint_url="https://ssm")
