@@ -8,6 +8,9 @@ This sends one command to the admin node through Systems Manager, waits for it, 
 exit code. Unlike `ce admin exec` it needs no ssh key or Session Manager plugin, and it keeps a log. If it is
 interrupted the command carries on; `ce admin run-result ID` picks it up again.
 
+Commands run with the admin node's own AWS role, which can change production. Treat permission to use `ce admin run` as
+permission to change production, and every command as a production change.
+
 - Quote the whole command as one argument. It runs in bash as `ubuntu`, in `/home/ubuntu/infra`, with `ce` on the path.
 - It has no terminal, so pass `--skip-confirmation` and similar flags.
 - Output appears when the command finishes. Only the first 24,000 characters (8,000 of stderr) are printed;
