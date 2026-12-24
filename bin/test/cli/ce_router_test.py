@@ -542,7 +542,7 @@ class TestCERouterRestart(unittest.TestCase):
 
         result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
 
-        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(result.exit_code, 1, result.output)
         self.assertIn("latest release is 0.8.0", result.output)
 
     @patch("lib.cli.ce_router.time.monotonic")
@@ -556,10 +556,15 @@ class TestCERouterRestart(unittest.TestCase):
     ):
         mock_get_instances.return_value = [self.instance]
         mock_monotonic.side_effect = [0, 10, 1000]
-        mock_exec_remote.side_effect = [RuntimeError("connection refused"), BAD_GATEWAY, "0.7.0\n"]
+        mock_exec_remote.side_effect = [RuntimeError("connection refused"), BAD_GATEWAY, "0.8.0\n"]
 
         result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
 
-        self.assertEqual(result.exit_code, 0, result.output)
+        self.assertEqual(result.exit_code, 1, result.output)
         self.assertIn("UNHEALTHY", result.output)
-        self.assertIn("latest release is 0.8.0", result.output)
+
+    @patch("lib.cli.ce_router._get_ce_router_instances", return_value=[])
+    def test_restart_fails_if_there_is_nothing_to_restart(self, _mock_get_instances):
+        result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
+
+        self.assertEqual(result.exit_code, 1, result.output)
