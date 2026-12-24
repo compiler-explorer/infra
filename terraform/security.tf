@@ -984,6 +984,7 @@ resource "aws_iam_role_policy_attachment" "CompilerExplorerAdminNode_attach_mana
     "AmazonS3FullAccess" : true,
     "CloudWatchFullAccess" : true,
     "AmazonDynamoDBFullAccess" : true,
+    "AmazonSSMManagedInstanceCore" : true, # for `ce admin login` and `ce admin run`
     "service-role/AWSQuicksightAthenaAccess" : true,
     "CloudFrontFullAccess" : true,
   }

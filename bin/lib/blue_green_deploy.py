@@ -375,8 +375,10 @@ class BlueGreenDeployment:
                     # Discovery hasn't run - offer to promote one where that is possible
                     if self.cfg.env.discovery_sources:
                         source = self.cfg.env.discovery_sources[0].value
-                        if promote_discovery and discovery_exists(source, version):
-                            release = self._copy_and_check_discovery(source, version, branch)
+                        if promote_discovery and copy_discovery(source, self.env, version):
+                            release = check_compiler_discovery(self.cfg, version, branch)
+                            if not release:
+                                raise RuntimeError(f"Version {version} not found") from None
                         elif skip_confirmation:
                             LOGGER.warning(f"{e}")
                             LOGGER.error(
