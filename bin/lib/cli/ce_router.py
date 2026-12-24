@@ -842,7 +842,7 @@ def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
 
     if not instances:
         click.echo(f"No CE Router instances found for environment {cfg.env.name}")
-        return
+        sys.exit(1)
 
     if not skip_confirmation and not are_you_sure(f"restart CE Router service on all {len(instances)} instances", cfg):
         return
@@ -855,12 +855,17 @@ def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
     click.echo("")
     click.echo("Waiting for routers to install the latest release and report healthy...")
     latest = latest_ce_router_release()
+    failed = False
     for instance in instances:
         health = _wait_for_healthcheck(instance, RESTART_HEALTH_TIMEOUT_SECONDS)
-        installed = exec_remote(instance, ["cat", VERSION_FILE], ignore_errors=True)
+        installed = exec_remote(instance, ["cat", VERSION_FILE], ignore_errors=True).strip()
         health_summary = format_healthcheck(health)
-        version_summary = format_installed_version(installed.strip() if installed else None, latest)
+        version_summary = format_installed_version(installed, latest)
         click.echo(f"  {instance}: {health_summary}, version {version_summary}")
+        if not is_healthy(health) or (latest and installed != latest):
+            failed = True
+    if failed:
+        sys.exit(1)
 
 
 def latest_ce_router_release() -> str | None:

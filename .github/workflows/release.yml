@@ -26,6 +26,7 @@ on:
         - deploy
         - shutdown
         - cleanup
+        - router-restart
       branch:
         description: 'Branch to deploy (deploy only; ignored otherwise)'
         default: 'main'
@@ -55,12 +56,14 @@ jobs:
         CAPACITY: ${{ inputs.capacity }}
       run: |
         case "${ENVIRONMENT}/${ACTION}" in
+          staging/router-restart|beta/router-restart) ;;
+          */router-restart) echo "::error::Only the staging and beta routers can be restarted here"; exit 1 ;;
           staging/*|beta/*|winstaging/*|wintest/*|aarch64staging/*|profilestaging/*) ;;
           gpu/deploy|gpu/cleanup) ;;
           *) echo "::error::Unsupported operation '${ACTION}' on '${ENVIRONMENT}'"; exit 1 ;;
         esac
         case "${ACTION}" in
-          deploy|shutdown|cleanup) ;;
+          deploy|shutdown|cleanup|router-restart) ;;
           *) echo "::error::Unsupported action '${ACTION}'"; exit 1 ;;
         esac
         if [[ "${ACTION}" = "deploy" && -z "${BUILDNUMBER}" ]]; then
@@ -84,8 +87,14 @@ jobs:
     # shutdown and cleanup take neither a version nor --no-notify, so branch and
     # buildnumber are deliberately ignored for them.
     - name: Blue-green ${{ inputs.action }}
-      if: inputs.action != 'deploy'
+      if: inputs.action == 'shutdown' || inputs.action == 'cleanup'
       env:
         CE_ENVIRONMENT: ${{ inputs.environment }}
         ACTION: ${{ inputs.action }}
       run: ce --env "${CE_ENVIRONMENT}" blue-green "${ACTION}" --skip-confirmation
+    # This installs the latest ce-router release. Production routers are never restarted, only refreshed.
+    - name: Restart ce-router
+      if: inputs.action == 'router-restart'
+      env:
+        CE_ENVIRONMENT: ${{ inputs.environment }}
+      run: ce --env "${CE_ENVIRONMENT}" ce-router restart --skip-confirmation
