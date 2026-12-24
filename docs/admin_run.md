@@ -11,8 +11,8 @@ interrupted the command carries on; `ce admin run-result ID` picks it up again.
 The admin node posts to a Discord channel when a command starts, and edits the post when it ends: who ran it, who
 approved it and why, the command (cut short after 1,500 characters) and whether it worked, but not its output. If it
 can't post, the log says why, and an AI agent's command doesn't run: a person has to run it. The post keeps saying that
-the command is running if it is cancelled or times out, or leaves `ce` needing `make ce`. The channel's webhook is in
-the SSM parameter `/admin/admin_run_discord_webhook_url`, a SecureString.
+the command is running if it is cancelled or times out, if it leaves `ce` needing `make ce`, or if Discord took too long
+to answer. The channel's webhook is in the SSM parameter `/admin/admin_run_discord_webhook_url`, a SecureString.
 
 The SecureString `/admin/discord_user_ids` holds the Discord user ids of the people who run and approve commands, as
 JSON keyed by AWS user name: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by that name and not pinged.
