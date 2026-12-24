@@ -11,7 +11,7 @@ PROJECT = "ce-terraform"
 POLL_SECONDS = 5
 _LOG_SECONDS = 60
 # The last line that terraform/codebuild.sh prints.
-_END = "[end of ce-terraform output]"
+END_MARKER = "[end of ce-terraform output]"
 
 
 def start_build(plan_id: str | None) -> str:
@@ -33,7 +33,7 @@ def wait_for_build(build_id: str) -> dict:
 
 
 def _log_lines(logs: dict) -> list[str]:
-    lines = []
+    lines: list[str] = []
     token: dict[str, str] = {}
     while True:
         page = logs_client.get_log_events(
@@ -53,7 +53,7 @@ def build_output(build: dict) -> str:
     for _ in range(_LOG_SECONDS // POLL_SECONDS):
         if build["logs"].get("streamName"):
             lines = [line for line in _log_lines(build["logs"]) if not line.startswith("[Container] ")]
-        if any(line.startswith(_END) for line in lines):
-            return "".join(line for line in lines if not line.startswith(_END))
+        if any(line.startswith(END_MARKER) for line in lines):
+            return "".join(line for line in lines if not line.startswith(END_MARKER))
         time.sleep(POLL_SECONDS)
     return "".join([*lines, "WARNING: this output is INCOMPLETE. Don't approve a plan from it.\n"])

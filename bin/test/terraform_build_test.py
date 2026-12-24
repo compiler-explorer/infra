@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 from lib.cli.terraform import terraform
-from lib.terraform_build import _END, build_output, start_build, wait_for_build
+from lib.terraform_build import END_MARKER, build_output, start_build, wait_for_build
 
 
 @pytest.fixture(name="codebuild")
@@ -38,7 +38,7 @@ def _page(token: str, *lines: str) -> dict:
 def test_build_output_waits_for_the_end_and_drops_codebuilds_own_lines():
     first = _page("a", "[Container] Entering phase BUILD", "Plan: 1")
     with patch("lib.terraform_build.logs_client") as logs, patch("lib.terraform_build.time.sleep") as sleep:
-        logs.get_log_events.side_effect = [first, _page("a"), first, _page("b", "to add", _END), _page("b")]
+        logs.get_log_events.side_effect = [first, _page("a"), first, _page("b", "to add", END_MARKER), _page("b")]
         assert build_output({"logs": {"groupName": "/ce/terraform", "streamName": "s"}}) == "Plan: 1\nto add\n"
     sleep.assert_called_once()
 
@@ -56,7 +56,7 @@ def test_command_shows_the_output_and_reports_failure(codebuild, status, exit_co
         "builds": [{"buildComplete": True, "buildStatus": status, "logs": {"groupName": "g", "streamName": "s"}}]
     }
     with patch("lib.terraform_build.logs_client") as logs:
-        logs.get_log_events.return_value = _page("a", "Plan: 1", _END)
+        logs.get_log_events.return_value = _page("a", "Plan: 1", END_MARKER)
         result = CliRunner().invoke(terraform, ["apply", "1-abc"])
     assert result.exit_code == exit_code
     assert "Plan: 1" in result.output
