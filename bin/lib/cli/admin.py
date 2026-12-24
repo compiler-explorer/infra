@@ -117,6 +117,21 @@ def admin_run_result(command_id: str):
         raise click.ClickException(str(e)) from e
 
 
+@admin.command(name="log")
+@click.option("--since", default="10m", show_default=True, help="How far back to start, such as 30m, 2h or 1d")
+@click.option("--follow/--no-follow", default=True, show_default=True, help="Keep showing new output until Ctrl-C")
+def admin_log(since: str, follow: bool):
+    """Show the output of `ce admin run` commands, live. This only reads the log. Needs version 2 of the AWS CLI."""
+    try:
+        aws = find_aws_cli()
+    except RuntimeError as e:
+        raise click.ClickException(str(e)) from e
+    args = [aws, "logs", "tail", LOG_GROUP, "--region=us-east-1", "--format=short", f"--since={since}"]
+    if follow:
+        args.append("--follow")
+    os.execvp(aws, args)
+
+
 @admin.command(name="announce-run", hidden=True)
 @click.option("--who", required=True)
 @click.option("--where")

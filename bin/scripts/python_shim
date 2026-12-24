@@ -21,6 +21,7 @@ fi
 cd "${ROOT_DIR}"
 # Use system uv if available, otherwise use local installation
 UV_BIN=$(command -v uv 2>/dev/null || echo "${ROOT_DIR}/.uv/uv")
-exec "${UV_BIN}" run python \
+# -u so that output piped to a log, as in `ce admin run`, shows up as it is printed rather than at the end.
+exec "${UV_BIN}" run python -u \
     -c "import sys; sys.path.append('${ROOT_DIR}/bin'); from lib.${MY_NAME} import main; main()" \
     "$@"
