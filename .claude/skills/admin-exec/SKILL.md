@@ -19,6 +19,9 @@ short `-i`) with EC2 Instance Connect. "Couldn't send your key" with an
 `AccessDeniedException` means the caller's AWS credentials may not push keys to the node; the node holds
 no other keys, so there is no way round it from here.
 
+An assistant with its own AWS user (`molty`) can't push keys, and uses `ce admin run '<command>'` instead of
+`admin exec` for everything below, with a maintainer's yes each time: see `docs/admin_run.md`.
+
 Work from the infra repo root; `bin/ce` is a relative path. If local `bin/ce`
 prints "python environment is out of date", run `make ce` locally. The message
 comes from the local wrapper, not from admin.

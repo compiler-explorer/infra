@@ -236,5 +236,63 @@ class TestCopyAndCheckDiscovery(unittest.TestCase):
         assert result is expected_release
 
 
+class TestPromoteDiscovery(unittest.TestCase):
+    """Tests for deploy(promote_discovery=True) when the version has no discovery for prod."""
+
+    def setUp(self):
+        with patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
+            self.deployment = BlueGreenDeployment(Config(env=Environment.PROD))
+        self._patch_method("get_active_color", return_value="blue")
+        self._patch_method("_display_discovery_status")
+        self._patch("get_asg_info", return_value={"DesiredCapacity": 0, "Instances": []})
+        self._patch("protect_asg_capacity", return_value=(0, 4))
+        self._patch("restore_asg_capacity_protection")
+        self._patch("reset_asg_min_size")
+        self._patch("get_current_key", return_value="gh-100")
+        self.release = MagicMock()
+        self.check = self._patch("check_compiler_discovery", side_effect=[RuntimeError("no discovery"), self.release])
+        self.copy = self._patch("copy_discovery", return_value=True)
+        # Stop the deployment as soon as the version has been settled.
+        self.set_version = self._patch("set_version_for_deployment", return_value=False)
+
+    def _patch(self, name: str, **kwargs) -> MagicMock:
+        patcher = patch(f"lib.blue_green_deploy.{name}", **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def _patch_method(self, name: str, **kwargs) -> MagicMock:
+        patcher = patch.object(BlueGreenDeployment, name, **kwargs)
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def _deploy(self, promote_discovery: bool) -> None:
+        self.deployment.deploy(
+            target_capacity=2, skip_confirmation=True, version="gh-101", promote_discovery=promote_discovery
+        )
+
+    def test_copies_from_staging_without_asking(self):
+        with self.assertRaisesRegex(RuntimeError, "Failed to set version"):
+            self._deploy(promote_discovery=True)
+        self.copy.assert_called_once_with("staging", "prod", "gh-101")
+        self.assertIs(self.set_version.call_args.args[1], self.release)
+
+    def test_fails_when_the_copy_is_still_not_usable(self):
+        self.check.side_effect = RuntimeError("no discovery")
+        with self.assertRaisesRegex(RuntimeError, "no discovery"):
+            self._deploy(promote_discovery=True)
+        self.set_version.assert_not_called()
+
+    def test_cancels_when_staging_has_none(self):
+        self.copy.return_value = False
+        with self.assertRaises(DeploymentCancelledException):
+            self._deploy(promote_discovery=True)
+        self.set_version.assert_not_called()
+
+    def test_cancels_without_the_flag(self):
+        with self.assertRaises(DeploymentCancelledException):
+            self._deploy(promote_discovery=False)
+        self.copy.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

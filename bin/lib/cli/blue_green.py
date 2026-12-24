@@ -202,6 +202,11 @@ def blue_green_status(cfg: Config, detailed: bool):
 @click.option(
     "--ignore-hash-mismatch", help="Continue deployment even if files have unexpected hash values", is_flag=True
 )
+@click.option(
+    "--promote-discovery",
+    help="If the version has no discovery for this environment, copy it from the matching staging one without asking",
+    is_flag=True,
+)
 @click.option("--skip-compiler-check", help="Skip compiler registration check before switching traffic", is_flag=True)
 @click.option(
     "--compiler-timeout",
@@ -220,6 +225,7 @@ def blue_green_deploy(
     dry_run_notify: bool,
     check_notifications: bool,
     ignore_hash_mismatch: bool,
+    promote_discovery: bool,
     skip_compiler_check: bool,
     compiler_timeout: int,
     version: str | None,
@@ -349,6 +355,7 @@ def blue_green_deploy(
             version=version,
             branch=branch,
             ignore_hash_mismatch=ignore_hash_mismatch,
+            promote_discovery=promote_discovery,
             skip_compiler_check=skip_compiler_check,
             compiler_timeout=compiler_timeout,
         )

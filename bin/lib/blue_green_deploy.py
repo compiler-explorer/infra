@@ -282,6 +282,7 @@ class BlueGreenDeployment:
         version: str | None = None,
         branch: str | None = None,
         ignore_hash_mismatch: bool = False,
+        promote_discovery: bool = False,
         skip_compiler_check: bool = False,
         compiler_timeout: int = 600,
     ) -> None:
@@ -374,19 +375,24 @@ class BlueGreenDeployment:
                     # Discovery hasn't run - offer to promote one where that is possible
                     if self.cfg.env.discovery_sources:
                         source = self.cfg.env.discovery_sources[0].value
-                        if skip_confirmation:
+                        if promote_discovery and copy_discovery(source, self.env, version):
+                            release = check_compiler_discovery(self.cfg, version, branch)
+                            if not release:
+                                raise RuntimeError(f"Version {version} not found") from None
+                        elif skip_confirmation:
                             LOGGER.warning(f"{e}")
                             LOGGER.error(
                                 "--skip-confirmation cannot be used for production deployments without discovery."
                             )
                             LOGGER.error("Production deployments require either:")
                             LOGGER.error("  1. Existing discovery file for the version")
-                            LOGGER.error(f"  2. Manual confirmation to copy discovery from {source}")
+                            LOGGER.error(f"  2. --promote-discovery, to copy an existing discovery from {source}")
                             print("Deployment cancelled.")
                             raise DeploymentCancelledException(
                                 "Production deployments require manual confirmation"
                             ) from None
-                        release = self._handle_prod_missing_discovery(e, version, branch)
+                        else:
+                            release = self._handle_prod_missing_discovery(e, version, branch)
                     elif skip_confirmation:
                         # For non-prod environments, skip_confirmation is allowed
                         LOGGER.warning("%s", e)
