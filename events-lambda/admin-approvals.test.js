@@ -20,7 +20,7 @@ let aws;
 beforeEach(t => {
     process.env.APPROVERS = 'mattgodbolt';
     process.env.ADMIN_NODE = 'i-1';
-    aws = {items: {}, sent: [], discord: [], sendError: null, exitCode: 0, instance: 'i-1'};
+    aws = {items: {}, sent: [], discord: [], sendError: null, discordStatus: 200, exitCode: 0, instance: 'i-1'};
     t.mock.method(DynamoDBClient.prototype, 'send', async ({constructor, input}) => {
         if (constructor.name === 'PutItemCommand') return void (aws.items[input.Item.id.S] = input.Item);
         const item = aws.items[(input.Key ?? {}).id.S];
@@ -57,7 +57,7 @@ beforeEach(t => {
     });
     t.mock.method(globalThis, 'fetch', async (url, {method, body}) => {
         aws.discord.push({url, method, ...JSON.parse(body)});
-        return {ok: true};
+        return {ok: aws.discordStatus === 200, status: aws.discordStatus};
     });
 });
 
@@ -143,6 +143,14 @@ test('the longest request fits in a Discord message', async () => {
     assert.ok(aws.discord[0].content.length <= 1900);
 });
 
+test('the buttons of a request that may not have been posted do nothing', async () => {
+    aws.discordStatus = 500;
+    await assert.rejects(ask(), /HTTP 500/);
+    const [id] = Object.keys(aws.items);
+    assert.match(await answer(press(`approve:${id}`)), /already decided/);
+    assert.equal(aws.sent.length, 0);
+});
+
 test('only an alias can ask', async () => {
     const context = {invokedFunctionArn: 'arn:aws:lambda:us-east-1:123:function:admin-approvals-request'};
     assert.ok('error' in (await request({command: 'uptime', reason: 'a test'}, context)));
@@ -197,7 +205,8 @@ test('a command that may not have started says so', async t => {
     assert.equal(aws.items[id].state.S, 'failed');
 });
 
-test('the message says how the command ended', async () => {
+test('the message says how the command ended', async t => {
+    t.mock.method(globalThis, 'setTimeout', callback => callback());
     const end = {source: 'aws.ssm', detail: {'command-id': 'cmd-1', status: 'Failed'}};
     const {id} = await ask();
     await decide(press(`approve:${id}`));
@@ -209,6 +218,7 @@ test('the message says how the command ended', async () => {
     await decide(end);
     const edit = aws.discord[1];
     assert.equal(edit.method, 'PATCH');
+    assert.deepEqual(edit.components, []);
     assert.ok(edit.url.endsWith('/channels/55/messages/99'));
     assert.ok(edit.content.includes('approved by <@1>, and it FAILED (Failed, exit code 3)'));
 });

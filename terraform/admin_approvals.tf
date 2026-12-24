@@ -40,7 +40,7 @@ data "aws_iam_policy_document" "admin_approvals" {
 
   statement {
     sid       = "Requests"
-    actions   = each.key == "request" ? ["dynamodb:PutItem"] : ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+    actions   = each.key == "request" ? ["dynamodb:PutItem", "dynamodb:UpdateItem"] : ["dynamodb:GetItem", "dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.admin_approvals.arn]
   }
 

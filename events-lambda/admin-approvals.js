@@ -21,6 +21,7 @@ const MAX_COMMAND = 1500;
 const MAX_LINES = 30;
 const MAX_REASON = 200;
 const TIMEOUT_SECONDS = 12 * 60 * 60;
+const SETTLE_MS = 3000;
 const AS_UBUNTU =
     'runuser -u ubuntu -- env -i HOME=/home/ubuntu USER=ubuntu LOGNAME=ubuntu SHELL=/bin/bash LANG=C.UTF-8 ' +
     'PATH=/home/ubuntu/infra/.venv/bin:/home/ubuntu/infra/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:' +
@@ -50,7 +51,12 @@ async function discordSettings() {
 async function callDiscord(app, method, path, body) {
     const response = await fetch(`https://discord.com/api/v10${path}`, {
         method,
-        headers: {Authorization: `Bot ${app.bot_token}`, 'Content-Type': 'application/json'},
+        headers: {
+            Authorization: `Bot ${app.bot_token}`,
+            'Content-Type': 'application/json',
+            // Discord asks bots to say who they are in this form.
+            'User-Agent': 'DiscordBot (https://github.com/compiler-explorer/infra, 1)',
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(10_000),
     });
@@ -112,11 +118,18 @@ export async function request({command, reason, where}, context) {
     // The agent's owner is named already.
     const others = approvers.filter(name => `${name}-agent` !== agent).map(name => ` ${mention(name, ids)}`);
     await dynamodb.send(new PutItemCommand({TableName: TABLE, Item: item}));
-    await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, {
+    const message = {
         content: content(item, `asks to run this on the admin node${others.join('')}`, ids),
         allowed_mentions: {users: approvers.map(name => ids[name])},
         components: [{type: 1, components: [button('Approve', 3, `approve:${id}`), button('Deny', 4, `deny:${id}`)]}],
-    });
+    };
+    try {
+        await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
+    } catch (error) {
+        // Discord may have posted it all the same, so make sure that its buttons do nothing.
+        await update(id, {state: 'failed'});
+        throw error;
+    }
     return {id};
 }
 
@@ -204,7 +217,9 @@ async function pressed(interaction, ids) {
         item = updated.Attributes;
     } catch (error) {
         if (error.name !== 'ConditionalCheckFailedException') throw error;
-        return tellPresser('This was already decided, or is over an hour old. Your press did nothing.');
+        return tellPresser(
+            'This was already decided, is over an hour old, or was never fully asked. Your press did nothing.',
+        );
     }
 
     let status = `was refused by ${mention(approver, ids)}: this did not run`;
@@ -235,11 +250,15 @@ async function finished({'command-id': commandId}) {
     const {ResponseCode: exitCode, StatusDetails: details} = await ssm.send(
         new GetCommandInvocationCommand({CommandId: commandId, InstanceId: process.env.ADMIN_NODE}),
     );
+    // Let the answer to the button press arrive first, or it would replace this.
+    await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
     const {app, ids} = await discordSettings();
     const result = exitCode === 0 ? 'it worked' : `it FAILED (${details}, exit code ${exitCode})`;
     const status = `ran this on the admin node, approved by ${mention(item.decided_by.S, ids)}, and ${result}`;
     await callDiscord(app, 'PATCH', `/channels/${item.channel_id.S}/messages/${item.message_id.S}`, {
         content: content(item, status, ids),
+        // Still there if the answer to the button press was too slow for Discord
+        components: [],
         allowed_mentions: {parse: []},
     });
 }

@@ -112,6 +112,7 @@ def ask_for_approval(request: AdminRequest) -> str:
 
 def wait_for_approval(request_id: str) -> str:
     """Wait until someone approves a request, and return the Systems Manager id of its command."""
+    started_by = None
     while True:
         item = dynamodb_client.get_item(
             TableName=_APPROVALS_TABLE, Key={"id": {"S": request_id}}, ConsistentRead=True
@@ -124,12 +125,14 @@ def wait_for_approval(request_id: str) -> str:
         if state == "denied":
             decided_by = item["decided_by"]["S"]
             raise RuntimeError(f"{decided_by} said no, so this did not run")
-        if state == "failed":
+        if state == "approved" and not started_by:
+            started_by = time.time() + _APPEAR_SECONDS
+        if state == "failed" or (started_by and time.time() > started_by):
             raise RuntimeError(
                 f"This was approved but MAY NOT HAVE STARTED. Look for {request_id} in the comments shown by: "
                 "aws ssm list-commands --max-items 5"
             )
-        if time.time() > int(item["expires_at"]["N"]) + _APPEAR_SECONDS:
+        if state == "pending" and time.time() > int(item["expires_at"]["N"]) + _APPEAR_SECONDS:
             raise RuntimeError("Nobody approved this within an hour, so it did not run")
         time.sleep(POLL_SECONDS)
 

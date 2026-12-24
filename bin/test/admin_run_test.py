@@ -243,6 +243,17 @@ def test_waiting_for_approval_gives_up(answer, now, problem):
         wait_for_approval("req-1")
 
 
+def test_an_approved_command_that_never_started_is_not_reported_as_unapproved():
+    with (
+        patch("lib.admin_run.dynamodb_client") as table,
+        patch("lib.admin_run.time") as time,
+        pytest.raises(RuntimeError, match="MAY NOT HAVE STARTED"),
+    ):
+        time.time.side_effect = range(5000, 6000, 50)
+        table.get_item.return_value = _item("approved")
+        wait_for_approval("req-1")
+
+
 def test_an_agent_only_asks():
     with (
         patch("lib.cli.admin.caller_name", return_value="mattgodbolt-agent"),

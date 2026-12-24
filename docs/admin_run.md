@@ -26,8 +26,8 @@ permission to change production, and every command as a production change.
 - It has no terminal, so pass `--skip-confirmation` and similar flags.
 - Output appears when the command finishes. Only the first 24,000 characters (8,000 of stderr) are printed;
   the rest is in the log.
-- A command is stopped after 12 hours. To stop one sooner, use `aws ssm cancel-command --command-id ID`,
-  but not during a deploy: it may not get to clean up after itself.
+- A command is stopped after 12 hours. To stop one sooner, use `aws ssm cancel-command --command-id ID`, but not during
+  a deploy: it may not get to clean up after itself. AI agents can't, so they ask a person.
 - It can't contain `{{`, which Systems Manager would try to expand.
 
 To watch the output of running commands, use `ce admin log` (it needs version 2 of the AWS CLI). It shows the last 10
@@ -45,12 +45,12 @@ permissions let it ask for a command, but not run one:
 1. `ce admin run '<command>' --reason '<why>'` posts the whole command on Discord, with Approve and Deny buttons.
 2. A person in `admin_approvers` (`terraform/admin_approvals.tf`) presses one within an hour. Nobody else's press counts.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
-   post says how it ended.
+   post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running".
 
-A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`), so nothing the agent or
-the admin node does can stand in for the button. Commands that Discord couldn't show exactly are refused: over 1,500
-characters or 30 lines, or with anything but printable ASCII. Every request and decision is kept in the DynamoDB table
-`admin-approvals`.
+A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`). It approves the command,
+not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs.
+Commands that Discord couldn't show exactly are refused: over 1,500 characters or 30 lines, or with anything but
+printable ASCII. Every request and decision is kept in the DynamoDB table `admin-approvals`.
 
 What an agent has to do itself:
 
@@ -74,7 +74,7 @@ Once, by hand, by someone who can administer the Discord server:
 3. Store the token, the application's public key (General Information page) and the channel's id (right-click the channel
    in Discord with Developer Mode on) as the SecureString `/admin/approvals_discord_app`:
    `{"bot_token": "...", "public_key": "...", "channel_id": "..."}`.
-4. Run `make terraform-apply`, and paste its output `admin_approvals_url` into the application's Interactions Endpoint URL.
-   Discord checks the Lambda's answers when you save it.
+4. Run `make terraform-apply`, and paste its output `admin_approvals_url` into the application's Interactions Endpoint
+   URL. Discord checks the Lambda's answers when you save it.
 
 Anyone with the bot's token could post a misleading message with a real button, so treat it like an admin password.
