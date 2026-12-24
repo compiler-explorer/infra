@@ -28,7 +28,7 @@ They run in CodeBuild (`codebuild.tf`, `codebuild.sh`) under a role with full ac
 can start the build but not change what it runs, so what's on `main` is what counts. The output is kept for a year in the log
 group `/ce/terraform`. Don't stop a running apply: it leaves the state locked and the change half made.
 
-An assistant runs both through `ce admin run`, and needs a yes for each: see `docs/admin_run.md`.
+An AI agent runs both through `ce admin run`, and needs a yes for each: see `docs/admin_run.md`.
 
 ## Variables that change behaviour
 
