@@ -5,10 +5,10 @@ resource "aws_cloudwatch_log_group" "admin_run" {
   retention_in_days = 365
 }
 
-# Following a command and reading its log are covered by ReadOnlyAccess, and cancelling one by molty_profile_test.
-resource "aws_iam_user_policy" "molty_admin_run" {
-  name = "molty-admin-run"
-  user = aws_iam_user.molty.name
+# Following a command and reading its log are covered by ReadOnlyAccess, and cancelling one by agents_profile_test.
+resource "aws_iam_group_policy" "agents_admin_run" {
+  name  = "agents-admin-run"
+  group = aws_iam_group.agents.name
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

@@ -240,7 +240,7 @@ The admin instance runs fish as its default shell, so `ce` is not in its path. U
 bin/ce admin exec /home/ubuntu/infra/bin/ce conan restart
 ```
 
-`ce admin run '<command>'` does the same without ssh, and logs the command and its output. An assistant must have a maintainer's OK for the exact command each time; read `docs/admin_run.md` first.
+`ce admin run '<command>'` does the same without ssh, and logs the command and its output. An AI agent must have a maintainer's OK for the exact command each time, and name them with `--approved-by` and say why with `--reason`; read `docs/admin_run.md` first.
 
 Compiler installs on the admin node need sudo (`sudo ./bin/ce_install install ...`); see `docs/installing_compilers.md`.
 
@@ -485,7 +485,7 @@ Compiler and library usage are already computed weekly (`ce compiler-stats updat
 - https://compiler-explorer.s3.amazonaws.com/public/compiler_usage.csv
 - https://compiler-explorer.s3.amazonaws.com/public/library_usage.csv
 
-Read these first; they need no credentials and conan.compiler-explorer.com renders them. Use Athena only for questions they cannot answer. The molty IAM user queries through the `molty` workgroup, which caps each query's scan and writes results under `athena-results/molty/`. Prefer `compile_stats`, which is partitioned by date, and always filter on its partition columns; `alb_logs`, `cloudfront_logs`, `cloudtrail_logs...` and `stats` are unpartitioned, so every query against them scans the whole prefix.
+Read these first; they need no credentials and conan.compiler-explorer.com renders them. Use Athena only for questions they cannot answer. AI agents query through the `molty` workgroup, which caps each query's scan and writes results under `athena-results/molty/`. Prefer `compile_stats`, which is partitioned by date, and always filter on its partition columns; `alb_logs`, `cloudfront_logs`, `cloudtrail_logs...` and `stats` are unpartitioned, so every query against them scans the whole prefix.
 
 ## AWS Integration Pattern
 

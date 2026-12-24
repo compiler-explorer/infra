@@ -11,9 +11,9 @@ from botocore.exceptions import BotoCoreError, ClientError
 from lib import ami_cleanup
 from lib.admin_run import (
     LOG_GROUP,
-    announcement,
-    caller_name,
-    post_announcement,
+    AdminRequest,
+    announce,
+    request_for,
     start_command,
     wait_for_command,
 )
@@ -88,15 +88,18 @@ def admin_exec(identity_file: str | None, command: list[str]):
 
 
 @admin.command(name="run")
+@click.option("--approved-by", help="AWS user name of the person who said yes to this exact command")
+@click.option("--reason", help="Why it is needed, shown on Discord")
 @click.argument("command")
-def admin_run(command: str):
+def admin_run(approved_by: str | None, reason: str | None, command: str):
     """Run COMMAND on the admin node without ssh, log it, announce it on Discord, and wait for the result.
 
-    COMMAND is a single quoted argument, run by bash as ubuntu in ~/infra. See docs/admin_run.md for when an assistant
-    may use this.
+    COMMAND is a single quoted argument, run by bash as ubuntu in ~/infra. See docs/admin_run.md for when an AI
+    agent may use this: it has to give --approved-by and --reason.
     """
     try:
-        command_id = start_command(AdminInstance.instance().instance.instance_id, command, caller_name())
+        request = request_for(command, approved_by, reason)
+        command_id = start_command(AdminInstance.instance().instance.instance_id, request)
         click.echo(f"Started {command_id}, logged to {LOG_GROUP}")
         click.echo(f"If this is interrupted, carry on with: ce admin run-result {command_id}")
         sys.exit(wait_for_command(command_id))
@@ -116,11 +119,16 @@ def admin_run_result(command_id: str):
 
 @admin.command(name="announce-run", hidden=True)
 @click.option("--who", required=True)
+@click.option("--where")
+@click.option("--approved-by")
+@click.option("--reason")
 @click.option("--exit-code", type=int)
 @click.argument("command")
-def admin_announce_run(who: str, exit_code: int | None, command: str):
+def admin_announce_run(
+    who: str, where: str | None, approved_by: str | None, reason: str | None, exit_code: int | None, command: str
+):
     """Tell Discord about a command. `ce admin run` calls this on the admin node, before and after the command."""
-    post_announcement(announcement(who, command, exit_code))
+    announce(AdminRequest(command, who, where, approved_by, reason), exit_code)
 
 
 @admin.command(name="ssh-proxy")
