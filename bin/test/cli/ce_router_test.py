@@ -442,6 +442,9 @@ class TestIsHealthy(unittest.TestCase):
     def test_unhealthy(self):
         self.assertFalse(is_healthy('{"status": "unhealthy"}'))
 
+    def test_websocket_still_connecting(self):
+        self.assertFalse(is_healthy('{"status": "healthy", "websocket": "disconnected"}'))
+
     def test_bad_gateway_while_installing(self):
         self.assertFalse(is_healthy(BAD_GATEWAY))
 
@@ -568,3 +571,15 @@ class TestCERouterRestart(unittest.TestCase):
         result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
 
         self.assertEqual(result.exit_code, 1, result.output)
+
+    @patch("lib.cli.ce_router.latest_ce_router_release", return_value=None)
+    @patch("lib.cli.ce_router.exec_remote", side_effect=[HEALTHY_BODY, "0.8.0\n"])
+    @patch("lib.cli.ce_router.exec_remote_all")
+    @patch("lib.cli.ce_router._get_ce_router_instances")
+    def test_restart_fails_if_the_latest_release_is_unknown(self, mock_get_instances, *_mocks):
+        mock_get_instances.return_value = [self.instance]
+
+        result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
+
+        self.assertEqual(result.exit_code, 1, result.output)
+        self.assertIn("could not check the latest release", result.output)
