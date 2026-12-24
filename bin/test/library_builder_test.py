@@ -1489,6 +1489,44 @@ def test_set_as_uploaded_first_time_does_not_raise(mock_subprocess, requests_moc
     mock_subprocess.assert_called()
 
 
+@patch("subprocess.check_call")
+def test_set_as_uploaded_drops_fields_of_the_stored_annotation(mock_subprocess, requests_mock):
+    """A rebuild posts only the fields it writes, not leftovers such as an old conanproxy error (#3006)."""
+    builder = _make_builder_with_params(requests_mock)
+    builder.conanserverproxy_token = "test-token"
+    matched_settings = {
+        "os": "Linux",
+        "build_type": "Debug",
+        "compiler": "gcc",
+        "compiler.version": "g141",
+        "compiler.libcxx": "libstdc++",
+        "arch": "x86_64",
+        "stdver": "",
+        "flagcollection": "",
+    }
+    requests_mock.get(SEARCH_URL, json={"stored_hash": {"settings": matched_settings}})
+    requests_mock.get(
+        _ANNOTATIONS_BULK_URL,
+        json=[
+            {
+                "buildhash": "stored_hash",
+                "annotation": {"error": "ENOENT: no such file or directory", "commithash": "old", "linker": "ld"},
+                "buildinfo": {},
+            }
+        ],
+    )
+    post = requests_mock.post(
+        "https://conan.compiler-explorer.com/annotations/testlib/1.0.0/stored_hash", json={"ok": True}
+    )
+    builder.current_commit_hash = "abc123"
+
+    builder.set_as_uploaded("/tmp/buildfolder", {"build_method": "make"})
+
+    assert post.last_request.json() == {"commithash": "abc123", "build_method": "make"}
+    mock_subprocess.assert_not_called()
+    assert builder.is_already_uploaded("/tmp/buildfolder")
+
+
 @patch("subprocess.call")
 def test_execute_build_script_success(mock_subprocess, requests_mock):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")

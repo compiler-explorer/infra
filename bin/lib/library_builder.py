@@ -831,8 +831,7 @@ class BaseLibraryBuilder:
         # to PUT annotations against /annotations/{lib}/{ver}/{package_id}. get_conan_hash
         # derives the id by querying the server's /search index, which only lists packages
         # already on the server -- so for a freshly built package, we must upload first.
-        annotations = self.get_build_annotations(buildfolder)
-        if "commithash" not in annotations:
+        if "commithash" not in self.get_build_annotations(buildfolder):
             self.upload_builds()
 
         conanhash = self.get_conan_hash(buildfolder)
@@ -840,8 +839,9 @@ class BaseLibraryBuilder:
             raise RuntimeError(f"Error determining conan hash in {buildfolder}")
 
         self.logger.info(f"conanhash: {conanhash}")
-        annotations["commithash"] = self.get_commit_hash()
-
+        # Start from nothing rather than the stored annotation: it can hold fields no build writes, such as the
+        # "file not found" error conanproxy once answered for a package without one, and they would be posted back.
+        annotations: dict[str, Any] = {"commithash": self.get_commit_hash()}
         annotations.update(self.describe_binaries(buildfolder))
         annotations.update(build_method or {})
         self.logger.info(annotations)
@@ -853,6 +853,7 @@ class BaseLibraryBuilder:
 
         # We just wrote a new annotation server-side; the bulk cache is now stale.
         self._annotations_bulk = None
+        self._annotations_cache[str(buildfolder)] = annotations
 
     def export_package(self, buildfolder, build_method: dict[str, str] | None = None) -> BuildStatus:
         """Export the built files to the local conan cache, then upload and annotate the package."""
