@@ -1079,7 +1079,7 @@ resource "aws_iam_user" "molty" {
   name          = "molty"
   force_destroy = true
   tags = {
-    Description = "Molty AI assistant: read-only, plus running commands on the admin node and profile test box"
+    Description = "Molty AI assistant: read-only plus running commands on the admin node and profile test box"
   }
 }
 
