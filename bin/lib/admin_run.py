@@ -75,15 +75,17 @@ def build_script(request: AdminRequest) -> str:
     if request.reason:
         details.append(f"--reason={request.reason}")
     announce = "timeout 30 " + _as_ubuntu("ce", "admin", "announce-run", *details)
+    # An agent's command only runs once people have been told about it. A person's always runs.
+    otherwise = " || exit 1" if request.who.endswith(_AGENT_SUFFIX) else ""
     run = _as_ubuntu("bash", "-c", request.command)
     quoted = shlex.quote(request.command)
     return "\n".join([
         f"cd {_INFRA} || exit 1",
         log,
-        f"{announce} -- {quoted} </dev/null",
+        f"post=$({announce} -- {quoted} </dev/null){otherwise}",
         f"{run} </dev/null",
         "code=$?",
-        f'{announce} --exit-code "$code" -- {quoted} </dev/null',
+        f'{announce} --exit-code "$code" --post "$post" -- {quoted} </dev/null',
         'exit "$code"',
     ])
 
@@ -115,7 +117,7 @@ def _discord_name(user: str, discord_ids: dict[str, str]) -> str:
 def announcement(request: AdminRequest, exit_code: int | None, discord_ids: dict[str, str]) -> dict:
     """The Discord message for a command that is starting, or has finished if there is an exit code.
 
-    An agent's command pings its owner, its approver and _ALWAYS_PINGED when it starts, and again if it fails.
+    An agent's command pings its owner, its approver and _ALWAYS_PINGED, once each.
     """
     if exit_code is None:
         status = "is running this on the admin node"
@@ -124,6 +126,7 @@ def announcement(request: AdminRequest, exit_code: int | None, discord_ids: dict
     else:
         status = f"ran this on the admin node, and it FAILED with exit code {exit_code}"
     who = _discord_name(request.who, discord_ids)
+    owner = None
     pinged = set()
     if request.who.endswith(_AGENT_SUFFIX):
         owner = request.who.removesuffix(_AGENT_SUFFIX)
@@ -131,14 +134,14 @@ def announcement(request: AdminRequest, exit_code: int | None, discord_ids: dict
         who = f"{owner_name}'s agent ({request.where})"
         pinged = {owner, _ALWAYS_PINGED, request.approved_by}
     text = f"{who} {status}"
-    if request.approved_by:
+    if request.approved_by and request.approved_by == owner:
+        text += ", with their approval"
+    elif request.approved_by:
         approver = _discord_name(request.approved_by, discord_ids)
         text += f", approved by {approver}"
     always_pinged = _discord_name(_ALWAYS_PINGED, discord_ids)
     if pinged and always_pinged not in text:
         text += f" (cc {always_pinged})"
-    if exit_code == 0:
-        pinged = set()
     if request.reason:
         text += f". Reason: {request.reason[:_MAX_ANNOUNCED_REASON]}"
     # Without backticks, the only code block is the command's.
@@ -171,21 +174,27 @@ def parse_discord_ids(text: str) -> dict[str, str]:
     return ids
 
 
-def announce(request: AdminRequest, exit_code: int | None) -> None:
-    """Post to Discord. A failure is reported but not raised, so that it can't stop an urgent command."""
+def announce(request: AdminRequest, exit_code: int | None, post: str | None) -> str:
+    """Post to Discord, or edit an earlier post, given its id. Returns the post's id."""
     try:
         message = announcement(request, exit_code, parse_discord_ids(_secret_parameter(_DISCORD_IDS_PARAM)))
-        response = requests.post(
-            _secret_parameter(_DISCORD_WEBHOOK_PARAM), json={"username": "ce admin run", **message}, timeout=10
-        )
-        problem = None if response.ok else f"HTTP {response.status_code}"
+        webhook = _secret_parameter(_DISCORD_WEBHOOK_PARAM)
+        if post:
+            response = requests.patch(f"{webhook}/messages/{post}", json=message, timeout=10)
+        else:
+            # Without "wait", Discord doesn't return the post.
+            response = requests.post(
+                webhook, params={"wait": "true"}, json={"username": "ce admin run", **message}, timeout=10
+            )
+        if response.ok:
+            return response.json()["id"]
+        problem = f"HTTP {response.status_code}"
     except (requests.RequestException, BotoCoreError, ClientError) as e:
         # Only the type: the text of a requests error includes the webhook's secret address.
         problem = type(e).__name__
     except ValueError as e:
         problem = str(e)
-    if problem:
-        print(f"Couldn't announce this on Discord: {problem}")
+    raise RuntimeError(f"Couldn't announce this on Discord: {problem}")
 
 
 def start_command(instance_id: str, request: AdminRequest) -> str:

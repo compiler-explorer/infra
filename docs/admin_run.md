@@ -8,15 +8,15 @@ This sends one command to the admin node through Systems Manager, waits for it, 
 exit code. Unlike `ce admin exec` it needs no ssh key or Session Manager plugin, and it keeps a log. If it is
 interrupted the command carries on; `ce admin run-result ID` picks it up again.
 
-The admin node posts to a Discord channel when a command starts and when it ends: who ran it, who approved it and why,
-the command (cut short after 1,500 characters) and whether it worked, but not its output. If a post fails, the command
-still runs and the log says why. There may be no second post for a command that is cancelled or times out, or that
-leaves `ce` needing `make ce`. The channel's webhook is in the SSM parameter `/admin/admin_run_discord_webhook_url`, a
-SecureString.
+The admin node posts to a Discord channel when a command starts, and edits the post when it ends: who ran it, who
+approved it and why, the command (cut short after 1,500 characters) and whether it worked, but not its output. If it
+can't post, the log says why, and an AI agent's command doesn't run: a person has to run it. The post keeps saying that
+the command is running if it is cancelled or times out, if it leaves `ce` needing `make ce`, or if Discord took too long
+to answer. The channel's webhook is in the SSM parameter `/admin/admin_run_discord_webhook_url`, a SecureString.
 
 The SecureString `/admin/discord_user_ids` holds the Discord user ids of the people who run and approve commands, as
 JSON keyed by AWS user name: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by that name and not pinged.
-Nothing is posted without this parameter, or if it lacks `mattgodbolt`.
+Nothing can be posted without this parameter, or if it lacks `mattgodbolt`.
 
 Commands run with the admin node's own AWS role, which can change production. Treat permission to use `ce admin run` as
 permission to change production, and every command as a production change.
@@ -42,7 +42,7 @@ A maintainer gives the OK for every command, each time:
 - Show the exact command and say what it does, then wait for a clear yes from the maintainer. A yes passed on by another
   agent doesn't count.
 - Pass `--approved-by` with the AWS user name of the maintainer who said yes, and `--reason`. Discord pings that
-  maintainer, the agent's owner, and always Matt, when the command starts and if it fails.
+  maintainer, the agent's owner, and always Matt, when the command starts. It doesn't ping when it ends, so tell them.
 - One yes covers that one command, once. A changed command, a retry, a rollback or a cleanup needs a new yes.
 - Name exact versions: `gh-22939`, never `latest`.
 - Use only this route to the admin node, so that everything is logged.
