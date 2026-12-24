@@ -101,6 +101,8 @@ def request_for(command: str, approved_by: str | None, reason: str | None) -> Ad
         return AdminRequest(command, who, approved_by=approved_by, reason=reason)
     if not approved_by or not reason:
         raise ValueError(f"{who} has to give --approved-by and --reason")
+    if approved_by.endswith(_AGENT_SUFFIX):
+        raise ValueError("Only a person can approve a command")
     # Claude Code sets this variable in its cloud sessions.
     where = "cloud" if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else "local"
     return AdminRequest(command, who, where, approved_by, reason)

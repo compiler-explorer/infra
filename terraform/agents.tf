@@ -35,6 +35,8 @@ resource "aws_iam_user_group_membership" "agent" {
   for_each = local.agent_owners
   user     = aws_iam_user.agent[each.key].name
   groups   = [aws_iam_group.agents.name]
+  # So that an agent is never without the ban on reading secrets.
+  depends_on = [aws_iam_group_policy.agents_readonly_extras]
 }
 
 resource "aws_iam_group_policy_attachment" "agents_readonly" {

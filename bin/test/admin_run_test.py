@@ -227,6 +227,14 @@ def test_agents_must_name_an_approver_and_a_reason(approver, reason):
         request_for("uptime", approver, reason)
 
 
+def test_an_agent_cannot_be_the_approver():
+    with (
+        patch("lib.admin_run.caller_name", return_value="mattgodbolt-agent"),
+        pytest.raises(ValueError, match="Only a person"),
+    ):
+        request_for("uptime", "mattgodbolt-agent", "a test")
+
+
 def test_people_need_neither():
     with patch("lib.admin_run.caller_name", return_value="partouf"):
         assert request_for("uptime", None, None) == AdminRequest("uptime", "partouf")
