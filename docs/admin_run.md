@@ -16,7 +16,7 @@ output. If it can't post, the log says why and the command still runs. The chann
 An AI agent's command only runs once a person has approved it on Discord: see below.
 
 The SecureString `/admin/discord_user_ids` holds the Discord user ids of the people who run and approve commands, as
-JSON keyed by AWS user name: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by their AWS name, and can't
+JSON keyed by SSO username: `{"mattgodbolt": "123"}`. Someone who isn't in it is shown by their AWS name, and can't
 approve anything.
 
 Commands run with the admin node's own AWS role, which can change production. Treat permission to use `ce admin run` as
@@ -43,7 +43,8 @@ Each person's agent has its own AWS user, named after them, such as `mattgodbolt
 permissions let it ask for a command, but not run one:
 
 1. `ce admin run '<command>' --reason '<why>'` posts the whole command on Discord, with Approve and Deny buttons.
-2. A person in `admin_approvers` (`terraform/admin_approvals.tf`) presses one within an hour. Nobody else's press counts.
+2. Someone in the SSO group `admin` (see `docs/aws_sso.md`) presses one within an hour. Nobody else's press counts, and
+   leaving the group ends it at once. Only the agent's owner is pinged.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
    post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running".
 

@@ -1,7 +1,13 @@
 // Approvals for `ce admin run`. An AI agent can only ask for a command: `request` stores it and posts it on Discord
-// with Approve and Deny buttons, and `decide` runs it once an approver has pressed Approve. See docs/admin_run.md.
+// with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve. See docs/admin_run.md.
 import {createPublicKey, randomUUID, verify} from 'node:crypto';
 import {DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand} from '@aws-sdk/client-dynamodb';
+import {
+    GetUserIdCommand,
+    IdentitystoreClient,
+    IsMemberInGroupsCommand,
+    ResourceNotFoundException,
+} from '@aws-sdk/client-identitystore';
 import {
     GetCommandInvocationCommand,
     GetParametersCommand,
@@ -13,7 +19,7 @@ import {
 const TABLE = 'admin-approvals';
 // {"bot_token": ..., "public_key": ..., "channel_id": ...}, from the Discord application.
 const DISCORD_PARAM = '/admin/approvals_discord_app';
-// From AWS user name to Discord user id.
+// From SSO username to Discord user id.
 const DISCORD_IDS_PARAM = '/admin/discord_user_ids';
 const EXPIRY_SECONDS = 60 * 60;
 // All of it has to fit in a Discord message, which can have 2,000 characters.
@@ -36,16 +42,43 @@ const ONLY_THEY_SEE_IT = 64;
 
 const dynamodb = new DynamoDBClient({});
 const ssm = new SSMClient({});
+const identitystore = new IdentitystoreClient({});
 // A retry after a lost reply could run the command twice.
 const ssmOnce = new SSMClient({maxAttempts: 1});
 
-// Read each time, so that a changed token or approver counts at once.
+// Read each time, so that a changed token or id counts at once.
 async function discordSettings() {
     const {Parameters: found} = await ssm.send(
         new GetParametersCommand({Names: [DISCORD_PARAM, DISCORD_IDS_PARAM], WithDecryption: true}),
     );
     const read = name => JSON.parse(found.find(parameter => parameter.Name === name).Value);
     return {app: read(DISCORD_PARAM), ids: read(DISCORD_IDS_PARAM)};
+}
+
+// Whether someone is in the group whose members sign in to AWS as administrators. Read at each press, so that someone
+// who has left it can't approve. If AWS can't say, this throws and the press does nothing.
+async function isAdmin(name) {
+    const store = {IdentityStoreId: process.env.IDENTITY_STORE_ID};
+    let user;
+    try {
+        user = await identitystore.send(
+            new GetUserIdCommand({
+                ...store,
+                AlternateIdentifier: {UniqueAttribute: {AttributePath: 'userName', AttributeValue: name}},
+            }),
+        );
+    } catch (error) {
+        if (error instanceof ResourceNotFoundException) return false;
+        throw error;
+    }
+    const {Results: memberships} = await identitystore.send(
+        new IsMemberInGroupsCommand({
+            ...store,
+            MemberId: {UserId: user.UserId},
+            GroupIds: [process.env.ADMIN_GROUP_ID],
+        }),
+    );
+    return memberships[0].MembershipExists;
 }
 
 async function callDiscord(app, method, path, body) {
@@ -63,7 +96,7 @@ async function callDiscord(app, method, path, body) {
     if (!response.ok) throw new Error(`Discord answered HTTP ${response.status}`);
 }
 
-// Why a command can't be approved, if it can't. What an approver sees must be exactly what runs.
+// Why a command can't be approved, if it can't. What an admin sees must be exactly what runs.
 export function problemWith(command) {
     if (typeof command !== 'string' || !command.trim()) return 'There is no command to run';
     if (command.length > MAX_COMMAND || command.split('\n').length > MAX_LINES)
@@ -74,12 +107,12 @@ export function problemWith(command) {
     return null;
 }
 
+const ownerOf = agent => agent.replace(/-agent$/, '');
 const mention = (name, ids) => (ids[name] ? `<@${ids[name]}>` : `**${name}**`);
 
 export function content(item, status, ids) {
-    const owner = item.agent.S.replace(/-agent$/, '');
     return (
-        `${mention(owner, ids)}'s agent (${item.where.S}) ${status}. Reason: \`${item.reason.S}\`\n` +
+        `${mention(ownerOf(item.agent.S), ids)}'s agent (${item.where.S}) ${status}. Reason: \`${item.reason.S}\`\n` +
         `\`\`\`\n${item.command.S}\n\`\`\``
     );
 }
@@ -114,13 +147,11 @@ export async function request({command, reason, where}, context) {
         state: {S: 'pending'},
     };
     const {app, ids} = await discordSettings();
-    const approvers = process.env.APPROVERS.split(',').filter(name => ids[name]);
-    // The agent's owner is named already.
-    const others = approvers.filter(name => `${name}-agent` !== agent).map(name => ` ${mention(name, ids)}`);
+    const owner = ids[ownerOf(agent)];
     await dynamodb.send(new PutItemCommand({TableName: TABLE, Item: item}));
     const message = {
-        content: content(item, `asks to run this on the admin node${others.join('')}`, ids),
-        allowed_mentions: {users: approvers.map(name => ids[name])},
+        content: content(item, 'asks to run this on the admin node', ids),
+        allowed_mentions: {users: owner ? [owner] : []},
         components: [{type: 1, components: [button('Approve', 3, `approve:${id}`), button('Deny', 4, `deny:${id}`)]}],
     };
     try {
@@ -200,8 +231,8 @@ async function start(item) {
 
 async function pressed(interaction, ids) {
     const user = (interaction.member?.user ?? interaction.user).id;
-    const approver = process.env.APPROVERS.split(',').find(name => ids[name] === user);
-    if (!approver) return tellPresser("You can't approve commands.");
+    const approver = Object.keys(ids).find(name => ids[name] === user);
+    if (!approver || !(await isAdmin(approver))) return tellPresser("You can't approve commands.");
     const [action, id] = interaction.data.custom_id.split(':');
     const approved = action === 'approve';
 

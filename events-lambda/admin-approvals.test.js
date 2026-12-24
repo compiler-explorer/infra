@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {DynamoDBClient} from '@aws-sdk/client-dynamodb';
+import {IdentitystoreClient, ResourceNotFoundException} from '@aws-sdk/client-identitystore';
 import {SSMClient} from '@aws-sdk/client-ssm';
 import {decide, problemWith, request, script} from './admin-approvals.js';
 
@@ -10,17 +11,27 @@ const {publicKey, privateKey} = generateKeyPairSync('ed25519');
 const PUBLIC_KEY = publicKey.export({format: 'der', type: 'spki'}).subarray(-32).toString('hex');
 const PARAMETERS = {
     '/admin/approvals_discord_app': {bot_token: 'secret', public_key: PUBLIC_KEY, channel_id: '55'},
-    '/admin/discord_user_ids': {mattgodbolt: '1', partouf: '2'},
+    '/admin/discord_user_ids': {mattgodbolt: '1', partouf: '2', poweruser: '4', 'no-sign-in': '5'},
 };
 const CONTEXT = {invokedFunctionArn: 'arn:aws:lambda:us-east-1:123:function:admin-approvals-request:partouf-agent'};
 
 let aws;
 
-// A small stand-in for the table, Systems Manager and Discord
+// A small stand-in for the table, the sign-in groups, Systems Manager and Discord
 beforeEach(t => {
-    process.env.APPROVERS = 'mattgodbolt';
+    process.env.IDENTITY_STORE_ID = 'd-1';
+    process.env.ADMIN_GROUP_ID = 'group-admin';
     process.env.ADMIN_NODE = 'i-1';
-    aws = {items: {}, sent: [], discord: [], sendError: null, discordStatus: 200, exitCode: 0, instance: 'i-1'};
+    aws = {
+        items: {},
+        sent: [],
+        discord: [],
+        sendError: null,
+        discordStatus: 200,
+        groupError: null,
+        exitCode: 0,
+        instance: 'i-1',
+    };
     t.mock.method(DynamoDBClient.prototype, 'send', async ({constructor, input}) => {
         if (constructor.name === 'PutItemCommand') return void (aws.items[input.Item.id.S] = input.Item);
         const item = aws.items[(input.Key ?? {}).id.S];
@@ -37,6 +48,17 @@ beforeEach(t => {
             item[name] = values[`:${name}`];
         }
         return {Attributes: item};
+    });
+    t.mock.method(IdentitystoreClient.prototype, 'send', async ({constructor, input}) => {
+        assert.equal(input.IdentityStoreId, 'd-1');
+        if (constructor.name === 'GetUserIdCommand') {
+            const name = input.AlternateIdentifier.UniqueAttribute.AttributeValue;
+            if (name === 'no-sign-in') throw new ResourceNotFoundException({message: 'no', $metadata: {}});
+            return {UserId: `id-${name}`};
+        }
+        if (aws.groupError) throw aws.groupError;
+        assert.deepEqual(input.GroupIds, ['group-admin']);
+        return {Results: [{MembershipExists: ['id-mattgodbolt', 'id-partouf'].includes(input.MemberId.UserId)}]};
     });
     t.mock.method(SSMClient.prototype, 'send', async ({constructor, input}) => {
         switch (constructor.name) {
@@ -93,15 +115,13 @@ async function status(event) {
 
 const ask = (command = 'uptime') => request({command, reason: 'a test', where: 'cloud'}, CONTEXT);
 
-test('a request shows the whole command, pings only the approvers and runs nothing', async () => {
+test("a request shows the whole command, pings only the agent's owner and runs nothing", async () => {
     const {id} = await ask("echo 'a  b' @everyone\necho <@2>");
     const [message] = aws.discord;
     assert.equal(message.url, 'https://discord.com/api/v10/channels/55/messages');
     assert.ok(message.content.includes("\n```\necho 'a  b' @everyone\necho <@2>\n```"));
-    assert.ok(
-        message.content.startsWith("<@2>'s agent (cloud) asks to run this on the admin node <@1>. Reason: `a test`"),
-    );
-    assert.deepEqual(message.allowed_mentions, {users: ['1']});
+    assert.ok(message.content.startsWith("<@2>'s agent (cloud) asks to run this on the admin node. Reason: `a test`"));
+    assert.deepEqual(message.allowed_mentions, {users: ['2']});
     assert.deepEqual(
         message.components[0].components.map(button => button.custom_id),
         [`approve:${id}`, `deny:${id}`],
@@ -197,7 +217,8 @@ test('nothing runs without a good signature', async () => {
 
 test('nothing runs if someone else presses, or on Deny, or after an hour', async () => {
     const {id} = await ask();
-    assert.match(await answer(press(`approve:${id}`, {user: '2'})), /can't approve/);
+    // Not in the group, no sign-in of their own, and not in the list of Discord ids
+    for (const user of ['4', '5', '6']) assert.match(await answer(press(`approve:${id}`, {user})), /can't approve/);
     assert.equal(aws.items[id].state.S, 'pending');
     assert.match(await answer(press(`deny:${id}`)), /did not run/);
     assert.match(await answer(press(`approve:${id}`)), /already decided/);
@@ -207,6 +228,21 @@ test('nothing runs if someone else presses, or on Deny, or after an hour', async
     assert.match(await answer(press(`approve:${old}`)), /over an hour old/);
     assert.match(await answer(press('approve:made-up')), /already decided/);
     assert.equal(aws.sent.length, 0);
+});
+
+test("a press does nothing if AWS can't say who is an admin", async () => {
+    const {id} = await ask();
+    aws.groupError = new Error('AccessDeniedException');
+    await assert.rejects(decide(press(`approve:${id}`)), /AccessDenied/);
+    assert.equal(aws.items[id].state.S, 'pending');
+    assert.equal(aws.sent.length, 0);
+});
+
+test('any admin can approve', async () => {
+    const {id} = await ask();
+    await decide(press(`approve:${id}`, {user: '2'}));
+    assert.equal(aws.items[id].decided_by.S, 'partouf');
+    assert.equal(aws.sent.length, 1);
 });
 
 test('a command that may not have started says so', async t => {

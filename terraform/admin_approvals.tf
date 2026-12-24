@@ -4,11 +4,9 @@
 # Two SecureStrings are set by hand, and only read when they're needed, so that they aren't in the Terraform state or
 # in the Lambdas' settings, which agents can read:
 #   /admin/approvals_discord_app   {"bot_token": "...", "public_key": "...", "channel_id": "..."}
-#   /admin/discord_user_ids        {"mattgodbolt": "123"}, from AWS user name to Discord user id
-locals {
-  # AWS user names of the people whose Approve counts
-  admin_approvers = ["mattgodbolt"]
-}
+#   /admin/discord_user_ids        {"mattgodbolt": "123"}, from SSO username to Discord user id
+#
+# An Approve counts if it comes from someone in the SSO group "admin" (sso.tf).
 
 # Kept as a record of what was asked for and who decided.
 resource "aws_dynamodb_table" "admin_approvals" {
@@ -53,6 +51,15 @@ data "aws_iam_policy_document" "admin_approvals" {
         aws_instance.AdminNode.arn,
         "arn:aws:ssm:us-east-1::document/AWS-RunShellScript",
       ]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = each.key == "decide" ? [1] : []
+    content {
+      sid       = "SeeWhoIsAnAdmin"
+      actions   = ["identitystore:GetUserId", "identitystore:IsMemberInGroups"]
+      resources = ["*"]
     }
   }
 
@@ -109,10 +116,11 @@ resource "aws_lambda_function" "admin_approvals" {
   reserved_concurrent_executions = 5
 
   environment {
-    variables = merge(
-      { APPROVERS = join(",", local.admin_approvers) },
-      each.key == "decide" ? { ADMIN_NODE = aws_instance.AdminNode.id } : {},
-    )
+    variables = each.key == "decide" ? {
+      ADMIN_NODE        = aws_instance.AdminNode.id
+      ADMIN_GROUP_ID    = aws_identitystore_group.sso["admin"].group_id
+      IDENTITY_STORE_ID = local.sso_identity_store_id
+    } : {}
   }
   depends_on = [aws_cloudwatch_log_group.admin_approvals]
 }

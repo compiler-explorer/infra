@@ -17,7 +17,7 @@ from lib.amazon import LazyObjectWrapper, boto3, dynamodb_client, ssm_client
 LOG_GROUP = "/ce/admin-run"
 # A channel of its own, so that alerts stay easy to see in theirs.
 _DISCORD_WEBHOOK_PARAM = "/admin/admin_run_discord_webhook_url"
-# JSON, from AWS user name to Discord user id. Kept out of this public repository.
+# JSON, from SSO username to Discord user id. Kept out of this public repository.
 _DISCORD_IDS_PARAM = "/admin/discord_user_ids"
 # Discord refuses messages over 2,000 characters.
 _MAX_ANNOUNCED_COMMAND = 1500
