@@ -5,12 +5,17 @@ from __future__ import annotations
 import shlex
 import time
 
+import requests
 from botocore.config import Config
-from botocore.exceptions import BotoCoreError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from lib.amazon import LazyObjectWrapper, boto3, ssm_client
 
 LOG_GROUP = "/ce/admin-run"
+# A channel of its own, so that alerts stay easy to see in theirs.
+_DISCORD_WEBHOOK_PARAM = "/admin/admin_run_discord_webhook_url"
+# Discord refuses messages over 2,000 characters.
+_MAX_ANNOUNCED_COMMAND = 1800
 POLL_SECONDS = 5
 TIMEOUT_SECONDS = 12 * 60 * 60
 _FINISHED = {"Success", "Failed", "TimedOut", "Cancelled"}
@@ -33,14 +38,67 @@ _ENVIRONMENT = [
 _send_client = LazyObjectWrapper(lambda: boto3.client("ssm", config=Config(retries={"total_max_attempts": 1})))
 
 
-def build_script(command: str) -> str:
-    """The script that Systems Manager runs as root: log the command, then run it as ubuntu."""
-    run = shlex.join(["runuser", "-u", "ubuntu", "--", "env", "-i", *_ENVIRONMENT, "bash", "-c", command])
-    announce = shlex.join(["printf", "%s\\n", f"+ {command}"])
-    return f"cd {_INFRA} || exit 1\n{announce}\nexec {run} </dev/null"
+def _as_ubuntu(*args: str) -> str:
+    return shlex.join(["runuser", "-u", "ubuntu", "--", "env", "-i", *_ENVIRONMENT, *args])
 
 
-def start_command(instance_id: str, command: str) -> str:
+def build_script(command: str, who: str) -> str:
+    """The script that Systems Manager runs as root: log and announce the command, then run it as ubuntu."""
+    log = shlex.join(["printf", "%s\\n", f"+ {command}"])
+    # The time limit stops a slow announcement from holding up an urgent command.
+    announce = "timeout 30 " + _as_ubuntu("ce", "admin", "announce-run", "--who", who)
+    run = _as_ubuntu("bash", "-c", command)
+    quoted = shlex.quote(command)
+    return "\n".join([
+        f"cd {_INFRA} || exit 1",
+        log,
+        f"{announce} -- {quoted} </dev/null",
+        f"{run} </dev/null",
+        "code=$?",
+        f'{announce} --exit-code "$code" -- {quoted} </dev/null',
+        'exit "$code"',
+    ])
+
+
+def caller_name() -> str:
+    """Who the current AWS credentials belong to, such as molty or an SSO user name."""
+    arn = boto3.client("sts").get_caller_identity()["Arn"]
+    return arn.rsplit("/", 1)[-1]
+
+
+def announcement(who: str, command: str, exit_code: int | None) -> str:
+    """The Discord message for a command that is starting, or has finished if there is an exit code."""
+    if exit_code is None:
+        status = "is running this on the admin node"
+    elif exit_code == 0:
+        status = "ran this on the admin node, and it worked"
+    else:
+        status = f"ran this on the admin node, and it FAILED with exit code {exit_code}"
+    # A zero-width space after each backtick stops the command from closing the code block.
+    command = command.replace("`", "`\u200b")
+    if len(command) > _MAX_ANNOUNCED_COMMAND:
+        command = command[:_MAX_ANNOUNCED_COMMAND] + "... (cut short)"
+    return f"**{who}** {status}:\n```\n{command}\n```"
+
+
+def post_announcement(message: str) -> None:
+    """Post to Discord. A failure is reported but not raised, so that it can't stop an urgent command."""
+    try:
+        webhook = ssm_client.get_parameter(Name=_DISCORD_WEBHOOK_PARAM, WithDecryption=True)["Parameter"]["Value"]
+        response = requests.post(
+            webhook,
+            json={"username": "ce admin run", "content": message, "allowed_mentions": {"parse": []}},
+            timeout=10,
+        )
+        problem = None if response.ok else f"HTTP {response.status_code}"
+    except (requests.RequestException, BotoCoreError, ClientError) as e:
+        # Only the type: the text of a requests error includes the webhook's secret address.
+        problem = type(e).__name__
+    if problem:
+        print(f"Couldn't announce this on Discord: {problem}")
+
+
+def start_command(instance_id: str, command: str, who: str) -> str:
     """Start command on the admin node, and return its Systems Manager id."""
     if not command.strip():
         raise ValueError("There is no command to run")
@@ -50,7 +108,7 @@ def start_command(instance_id: str, command: str) -> str:
         response = _send_client.send_command(
             InstanceIds=[instance_id],
             DocumentName="AWS-RunShellScript",
-            Parameters={"commands": [build_script(command)], "executionTimeout": [str(TIMEOUT_SECONDS)]},
+            Parameters={"commands": [build_script(command, who)], "executionTimeout": [str(TIMEOUT_SECONDS)]},
             # How long to wait for the node to pick the command up.
             TimeoutSeconds=60,
             CloudWatchOutputConfig={"CloudWatchLogGroupName": LOG_GROUP, "CloudWatchOutputEnabled": True},

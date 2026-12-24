@@ -8,6 +8,11 @@ This sends one command to the admin node through Systems Manager, waits for it, 
 exit code. Unlike `ce admin exec` it needs no ssh key or Session Manager plugin, and it keeps a log. If it is
 interrupted the command carries on; `ce admin run-result ID` picks it up again.
 
+The admin node posts to a Discord channel when a command starts and when it ends: who ran it, the command (cut short
+after 1,800 characters) and whether it worked, but not its output. If a post fails, the command still runs and the log
+says why. There may be no second post for a command that is cancelled or times out, or that leaves `ce` needing
+`make ce`. The channel's webhook is in the SSM parameter `/admin/admin_run_discord_webhook_url`, a SecureString.
+
 Commands run with the admin node's own AWS role, which can change production. Treat permission to use `ce admin run` as
 permission to change production, and every command as a production change.
 
@@ -20,7 +25,7 @@ permission to change production, and every command as a production change.
 - It can't contain `{{`, which Systems Manager would try to expand.
 
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
-prints secrets.
+prints secrets. Don't put a secret in the command itself either, as that also goes to Discord.
 
 ## Rules for assistants
 
