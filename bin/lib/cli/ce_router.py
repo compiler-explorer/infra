@@ -847,6 +847,11 @@ def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
     if not skip_confirmation and not are_you_sure(f"restart CE Router service on all {len(instances)} instances", cfg):
         return
 
+    latest = latest_ce_router_release()
+    if latest is None:
+        click.echo("Could not look up the latest ce-router release, so not restarting")
+        sys.exit(1)
+
     click.echo(f"Restarting CE Router service on {len(instances)} instances...")
     exec_remote_all(instances, ["sudo", "systemctl", "restart", "ce-router"])
 
@@ -854,7 +859,6 @@ def ce_router_restart(cfg: Config, skip_confirmation: bool) -> None:
     # so reading it before the router is healthy again reports the version it replaced.
     click.echo("")
     click.echo("Waiting for routers to install the latest release and report healthy...")
-    latest = latest_ce_router_release()
     failed = False
     for instance in instances:
         health = _wait_for_healthcheck(instance, RESTART_HEALTH_TIMEOUT_SECONDS)
@@ -878,12 +882,10 @@ def latest_ce_router_release() -> str | None:
         return None
 
 
-def format_installed_version(installed: str | None, latest: str | None) -> str:
+def format_installed_version(installed: str, latest: str) -> str:
     """Flag a router that did not end up on the latest release after a restart."""
     if not installed:
         return "unknown"
-    if latest is None:
-        return f"{installed} (could not check the latest release)"
     if installed != latest:
         # install_ce_router keeps the old release when the download fails, and says nothing.
         return f"{installed} ⚠️  latest release is {latest}, the install may have failed"
