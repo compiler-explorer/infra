@@ -1263,7 +1263,12 @@ libraries:
       - gtest
       - gmock
       targets:
-      - release-1.10.0
+      - after_stage_script:
+        # -Werror trips on warnings newer compilers added: -Wdeprecated-copy in clang, -Wmaybe-uninitialized in gcc.
+        - sed -i -e 's/-Werror/-Wno-error/g' googletest/cmake/internal_utils.cmake
+        after_stage_script_pwsh:
+        - (Get-Content googletest/cmake/internal_utils.cmake) -replace '-Werror', '-Wno-error' | Set-Content googletest/cmake/internal_utils.cmake
+        name: release-1.10.0
       - release-1.11.0
       - release-1.12.0
       - release-1.12.1
