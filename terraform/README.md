@@ -11,7 +11,7 @@ the private sister repository `compiler-explorer/ce-security`, which has its own
 
 In either directory:
 
-* `terraform init` -> once, to set up
+* `terraform init` -> once, to set up (`-reconfigure` if it says the backend configuration changed)
 * `terraform plan` -> previews changes
 * `terraform apply` -> applies changes
 
