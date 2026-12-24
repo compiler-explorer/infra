@@ -9,7 +9,7 @@ terraform {
   required_providers {
     grafana = {
       source  = "grafana/grafana"
-      version = "~> 4.45"
+      version = "~> 4.56"
     }
     aws = {
       source  = "hashicorp/aws"
@@ -46,6 +46,7 @@ data "aws_ssm_parameter" "grafana_synthetics_token" {
 
 provider "grafana" {
   url             = "https://ce.grafana.net"
+  stack_id        = 145730 # the newer (grafana_apps_*) resources need it to find the stack
   auth            = data.aws_ssm_parameter.grafana_token.value
   oncall_url      = "https://oncall-prod-us-central-0.grafana.net/oncall"
   sm_access_token = data.aws_ssm_parameter.grafana_synthetics_token.value
@@ -53,7 +54,7 @@ provider "grafana" {
 
 locals {
   prom_datasource_uid  = "grafanacloud-prom"
-  contact_point_admins = grafana_contact_point.admins.name
+  contact_point_admins = grafana_apps_notifications_receiver_v1beta1.admins.spec.title
 }
 
 # Same webhook the AWS root's cloudwatch_to_discord Lambda posts to, so every alert lands in one channel.
@@ -64,12 +65,12 @@ data "aws_ssm_parameter" "discord_webhook_url" {
 
 # The whole policy tree; the root route catches alerts that name no contact point (e.g. synthetic monitoring).
 resource "grafana_notification_policy" "root" {
-  contact_point      = grafana_contact_point.admins.name
+  contact_point      = grafana_apps_notifications_receiver_v1beta1.admins.spec.title
   group_by           = ["grafana_folder", "alertname"]
   disable_provenance = true
 
   policy {
-    contact_point = grafana_contact_point.admins.name
+    contact_point = grafana_apps_notifications_receiver_v1beta1.admins.spec.title
     continue      = true
     matcher {
       label = "__contacts__"
@@ -97,12 +98,29 @@ resource "grafana_notification_policy" "root" {
   }
 }
 
-resource "grafana_contact_point" "admins" {
-  name = "Discord Alerts"
-  discord {
-    url = data.aws_ssm_parameter.discord_webhook_url.value
+resource "grafana_apps_notifications_receiver_v1beta1" "admins" {
+  metadata {
+    uid = "bk64l6yp9im72l0at49oxye0i"
   }
+  spec {
+    title = "Discord Alerts"
+    discord_v1 {
+      uid = "bg7ogck9w31tsd"
+      url = data.aws_ssm_parameter.discord_webhook_url.value
+    }
+  }
+}
+
+# Hand the live contact point over from the deprecated resource without deleting it.
+# Both blocks can go once this has been applied.
+removed {
+  from = grafana_contact_point.admins
   lifecycle {
-    create_before_destroy = true
+    destroy = false
   }
+}
+
+import {
+  to = grafana_apps_notifications_receiver_v1beta1.admins
+  id = "bk64l6yp9im72l0at49oxye0i"
 }

@@ -63,7 +63,9 @@ because the provider config depends on a data source.) Import ids:
 - `grafana_folder`: folder uid (from the `/dashboards/f/<uid>/` URL)
 - `grafana_rule_group`: `"<folder uid>:<group name>"`; keep existing rule uids
   for in-place updates
-- `grafana_contact_point`: the name. Secure fields export as `[REDACTED]`, so
+- `grafana_apps_notifications_receiver_v1beta1` (a contact point): its uid, which is `metadata.name` in
+  `GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/stacks-145730/receivers`. Copy the uid of
+  each integration from there too. The API never returns secure fields such as webhook URLs, so
   supply the real value (via `data "aws_ssm_parameter"`); it then sits in state
 - `grafana_synthetic_monitoring_check` and `grafana_synthetic_monitoring_check_alerts`:
   the check's numeric id
