@@ -25,7 +25,16 @@ from pathlib import Path
 # Exclusion patterns for files we don't want in the package
 EXCLUDE_PATTERN = re.compile(r"(__pycache__|\.pyc$|/tests/|\.dist-info$)")
 EXCLUDE_COPY = shutil.ignore_patterns(
-    "__pycache__", "*.dist-info*", "*.egg-info*", "pip", "setuptools", "wheel", "pkg_resources", "easy_install.py"
+    "__pycache__",
+    "*.dist-info*",
+    "*.egg-info*",
+    "pip",
+    "setuptools",
+    "wheel",
+    "pkg_resources",
+    "easy_install.py",
+    # Only some versions of uv add these.
+    "_virtualenv.*",
 )
 
 
@@ -78,7 +87,8 @@ def create_deterministic_zip(source_path, output_path):
             # Get file info with a fixed timestamp
             zip_info = zipfile.ZipInfo(str(rel_path))
             zip_info.date_time = fixed_time
-            zip_info.external_attr = (file_path.stat().st_mode & 0o7777) << 16
+            # The files' own modes depend on the umask of whoever builds the package.
+            zip_info.external_attr = 0o644 << 16
             zipf.writestr(zip_info, file_path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
 
     # Generate and save SHA256 hash
@@ -128,6 +138,9 @@ def get_uv_venv_site_packages(lambda_dir, repo_root):
                 requirements_file,
                 "--python",
                 str(venv_path / "bin/python"),
+                # Where the Lambdas run, whatever machine this is.
+                "--python-platform",
+                "x86_64-manylinux2014",
                 "--no-cache",
             ],
             cwd=temp_venv_dir,
@@ -189,12 +202,11 @@ def build_lambda_package(source_dir, output_zip_path):
 
         # Copy lambda Python files (excluding tests)
         print(f"Copying Python files from {source_dir}")
-        for item in source_dir.rglob("*.py"):
+        # Not in subdirectories: a developer's .venv is one of them.
+        for item in source_dir.glob("*.py"):
             if not item.name.endswith("_test.py"):
-                target_path = staging_dir / item.relative_to(source_dir)
-                target_path.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, target_path)
-                print(f"Copied: {item.relative_to(source_dir)}")
+                shutil.copy2(item, staging_dir)
+                print(f"Copied: {item.name}")
 
         # Copy dependencies from site-packages
         print("Copying dependencies from uv virtual environment")
