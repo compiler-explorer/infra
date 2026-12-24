@@ -46,15 +46,24 @@ def test_script_announces_and_runs_the_command_unchanged(command):
     script = build_script(AdminRequest(command, "partouf-agent", "cloud", "partouf", "a test")).replace(
         "cd /home/ubuntu/infra || exit 1\n", "", 1
     )
-    stub = 'timeout() { shift; "$@"; }; runuser() { printf \'<%s>\' "$@"; echo; return 3; }\n'
+    stub = 'timeout() { shift; "$@" >&2; echo 789; }; runuser() { printf \'<%s>\' "$@" >&2; echo >&2; return 3; }\n'
     result = subprocess.run(["sh", "-c", stub + script], capture_output=True, text=True, check=False)
     assert result.returncode == 3
-    assert result.stdout.startswith(f"+ {command}\n<-u><ubuntu>")
+    assert result.stdout.startswith(f"+ {command}\n")
     announce = "<ce><admin><announce-run><--who=partouf-agent><--where=cloud><--approved-by=partouf><--reason=a test>"
-    started = result.stdout.index(f"{announce}<--><{command}>\n")
-    ran = result.stdout.index(f"<bash><-c><{command}>\n")
-    finished = result.stdout.index(f"{announce}<--exit-code><3><--><{command}>\n")
+    started = result.stderr.index(f"{announce}<--><{command}>\n")
+    ran = result.stderr.index(f"<bash><-c><{command}>\n")
+    finished = result.stderr.index(f"{announce}<--exit-code><3><--post><789><--><{command}>\n")
     assert started < ran < finished
+
+
+@pytest.mark.parametrize("who, runs", [("partouf-agent", False), ("partouf", True)])
+def test_only_a_persons_command_runs_unannounced(who, runs):
+    script = build_script(AdminRequest("uptime", who)).replace("cd /home/ubuntu/infra || exit 1\n", "", 1)
+    stub = "timeout() { return 1; }; runuser() { echo ran; }\n"
+    result = subprocess.run(["sh", "-c", stub + script], capture_output=True, text=True, check=False)
+    assert ("ran\n" in result.stdout) == runs
+    assert (result.returncode == 0) == runs
 
 
 def test_start_command_targets_the_node_and_keeps_a_log():
@@ -172,22 +181,21 @@ def test_announcement_says_how_it_went(exit_code, expected):
 
 
 @pytest.mark.parametrize(
-    "who, approver, exit_code, pinged",
+    "who, approver, pinged",
     [
-        ("mattgodbolt-agent", "mattgodbolt", None, ["1"]),
-        ("mattgodbolt-agent", "partouf", None, ["1", "2"]),
-        ("partouf-agent", "partouf", None, ["1", "2"]),
-        ("partouf-agent", "mattgodbolt", 3, ["1", "2"]),
-        ("partouf-agent", "partouf", 0, []),
-        ("someone-agent", "someone", None, ["1"]),
+        ("mattgodbolt-agent", "mattgodbolt", ["1"]),
+        ("mattgodbolt-agent", "partouf", ["1", "2"]),
+        ("partouf-agent", "partouf", ["1", "2"]),
+        ("partouf-agent", "mattgodbolt", ["1", "2"]),
+        ("someone-agent", "someone", ["1"]),
     ],
 )
-def test_agents_commands_ping_the_owner_the_approver_and_always_matt(who, approver, exit_code, pinged):
+def test_agents_commands_name_the_owner_the_approver_and_matt_once_each(who, approver, pinged):
     request = AdminRequest("echo @everyone '<@99>'", who, "cloud", approver, "a test")
-    message = announcement(request, exit_code, _DISCORD_IDS)
+    message = announcement(request, None, _DISCORD_IDS)
     assert message["allowed_mentions"] == {"parse": [], "users": pinged}
     # Discord only pings someone whose id is also in the text.
-    assert all(f"<@{user}>" in message["content"] for user in pinged)
+    assert all(message["content"].count(f"<@{user}>") == 1 for user in pinged)
 
 
 def test_an_agents_command_names_its_owner():
@@ -240,7 +248,7 @@ def test_people_need_neither():
         assert request_for("uptime", None, None) == AdminRequest("uptime", "partouf")
 
 
-def test_announce_never_shows_the_webhook_address(ssm, requests_mock, capsys):
+def test_announce_posts_then_edits_and_never_shows_the_webhook_address(ssm, requests_mock):
     url = "https://discord.test/secret"
     parameters = {
         "/admin/admin_run_discord_webhook_url": url,
@@ -249,17 +257,18 @@ def test_announce_never_shows_the_webhook_address(ssm, requests_mock, capsys):
     ssm.get_parameter.side_effect = lambda Name, WithDecryption: {"Parameter": {"Value": parameters[Name]}}
     request = AdminRequest("uptime", "partouf-agent", "cloud", "partouf", "a test")
     requests_mock.post(url, exc=requests.ConnectionError(f"cannot reach {url}"))
-    announce(request, None)
+    with pytest.raises(RuntimeError, match="ConnectionError$"):
+        announce(request, None, None)
     requests_mock.post(url, status_code=404)
-    announce(request, None)
-    output = capsys.readouterr().out
-    assert "ConnectionError" in output and "HTTP 404" in output
-    assert "secret" not in output
+    with pytest.raises(RuntimeError, match="HTTP 404$"):
+        announce(request, None, None)
 
-    requests_mock.post(url, status_code=204)
-    announce(request, None)
-    assert not capsys.readouterr().out
+    requests_mock.post(f"{url}?wait=true", json={"id": "789"})
+    assert announce(request, None, None) == "789"
     assert requests_mock.last_request.json()["allowed_mentions"]["users"] == ["1", "2"]
+    requests_mock.patch(f"{url}/messages/789", json={"id": "789"})
+    assert announce(request, 0, "789") == "789"
+    assert "it worked" in requests_mock.last_request.json()["content"]
 
 
 @pytest.mark.parametrize(
@@ -273,18 +282,26 @@ def test_announce_never_shows_the_webhook_address(ssm, requests_mock, capsys):
         ('{"partouf": "12345"}', "no entry for mattgodbolt"),
     ],
 )
-def test_bad_discord_ids_are_explained_but_never_shown(ssm, capsys, text, problem):
+def test_bad_discord_ids_are_explained_but_never_shown(ssm, text, problem):
     ssm.get_parameter.return_value = {"Parameter": {"Value": text}}
-    announce(AdminRequest("uptime", "mattgodbolt-agent"), None)
-    output = capsys.readouterr().out
-    assert problem in output
-    assert "12345" not in output
+    with pytest.raises(RuntimeError, match=problem) as error:
+        announce(AdminRequest("uptime", "mattgodbolt-agent"), None, None)
+    assert "12345" not in str(error.value)
 
 
 def test_announce_run_accepts_a_command_that_looks_like_an_option():
-    with patch("lib.cli.admin.announce") as announced:
+    with patch("lib.cli.admin.announce", return_value="789") as announced:
         result = CliRunner().invoke(
             admin_announce_run, ["--who", "mattgodbolt-agent", "--exit-code", "0", "--", "--help"]
         )
     assert result.exit_code == 0
-    announced.assert_called_once_with(AdminRequest("--help", "mattgodbolt-agent"), 0)
+    assert result.stdout == "789\n"
+    announced.assert_called_once_with(AdminRequest("--help", "mattgodbolt-agent"), 0, None)
+
+
+def test_announce_run_fails_if_it_cannot_post():
+    with patch("lib.cli.admin.announce", side_effect=RuntimeError("no Discord")):
+        result = CliRunner().invoke(admin_announce_run, ["--who", "mattgodbolt-agent", "--", "uptime"])
+    assert result.exit_code == 1
+    assert not result.stdout
+    assert "no Discord" in result.stderr
