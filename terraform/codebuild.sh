@@ -14,7 +14,6 @@ quietly() {
 
 plan() {
     local id status=0
-    id="$(date +%s)-$(git rev-parse HEAD)"
     git log -1 --format='Planning %h: %s'
     # The plan pins the version of each Lambda package.
     quietly make upload-lambda upload-events-lambda
@@ -23,6 +22,7 @@ plan() {
     case "$status" in
     0) echo "Nothing to apply." ;;
     2)
+        id="$(date +%s)-$(git rev-parse HEAD)"
         quietly aws s3 cp /tmp/plan "s3://${PLANS_BUCKET}/${id}"
         echo "To apply exactly this within an hour: ce terraform apply ${id}"
         ;;
