@@ -52,6 +52,40 @@ The worker only passes on the few kinds of message that the editor needs. Anythi
 
 ## 3. How users are kept apart
 
+### Which connection belongs to which user?
+
+The service doesn't know who anyone is. There is no login, user name, cookie or session number. **The connection itself
+is the identity**: whoever is at the other end of connection A is "user A", for as long as it is open.
+
+```mermaid
+flowchart LR
+    B1["Browser A"] <-->|"A"| CF["CloudFront"]
+    B2["Browser B"] <-->|"B"| CF
+    CF <-->|"A"| ALB["Load balancer"]
+    CF <-->|"B"| ALB
+    ALB <-->|"A"| W1["Worker A<br/>holds only socket A"]
+    ALB <-->|"B"| W2["Worker B<br/>holds only socket B"]
+```
+
+1. The browser asks to open a WebSocket. CloudFront and the load balancer each open a connection to the next step, and
+   from then on those belong to this one WebSocket. They aren't shared with anyone else until it closes.
+2. On the host, Linux tells TCP connections apart by the address and port at both ends. Every connection becomes a
+   separate socket, and what arrives on one never shows up on another.
+3. The front process gives that socket to a new worker and closes its own copy. Worker A now holds socket A and no other.
+4. Whatever worker A reads came from browser A, and whatever it writes goes to browser A. It never looks up where an
+   answer should go, so there is no lookup that could pick the wrong user.
+
+What follows from this:
+
+- **There is nothing to guess or steal.** No message can say "I am user B" or "continue session 12".
+- **A lost connection is over.** The editor opens a new one, gets a new worker and clangd, and sends its source again.
+- **Two editors are two "users"**, even in one browser. Each has its own connection and worker.
+- **Changing the compiler, options or libraries** also closes the connection and opens a new one.
+- **The IP address is only used to count sessions**, for the limit per address. Two people in one office have the same
+  address, but separate connections, workers and jails.
+
+### Two users on one machine
+
 User A and user B can be on the same machine at the same time. A can type anything, and could even find a bug that
 makes clangd do whatever they want. They must still not be able to get at B's code.
 
