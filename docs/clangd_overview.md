@@ -52,9 +52,65 @@ The worker only passes on the few kinds of message that the editor needs. Anythi
 
 ## 3. How users are kept apart
 
-One idea does most of the work: **one connection is one worker process, one jail and one clangd**. They are started for
-that connection and never used for another. A worker never has to work out whose message it has, because it only ever
-has one user.
+User A and user B can be on the same machine at the same time. A can type anything, and could even find a bug that
+makes clangd do whatever they want. They must still not be able to get at B's code.
+
+B's code is only ever in three places on the machine, all in memory and all used for B alone:
+
+1. B's connection
+2. worker B, the process that handles that connection
+3. clangd B, in jail B
+
+A has the same three of their own. Nothing is shared between the two sets:
+
+```mermaid
+flowchart LR
+    U1["User A"] <-->|"connection A"| W1
+    U2["User B"] <-->|"connection B"| W2
+    subgraph HOST["One clangd host"]
+        subgraph S2["Only for user B"]
+            W2["Worker B"] <-->|"private pipe"| J2["Jail B<br/>clangd B"]
+        end
+        subgraph S1["Only for user A"]
+            W1["Worker A"] <-->|"private pipe"| J1["Jail A<br/>clangd A"]
+        end
+    end
+```
+
+### What stops A from reaching B
+
+Suppose A has taken over clangd A completely. This is what they could try from inside jail A:
+
+| A tries to | What stops it |
+| --- | --- |
+| Read B's code from a file | There is no such file. B's code is never written to disk or to a log. Jail A holds only the compiler and libraries that A chose, some system files, and an empty `/tmp` of its own |
+| Look into the memory of worker B or clangd B | Jail A has its own list of processes, with only clangd A in it. B's processes don't exist there. Reading another process's memory is also turned off for the whole machine |
+| Send something to B's processes, or listen in | The jail has no network, not even to the machine itself. Its only way out is the pipe to worker A |
+| Get worker A to fetch B's code | Worker A doesn't have it. It has one connection, A's, and one clangd, A's |
+| Leave something behind for the next user | The compilers and libraries are read-only, and the jail and its `/tmp` are thrown away when A leaves |
+| Start another program to get further | AppArmor lets the jail run clangd and nothing else |
+| Use up the machine so that B stops working | Each jail gets at most 1.25 GB of memory, 128 threads and one processor core. That can slow B down, but shows A nothing of B's |
+
+The Linux kernel enforces this, not clangd, so it still holds if clangd has a bug.
+
+### What is still shared
+
+- **The compilers and libraries.** Everyone reads the same files. They are public, and nobody can change them from a jail.
+- **The Linux kernel.** Someone who takes over clangd *and* has a working exploit for the kernel could get out of the
+  jail. Only a virtual machine per user would rule that out.
+
+### How we tested it
+
+All in a local VM, not on AWS yet:
+
+- 20 users edited at once, each with their own name in the code. Nobody ever saw another user's name.
+- We ran a hostile program in the jail in place of clangd. It couldn't open files of the host, use the network, get more
+  rights or start other programs, and it was stopped at its memory limit.
+- Source that tries to `#include` files of the host found nothing.
+
+## 4. From the load balancer to clangd
+
+This is how each connection gets a worker, a jail and a clangd of its own.
 
 ### From the load balancer to a worker
 
@@ -137,31 +193,10 @@ flowchart LR
 The worker copies only the known fields into a new message, so nothing extra comes along. Options that aren't on the
 safe list are left out before clangd starts. If clangd ever answers a question that wasn't asked, the session ends.
 
-### Two users on one host
+When the connection closes, clangd, the jail and the worker all end. A session also ends after 5 minutes without
+messages, or after an hour.
 
-```mermaid
-flowchart LR
-    U1["User A"] --> W1
-    U2["User B"] --> W2
-    subgraph HOST["One clangd host"]
-        subgraph S2["Only for user B"]
-            W2["Worker B"] --> J2["clangd in jail B"]
-        end
-        subgraph S1["Only for user A"]
-            W1["Worker A"] --> J1["clangd in jail A"]
-        end
-    end
-```
-
-- Worker A has no connection to user B, to worker B or to clangd B, so a mistake in it can't send A's code to B.
-- Jail A has its own files and its own view of the system. It can't see jail B, or that B exists.
-- The source is only in memory. It isn't written to the host's disk or to its logs.
-- When the connection closes, clangd, the jail and the worker all end. The next user gets new ones. A session also ends
-  after 5 minutes without messages, or after an hour.
-
-If someone did break into clangd itself, the layers below are what stands between them and the other users.
-
-## 4. The layers around one clangd
+## 5. The layers around one clangd
 
 To reach another user, code that takes over clangd would have to get through all of these, from the inside out.
 
@@ -182,7 +217,7 @@ flowchart TB
 
 All users on a host do share its Linux kernel. Only a virtual machine per user would change that.
 
-## 5. A host checks itself before it starts
+## 6. A host checks itself before it starts
 
 ```mermaid
 flowchart TD
@@ -196,7 +231,7 @@ flowchart TD
     X --> Y["The load balancer sends nobody here"]
 ```
 
-## 6. Upgrading clangd
+## 7. Upgrading clangd
 
 There is one clangd version for all compilers, and it is part of the image. Installing a new clang on EFS changes
 nothing until we build a new image.
