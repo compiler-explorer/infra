@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from lib.installation_context import is_windows
@@ -56,6 +57,10 @@ class LibraryBuildConfig:
         if is_windows():
             self.postbuild_script = self.config_get("postbuild_script_pwsh", self.postbuild_script)
         self.extra_cmake_arg = self.config_get("extra_cmake_arg", [])
+        # The builder passes CMAKE_BUILD_TYPE for each of build_types and labels the package with it, so a
+        # library setting its own would publish packages whose label doesn't match their contents.
+        if any(re.search(r"-D\s*CMAKE_BUILD_TYPE\b", arg) for arg in self.extra_cmake_arg):
+            raise RuntimeError("extra_cmake_arg must not set CMAKE_BUILD_TYPE; use build_types instead")
         self.build_types = self.config_get("build_types", ["Debug"])
         if (
             not isinstance(self.build_types, list)
