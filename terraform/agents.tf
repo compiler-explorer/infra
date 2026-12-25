@@ -3,8 +3,8 @@
 #
 # The "-agent" suffix matters: `ce admin run` and the alerts in ce-security tell agents by it.
 #
-# An agent's own permissions are read-only, but profile-test.tf and admin_run.tf let the group run commands on those two
-# instances, and on the admin node that amounts to production access.
+# An agent's own permissions are read-only. It can ask for a command on the admin node, which a person has to approve
+# (admin_approvals.tf), and run commands on the profile test instance (profile-test.tf).
 locals {
   agent_owners = toset(["mattgodbolt"])
 }

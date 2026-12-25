@@ -13,8 +13,11 @@ from lib.admin_run import (
     LOG_GROUP,
     AdminRequest,
     announce,
-    request_for,
+    ask_for_approval,
+    caller_name,
+    is_agent,
     start_command,
+    wait_for_approval,
     wait_for_command,
 )
 from lib.amazon import ec2_client
@@ -88,18 +91,26 @@ def admin_exec(identity_file: str | None, command: list[str]):
 
 
 @admin.command(name="run")
-@click.option("--approved-by", help="AWS user name of the person who said yes to this exact command")
-@click.option("--reason", help="Why it is needed, shown on Discord")
+@click.option("--reason", help="Why it is needed, shown on Discord. An AI agent has to give one")
 @click.argument("command")
-def admin_run(approved_by: str | None, reason: str | None, command: str):
+def admin_run(reason: str | None, command: str):
     """Run COMMAND on the admin node without ssh, log it, announce it on Discord, and wait for the result.
 
-    COMMAND is a single quoted argument, run by bash as ubuntu in ~/infra. See docs/admin_run.md for when an AI
-    agent may use this: it has to give --approved-by and --reason.
+    COMMAND is a single quoted argument, run by bash as ubuntu in ~/infra. An AI agent's command only runs once
+    someone has pressed Approve on Discord. See docs/admin_run.md.
     """
     try:
-        request = request_for(command, approved_by, reason)
-        command_id = start_command(AdminInstance.instance().instance.instance_id, request)
+        request = AdminRequest(command, caller_name(), reason)
+        if is_agent(request.who):
+            if not reason:
+                raise ValueError(f"{request.who} has to give a --reason")
+            request_id = ask_for_approval(request)
+            click.echo("Asked on Discord. It runs once someone presses Approve there, within the next hour")
+            click.echo(f"If this is interrupted, carry on with: ce admin run-result --request {request_id}")
+            command_id = wait_for_approval(request_id)
+            click.echo("Approved")
+        else:
+            command_id = start_command(AdminInstance.instance().instance.instance_id, request)
         click.echo(f"Started {command_id}, logged to {LOG_GROUP}")
         click.echo(f"If this is interrupted, carry on with: ce admin run-result {command_id}")
         sys.exit(wait_for_command(command_id))
@@ -108,11 +119,12 @@ def admin_run(approved_by: str | None, reason: str | None, command: str):
 
 
 @admin.command(name="run-result")
-@click.argument("command_id")
-def admin_run_result(command_id: str):
+@click.option("--request", is_flag=True, help="ID is a request for approval, not a command")
+@click.argument("id_", metavar="ID")
+def admin_run_result(request: bool, id_: str):
     """Wait for an earlier `ce admin run` and show its result."""
     try:
-        sys.exit(wait_for_command(command_id))
+        sys.exit(wait_for_command(wait_for_approval(id_) if request else id_))
     except (BotoCoreError, ClientError, RuntimeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
 
@@ -134,16 +146,12 @@ def admin_log(since: str, follow: bool):
 
 @admin.command(name="announce-run", hidden=True)
 @click.option("--who", required=True)
-@click.option("--where")
-@click.option("--approved-by")
 @click.option("--reason")
 @click.option("--exit-code", type=int)
 @click.option("--post", help="The id of the post to edit")
 @click.argument("command")
 def admin_announce_run(
     who: str,
-    where: str | None,
-    approved_by: str | None,
     reason: str | None,
     exit_code: int | None,
     post: str | None,
@@ -154,7 +162,7 @@ def admin_announce_run(
     `ce admin run` calls this on the admin node, before and after the command.
     """
     try:
-        click.echo(announce(AdminRequest(command, who, where, approved_by, reason), exit_code, post))
+        click.echo(announce(AdminRequest(command, who, reason), exit_code, post))
     except RuntimeError as e:
         raise click.ClickException(str(e)) from e
 
