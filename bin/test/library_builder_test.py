@@ -2282,3 +2282,73 @@ def test_writeconanfile_uses_lf_on_every_platform(tmp_path, requests_mock):
     with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
         builder.writeconanfile(tmp_path)
     opened.assert_called_once_with(tmp_path / "conanfile.py", mode="w", encoding="utf-8", newline="\n")
+
+
+def _selection_builder(requests_mock, compiler_id="cc", compiler_type="", options="", **config):
+    """A builder with one compiler, for checking which standard libraries and architectures it builds for."""
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    build_config = create_test_build_config()
+    for name, value in config.items():
+        setattr(build_config, name, value)
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "lib",
+        "1.0",
+        "src",
+        mock.Mock(spec_set=InstallationContext),
+        build_config,
+        False,
+        LibraryPlatform.Linux,
+    )
+    builder.compilerprops = {
+        compiler_id: {"exe": "/opt/cc/bin/c++", "compilerType": compiler_type, "options": options, "ldPath": ""}
+    }
+    return builder
+
+
+@pytest.mark.parametrize(
+    "compiler_id, compiler_type, options, config, expected",
+    [
+        ("g141", "", "", {}, [""]),
+        ("clang1900", "clang", "", {}, ["", "libc++"]),
+        ("clang1900", "clang", "-stdlib=libc++", {}, ["libc++"]),
+        ("clang1900", "clang", "", {"build_fixed_stdlib": "libc++"}, ["libc++"]),
+        ("clang1900", "clang", "", {"build_fixed_stdlib": "libstdc++"}, [""]),
+        ("clang1900", "clang", "-stdlib=libc++", {"build_fixed_stdlib": "libc++"}, ["libc++"]),
+        ("clang1900", "clang", "-stdlib=libc++", {"build_fixed_stdlib": "libstdc++"}, []),
+        ("clang1900", "clang", "", {"lib_type": "cshared"}, [""]),
+        ("clang380", "clang", "", {}, [""]),
+        ("clang_lifetime", "clang", "", {}, [""]),
+    ],
+)
+def test_stdlibs_for(requests_mock, compiler_id, compiler_type, options, config, expected):
+    builder = _selection_builder(requests_mock, compiler_id, compiler_type, options, **config)
+    assert builder.stdlibs_for(compiler_id) == expected
+
+
+@pytest.mark.parametrize(
+    "compiler_id, compiler_type, targets, fixed_arch, buildfor, expected",
+    [
+        ("g141", "", ["x86", "x86_64"], "", "", ["x86", "x86_64"]),
+        ("g141", "", ["x86", "x86_64"], "x86_64", "", ["x86_64"]),
+        ("g141", "", ["x86_64"], "", "", ["x86_64"]),
+        ("g141", "", ["x86_64"], "", "onlyx86", ["x86"]),
+        ("g141", "", ["x86_64"], "x86", "", []),
+        ("armg141", "", [], "", "", [""]),
+        ("armg141", "", [], "x86_64", "", []),
+        ("vcpp_x86", "win32-vc", ["x86"], "", "", ["x86"]),
+        ("vcpp_x64", "win32-vc", ["x86_64"], "", "", ["x86_64"]),
+        ("clang380", "clang", ["x86", "x86_64"], "x86", "", ["x86_64"]),
+    ],
+)
+def test_archs_for(requests_mock, compiler_id, compiler_type, targets, fixed_arch, buildfor, expected):
+    builder = _selection_builder(requests_mock, compiler_id, compiler_type, build_fixed_arch=fixed_arch)
+    with patch.object(builder, "can_target", side_effect=lambda _compiler, arch: arch in targets):
+        assert builder.archs_for(compiler_id, ["x86", "x86_64"], buildfor) == expected
+
+
+def test_can_target_follows_an_explicit_target_option(requests_mock):
+    builder = _selection_builder(requests_mock, "cc", "clang", "-target x86_64")
+    assert builder.can_target("cc", "x86_64")
+    assert not builder.can_target("cc", "x86")
