@@ -63,7 +63,7 @@ flowchart TD
     A["Load balancer<br/>picks the least busy healthy host"] --> B{"Front process:<br/>a WebSocket request<br/>from the godbolt.org page?"}
     B -->|"no"| X["403, connection closed"]
     B -->|"yes"| C{"Is there room?"}
-    C -->|"no"| Y["Answers 'unavailable: busy'<br/>the editor tries again later"]
+    C -->|"no"| Y["Answers 'unavailable: busy'<br/>see 'When there is no room'"]
     C -->|"yes"| D["Starts a new, empty worker process"]
     D --> E["Gives it the connection<br/>and closes its own copy"]
     E --> F["From here on, only this worker<br/>can read or write this connection"]
@@ -81,6 +81,24 @@ flowchart TD
    sends its code only after that, so the front never reads it. All it keeps is a count of sessions per address.
 
 A worker accepts one connection in its life. If it were ever given a second one, it would stop at once.
+
+### When there is no room
+
+The service doesn't start clangd. It answers `unavailable: busy` and closes the connection. The editor then:
+
+1. Tries again five times, after about 1, 2, 4, 8 and 16 seconds, with some randomness so that not everyone comes back
+   at once. Each try is a new connection, so it can reach another host.
+2. Shows "Code completion is busy at the moment" once, for 5 seconds. Until then the user sees nothing.
+3. Tries at most once a minute from then on, and only while the user is working in that editor.
+
+Typing and compiling carry on as usual. When there is room again, completion starts working without a message.
+
+The worker can also give two other answers:
+
+| Answer | What the editor does |
+| --- | --- |
+| `unsupported-compiler` | Says that completion isn't available for this compiler. Tries again only when the compiler, options or libraries change |
+| `failed`: clangd stopped by itself | Tries again as for `busy`, then says that completion stopped working |
 
 ### What the worker decides
 
