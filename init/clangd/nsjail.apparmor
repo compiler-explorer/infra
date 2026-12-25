@@ -1,0 +1,37 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+/usr/local/bin/nsjail flags=(attach_disconnected,mediate_deleted) {
+  capability chown dac_override dac_read_search fowner kill setgid setuid setpcap sys_chroot sys_admin sys_resource,
+  audit deny mount fstype=overlay,
+  mount, remount, umount, pivot_root, signal, unix, userns,
+  /{,**} rwlkm,
+  allow pix /opt/compiler-explorer/clang-*/bin/clangd* -> &ce-clangd-jailed,
+  network unix,
+  network netlink,
+  audit deny network inet,
+  audit deny network inet6,
+}
+
+profile ce-clangd-jailed flags=(attach_disconnected,mediate_deleted) {
+  / r,
+  /{app,config}/{,**} r,
+  /usr/include/{,**} r,
+  /{,usr/}lib{,32,64,x32}/{,**} mr,
+  /{cefs,opt/compiler-explorer}/** mr,
+  /dev/urandom r,
+  /opt/compiler-explorer/clang-*/bin/clangd* ix,
+  /tmp/{,**} rwk,
+  /dev/null rw,
+  signal receive,
+  signal peer=@{profile_name},
+  unix (send, receive, getattr, getopt, setopt, shutdown),
+  audit deny userns,
+  audit deny capability,
+  audit deny mount,
+  audit deny umount,
+  audit deny pivot_root,
+  audit deny ptrace,
+  audit deny io_uring,
+  audit deny mqueue,
+}

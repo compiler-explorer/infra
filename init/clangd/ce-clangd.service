@@ -1,0 +1,55 @@
+[Unit]
+Description=clangd over WebSockets for the Compiler Explorer editor
+After=network-online.target nftables.service apparmor.service autofs.service ce-clangd-catalogue.service
+Wants=network-online.target ce-clangd-catalogue.service
+Requires=nftables.service apparmor.service autofs.service
+RequiresMountsFor=/efs /opt/compiler-explorer
+Conflicts=compiler-explorer.service
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=exec
+User=ce-clangd
+Group=ce-clangd
+WorkingDirectory=/opt/ce-clangd
+EnvironmentFile=/etc/ce-clangd.env
+ExecStartPre=+/infra/init/clangd/check-host.sh
+ExecStart=/infra/init/clangd/start.sh
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=20
+
+Delegate=cpu memory pids
+DelegateSubgroup=front
+MemoryMax=5632M
+MemorySwapMax=0
+TasksMax=3000
+OOMPolicy=continue
+LimitCORE=0
+LimitNOFILE=65536
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateIPC=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=~@clock @cpu-emulation @debug @keyring @module @obsolete @raw-io @reboot @swap bpf userfaultfd io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=/efs /root -/var/lib/amazon -/var/snap/amazon-ssm-agent
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

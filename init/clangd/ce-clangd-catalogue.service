@@ -1,0 +1,44 @@
+[Unit]
+Description=Fetch the public list of compilers and libraries for ce-clangd
+After=network-online.target nftables.service
+Wants=network-online.target
+Requires=nftables.service
+
+[Service]
+Type=oneshot
+User=ce-catalogue
+Group=ce-catalogue
+StateDirectory=ce-clangd
+StateDirectoryMode=0755
+Environment=NODE_ENV=production UV_USE_IO_URING=0
+Environment=CATALOGUE_URL=https://godbolt.org CATALOGUE_FILE=/var/lib/ce-clangd/catalogue.json
+WorkingDirectory=/opt/ce-clangd
+ExecStart=/opt/node/bin/node /opt/ce-clangd/dist/fetch-catalogue.js
+TimeoutStartSec=150
+UMask=0022
+MemoryMax=512M
+TasksMax=64
+LimitCORE=0
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+InaccessiblePaths=-/efs -/cefs -/opt/compiler-explorer

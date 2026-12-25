@@ -70,6 +70,10 @@ packer-smb-local: config.json  ## Builds the base image for the CE smb-server fo
 packer-win: config.json  ## Builds the base image for the CE windows
 	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/win.pkr.hcl
 
+.PHONY: packer-clangd
+packer-clangd: config.json $(SSM_PLUGIN)  ## Builds the image for the clangd hosts (needs RELEASE=path/to/ce-clangd.tar.gz)
+	$(PACKER_SSM) build -timestamp-ui -var-file=config.json -var "RELEASE=$(RELEASE)" $(EXTRA_ARGS) packer/clangd.pkr.hcl
+
 .PHONY: packer-ce-router
 packer-ce-router: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE router
 	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/ce-router.pkr.hcl
