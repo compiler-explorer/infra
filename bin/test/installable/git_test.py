@@ -252,6 +252,24 @@ def test_git_install_from_prior_version(previously_installed_ghi, caplog, fake_r
     assert "Bootstrapping from existing branch at" in caplog.text
 
 
+def test_nightly_updates_when_a_tag_shares_the_branch_name(
+    previously_installed_ghi, fake_remote_repo, staging_dir, tmp_path
+):
+    env = _create_completely_isolated_git_env(tmp_path)
+    prior = previously_installed_ghi.install_context.prior_installation / previously_installed_ghi.install_path
+    branch = subprocess.check_output(["git", "branch", "--show-current"], cwd=prior, env=env, text=True).strip()
+    # The tag need only be in the previous installation: upstream may since have deleted it.
+    (prior / ".git" / "refs" / "tags").chmod(0o755)
+    subprocess.check_call(["git", "tag", branch], cwd=prior, env=env)
+
+    (Path(fake_remote_repo) / "some_new_file.txt").touch()
+    subprocess.check_call(["git", "add", "some_new_file.txt"], cwd=fake_remote_repo, env=env)
+    subprocess.check_call(["git", "commit", "-mupdated"], cwd=fake_remote_repo, env=env)
+
+    new_dest = previously_installed_ghi.clone(staging_dir, remote_url=fake_remote_repo, branch=None)
+    assert (new_dest / "some_new_file.txt").exists()
+
+
 def test_should_install_when_not_present(fake_context, tmp_path, fake_remote_repo):
     fake_context.prior_installation = fake_context.destination = tmp_path / "nonexistent"
     ghi = GitHubInstallable(

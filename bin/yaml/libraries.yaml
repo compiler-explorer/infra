@@ -2530,7 +2530,7 @@ libraries:
         - trunk
         type: nightly
       magic_enum:
-        check_file: include/magic_enum.hpp
+        check_file: include/magic_enum/magic_enum.hpp
         method: nightlyclone
         repo: Neargye/magic_enum
         targets:
@@ -2835,7 +2835,7 @@ libraries:
         type: github
       toml11:
         build_type: none
-        check_file: toml.hpp
+        check_file: include/toml.hpp
         method: nightlyclone
         repo: ToruNiina/toml11
         targets:
@@ -2977,7 +2977,7 @@ libraries:
         type: github
       ztdstaticcontainers:
         build_type: none
-        check_file: LICENSE
+        check_file: LICENSE.md
         method: nightlyclone
         repo: soasis/static_containers
         targets:
