@@ -52,24 +52,96 @@ The worker only passes on the few kinds of message that the editor needs. Anythi
 
 ## 3. How users are kept apart
 
-Each user has a worker, a jail and a clangd that nobody else ever uses.
+One idea does most of the work: **one connection is one worker process, one jail and one clangd**. They are started for
+that connection and never used for another. A worker never has to work out whose message it has, because it only ever
+has one user.
+
+### From the load balancer to a worker
+
+```mermaid
+flowchart TD
+    A["Load balancer<br/>picks the least busy healthy host"] --> B{"Front process:<br/>a WebSocket request<br/>from the godbolt.org page?"}
+    B -->|"no"| X["403, connection closed"]
+    B -->|"yes"| C{"Is there room?"}
+    C -->|"no"| Y["Answers 'unavailable: busy'<br/>the editor tries again later"]
+    C -->|"yes"| D["Starts a new, empty worker process"]
+    D --> E["Gives it the connection<br/>and closes its own copy"]
+    E --> F["From here on, only this worker<br/>can read or write this connection"]
+```
+
+1. **The load balancer** only looks at the request that opens the WebSocket. It picks a host, and the connection stays
+   on that host until it closes. It knows nothing about users or their code.
+2. **The front process** is the one program on the host that listens for connections. It decides only whether a new
+   connection may come in. There is room if all of these are true:
+   - the host has fewer than 20 sessions
+   - this IP address has fewer than 6 of them
+   - fewer than 4 sessions are starting up, and fewer than 2 of those are from this address
+   - at least 1 GB of memory is free
+3. **The handover.** The front starts a worker and passes it the open connection itself, not the messages. The browser
+   sends its code only after that, so the front never reads it. All it keeps is a count of sessions per address.
+
+A worker accepts one connection in its life. If it were ever given a second one, it would stop at once.
+
+### What the worker decides
+
+The browser's first message names a compiler, options and libraries. It can't name a program to run or a directory to
+open. The worker looks the names up in the compiler list, which comes from Compiler Explorer and not from the user.
+
+```mermaid
+flowchart TD
+    A["First message:<br/>compiler, options, libraries"] --> B{"Is the compiler in our list<br/>and installed?"}
+    B -->|"no"| X["Answers 'unavailable:<br/>unsupported-compiler' and ends"]
+    B -->|"yes"| C["Takes the paths of the compiler<br/>and libraries from our list"]
+    C --> D["Keeps only the user's options<br/>that are known to be safe"]
+    D --> E["Starts clangd in a new jail<br/>with only those directories, read-only"]
+    E --> F["Tells the editor it is ready"]
+```
+
+After that, it checks every message in both directions:
+
+```mermaid
+flowchart LR
+    M["Message from<br/>the browser"] --> Q{"One of the five<br/>allowed kinds?"}
+    Q -->|"yes"| C["clangd"]
+    Q -->|"no"| X["Session ends"]
+    C --> R{"Answer to a question<br/>this user asked?"}
+    R -->|"yes"| B["Back to the browser"]
+    R -->|"no"| Z["Not passed on"]
+```
+
+| The browser may send | What the worker does |
+| --- | --- |
+| Open the source, or change it | Passes it to clangd, always as the same single file |
+| Ask for completions or hover information | Passes it on and remembers the question's number, so only its answer goes back |
+| Cancel a question | Passes it on |
+| Anything else, or far too many messages | Ends the session |
+
+The worker copies only the known fields into a new message, so nothing extra comes along. Options that aren't on the
+safe list are left out before clangd starts. If clangd ever answers a question that wasn't asked, the session ends.
+
+### Two users on one host
 
 ```mermaid
 flowchart LR
     U1["User A"] --> W1
     U2["User B"] --> W2
-    subgraph HOST["One clangd host, up to 20 sessions"]
+    subgraph HOST["One clangd host"]
         subgraph S2["Only for user B"]
-            W2["Worker"] --> J2["clangd in jail B"]
+            W2["Worker B"] --> J2["clangd in jail B"]
         end
         subgraph S1["Only for user A"]
-            W1["Worker"] --> J1["clangd in jail A"]
+            W1["Worker A"] --> J1["clangd in jail A"]
         end
     end
 ```
 
-There is no path from one row to the other, and the service can't open connections to the internet or to the rest of AWS.
-The source is only ever in memory. It isn't written to the host's disk or to its logs.
+- Worker A has no connection to user B, to worker B or to clangd B, so a mistake in it can't send A's code to B.
+- Jail A has its own files and its own view of the system. It can't see jail B, or that B exists.
+- The source is only in memory. It isn't written to the host's disk or to its logs.
+- When the connection closes, clangd, the jail and the worker all end. The next user gets new ones. A session also ends
+  after 5 minutes without messages, or after an hour.
+
+If someone did break into clangd itself, the layers below are what stands between them and the other users.
 
 ## 4. The layers around one clangd
 
