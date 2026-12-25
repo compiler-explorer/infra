@@ -303,6 +303,32 @@ def test_compiler_support_probe_leaves_process_environment_alone(mock_check_outp
     assert os.environ["LD_LIBRARY_PATH"] == "/original"
 
 
+@pytest.mark.parametrize("compiler_type, probe", [("", "g++"), ("clang", "llc")])
+@patch("subprocess.check_output", return_value=b"")
+def test_compiler_support_probe_expands_ld_path(mock_check_output, compiler_type, probe, tmp_path, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "target",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    (tmp_path / "llc").touch()
+    lb.get_compiler_support_output(
+        str(tmp_path / "g++"), compiler_type, "${exePath}/../lib|${exePath}/../lib/x86_64-unknown-linux-gnu"
+    )
+    assert mock_check_output.call_args.args[0][0] == str(tmp_path / probe)
+    assert (
+        mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"]
+        == f"{tmp_path}/../lib:{tmp_path}/../lib/x86_64-unknown-linux-gnu"
+    )
+
+
 def test_script_run_logged_linux_uses_bash_failure_handling(requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
