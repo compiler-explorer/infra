@@ -203,34 +203,6 @@ class TestGoLibraryBuilderHelpers:
         goroot = builder._get_goroot("gl1238")
         assert goroot == Path("/opt/compiler-explorer/golang-1.23.8/go")
 
-    @patch("lib.library_builder.get_properties_compilers_and_libraries")
-    def test_makebuildhash(self, mock_get_props):
-        """Test build hash generation."""
-        mock_get_props.return_value = ({"gl1238": {"exe": "/opt/go/bin/go"}}, {})
-        logger = MagicMock()
-        install_context = MagicMock()
-        buildconfig = create_go_test_build_config()
-
-        builder = GoLibraryBuilder(
-            logger=logger,
-            language="go",
-            libname="uuid",
-            target_name="v1.6.0",
-            install_context=install_context,
-            buildconfig=buildconfig,
-        )
-
-        hash1 = builder.makebuildhash("gl1238", "Linux", "Debug", "x86_64")
-        hash2 = builder.makebuildhash("gl1238", "Linux", "Debug", "x86_64")
-        hash3 = builder.makebuildhash("gl1239", "Linux", "Debug", "x86_64")
-
-        # Same inputs should give same hash
-        assert hash1 == hash2
-        # Different compiler should give different hash
-        assert hash1 != hash3
-        # Hash should start with compiler name
-        assert hash1.startswith("gl1238_")
-
 
 class TestGoLibraryBuilderConanHelpers:
     """Tests for Conan-related helper methods."""
@@ -252,7 +224,7 @@ class TestGoLibraryBuilderConanHelpers:
             buildconfig=buildconfig,
         )
 
-        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
+        builder.setCurrentConanBuildParameters("Debug", "golang", "gl1238", "", "x86_64", "")
 
         assert builder.current_buildparameters_obj["os"] == "Linux"
         assert builder.current_buildparameters_obj["buildtype"] == "Debug"
@@ -304,7 +276,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
+        builder.setCurrentConanBuildParameters("Debug", "golang", "gl1238", "", "x86_64", "")
 
         requests_mock.get(
             "https://conan.compiler-explorer.com/v1/conans/go_uuid/v1.6.0/go_uuid/v1.6.0/search",
@@ -343,7 +315,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
+        builder.setCurrentConanBuildParameters("Debug", "golang", "gl1238", "", "x86_64", "")
 
         # libid is go_uuid (Go always prefixes with go_); endpoint must use that, not bare libname.
         matcher = requests_mock.get(
@@ -382,7 +354,7 @@ class TestGoLibraryBuilderConanHelpers:
             install_context=install_context,
             buildconfig=buildconfig,
         )
-        builder.setCurrentConanBuildParameters("Linux", "Debug", "golang", "gl1238", "", "x86_64", "", "")
+        builder.setCurrentConanBuildParameters("Debug", "golang", "gl1238", "", "x86_64", "")
 
         # /search returns a matching package
         requests_mock.get(

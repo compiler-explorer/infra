@@ -7,7 +7,7 @@ from unittest.mock import patch
 from lib.fortran_library_builder import FortranLibraryBuilder
 from lib.installation_context import InstallationContext
 from lib.library_build_config import LibraryBuildConfig
-from lib.library_builder import BuildStatus
+from lib.library_builder import BuildStatus, CompilerBuild
 
 BASE = "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/main/etc/config/"
 
@@ -67,20 +67,14 @@ def test_writebuildscript_fpm_shows_log_tail_on_failure(tmp_path, requests_mock)
     builder.writebuildscript(
         str(tmp_path),
         str(tmp_path / "install"),
-        "/tmp/source",
-        "gfortran152",
-        "",
-        "/opt/gcc/bin/gfortran",
-        "",
-        "/opt/gcc",
-        "Linux",
-        "Debug",
-        "x86_64",
-        "",
-        "",
-        [""],
-        "",
-        {},
+        CompilerBuild(
+            "gfortran152",
+            "",
+            {"exe": "/opt/gcc/bin/gfortran", "options": "", "ldPath": ""},
+            "/opt/gcc",
+            "Debug",
+            "x86_64",
+        ),
     )
 
     script = (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
