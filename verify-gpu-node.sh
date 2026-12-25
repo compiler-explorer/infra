@@ -28,8 +28,9 @@ int main () {
   }
 }
 EOF
+# The image's own nvcc, not one from the shared /efs store: this runs as root while the image is built.
 echo Compiling CUDA test...
-/efs/compiler-explorer/cuda/12.6.2/bin/nvcc -o /tmp/cuda-test /tmp/cuda-test.cu
+/usr/local/cuda-13.0/bin/nvcc -o /tmp/cuda-test /tmp/cuda-test.cu
 echo Running CUDA test...
 /tmp/cuda-test
 echo Done
