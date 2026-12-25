@@ -328,7 +328,7 @@ controls for the CE Router system:
 
 - **`ce ce-router restart`** - Restart the `ce-router` service on all instances
   - Note this briefly interrupts service on single-instance environments (beta, staging)
-  - The restart installs the latest GitHub release; the command waits for each router to report healthy, then shows the installed version and flags any router not on the latest release, exiting with an error if one is unhealthy or out of date, or there are none
+  - The restart installs the latest GitHub release; the command waits for each router to report healthy, then shows the installed version and flags any router not on the latest release, exiting with an error unless every router is healthy, connected and on that release. It does nothing if it can't look that release up
   - For staging and beta, the "Release operations" workflow (`release.yml`) does it with the action `router-restart`; never restart prod's routers, refresh them
 
 - **`ce ce-router exec_all REMOTE_CMD`** - Execute commands on all CE Router instances

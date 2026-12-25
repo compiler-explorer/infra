@@ -428,11 +428,8 @@ class TestFormatInstalledVersion(unittest.TestCase):
         self.assertIn("0.7.0", result)
         self.assertIn("latest release is 0.8.0", result)
 
-    def test_unknown_latest_is_noted(self):
-        self.assertIn("could not check", format_installed_version("0.8.0", None))
-
     def test_missing_version_file(self):
-        self.assertEqual(format_installed_version(None, "0.8.0"), "unknown")
+        self.assertEqual(format_installed_version("", "0.8.0"), "unknown")
 
 
 class TestIsHealthy(unittest.TestCase):
@@ -441,6 +438,9 @@ class TestIsHealthy(unittest.TestCase):
 
     def test_unhealthy(self):
         self.assertFalse(is_healthy('{"status": "unhealthy"}'))
+
+    def test_websocket_still_connecting(self):
+        self.assertFalse(is_healthy('{"status": "healthy", "websocket": "disconnected"}'))
 
     def test_bad_gateway_while_installing(self):
         self.assertFalse(is_healthy(BAD_GATEWAY))
@@ -568,3 +568,16 @@ class TestCERouterRestart(unittest.TestCase):
         result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
 
         self.assertEqual(result.exit_code, 1, result.output)
+
+    @patch("lib.cli.ce_router.latest_ce_router_release", return_value=None)
+    @patch("lib.cli.ce_router.exec_remote_all")
+    @patch("lib.cli.ce_router._get_ce_router_instances")
+    def test_restart_does_nothing_if_the_latest_release_is_unknown(
+        self, mock_get_instances, mock_exec_remote_all, _mock_latest
+    ):
+        mock_get_instances.return_value = [self.instance]
+
+        result = self.runner.invoke(ce_router_restart, ["--skip-confirmation"], obj=self.cfg)
+
+        self.assertEqual(result.exit_code, 1, result.output)
+        mock_exec_remote_all.assert_not_called()
