@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import itertools
 import json
 import os
 import re
@@ -16,12 +14,6 @@ from lib.rust_crates import BUILDER_AGENT, RustCrate
 from lib.staging import StagingDir
 
 skip_compilers = ["nightly", "beta", "gccrs-snapshot", "mrustc-master", "rustccggcc-master"]
-
-build_supported_os = ["Linux"]
-build_supported_buildtype = ["Debug"]
-build_supported_arch = ["x86_64"]
-build_supported_stdver = [""]
-build_supported_flagscollection = [[""]]
 
 CARGO_MESSAGES_FILE = "cargo-messages.json"
 
@@ -102,29 +94,10 @@ class RustLibraryBuilder(BaseLibraryBuilder):
         self.cached_source_folders: list[str] = []
         self.completeBuildConfig()
 
-    def writebuildscript(
-        self,
-        buildfolder,
-        sourcefolder,
-        compiler,
-        compileroptions,
-        compilerexe,
-        compilerType,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ldPath,
-        build_method,
-        logfolder,
-    ):
-        rustbinpath = os.path.dirname(compilerexe)
+    def writebuildscript(self, buildfolder, sourcefolder, compiler, build_method, logfolder):
+        props = self.compilerprops[compiler]
+        rustbinpath = os.path.dirname(props["exe"])
         rustpath = os.path.dirname(rustbinpath)
-        extraflags = ""
-        libcxx = ""
 
         with open_script(Path(sourcefolder) / self.script_filename) as f:
             f.write("#!/bin/sh\n\n")
@@ -159,27 +132,10 @@ class RustLibraryBuilder(BaseLibraryBuilder):
             else:
                 raise RuntimeError("Unknown build_type {self.buildconfig.build_type}")
 
-        self.setCurrentConanBuildParameters(
-            buildos, buildtype, compilerType, compiler, libcxx, arch, stdver, extraflags
-        )
+        self.setCurrentConanBuildParameters("Debug", props["compilerType"], compiler, "", "x86_64", "")
 
     def conan_package_lines(self) -> list[str]:
         return [f'self.copy("build/*.*", dst="{self.libname}", keep_path=True)']
-
-    def makebuildhash(self, compiler, options, toolchain, buildos, buildtype, arch, stdver, stdlib, flagscombination):
-        hasher = hashlib.sha256()
-        flagsstr = "|".join(x for x in flagscombination)
-        hasher.update(
-            bytes(
-                f"{compiler},{options},{toolchain},{buildos},{buildtype},{arch},{stdver},{stdlib},{flagsstr}", "utf-8"
-            )
-        )
-
-        self.logger.info(
-            f"Building {self.libname} {self.target_name} for [{compiler},{options},{toolchain},{buildos},{buildtype},{arch},{stdver},{stdlib},{flagsstr}]"
-        )
-
-        return compiler + "_" + hasher.hexdigest()
 
     def save_build_logging(self, builtok, logfolder, build_method):
         response = self.post_build_result(builtok, logfolder, failed_flags=build_method["build_method"])
@@ -216,88 +172,27 @@ class RustLibraryBuilder(BaseLibraryBuilder):
             self.cached_source_folders.append(source_folder)
         return source_folder
 
-    def makebuildfor(
-        self,
-        compiler,
-        options,
-        exe,
-        compiler_type,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ld_path,
-        source_staging,
-    ):
+    def makebuildfor(self, compiler: str, source_staging: StagingDir) -> BuildStatus:
         with self.install_context.new_staging_dir() as staging:
             features = ",".join(self.buildconfig.cargo_features)
             method = f"--features {features}" if features else "--all-features"
-            build_method = dict({"build_method": method, "linker": "/opt/compiler-explorer/gcc-12.4.0"})
+            linker = "/opt/compiler-explorer/gcc-12.4.0"
             build_status = self.makebuildfor_by_method(
-                compiler,
-                options,
-                exe,
-                compiler_type,
-                toolchain,
-                buildos,
-                buildtype,
-                arch,
-                stdver,
-                stdlib,
-                flagscombination,
-                ld_path,
-                build_method,
-                staging,
-                source_staging,
+                compiler, {"build_method": method, "linker": linker}, staging, source_staging
             )
             if build_status == BuildStatus.Failed or build_status == BuildStatus.Skipped:
-                build_method = dict({"build_method": "", "linker": "/opt/compiler-explorer/gcc-12.4.0"})
                 build_status = self.makebuildfor_by_method(
-                    compiler,
-                    options,
-                    exe,
-                    compiler_type,
-                    toolchain,
-                    buildos,
-                    buildtype,
-                    arch,
-                    stdver,
-                    stdlib,
-                    flagscombination,
-                    ld_path,
-                    build_method,
-                    staging,
-                    source_staging,
+                    compiler, {"build_method": "", "linker": linker}, staging, source_staging
                 )
 
         return build_status
 
     def makebuildfor_by_method(
-        self,
-        compiler,
-        options,
-        exe,
-        compiler_type,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ld_path,
-        build_method,
-        staging: StagingDir,
-        source_staging: StagingDir,
-    ):
-        combined_hash = self.makebuildhash(
-            compiler, options, toolchain, buildos, buildtype, arch, stdver, stdlib, flagscombination
-        )
+        self, compiler: str, build_method: dict[str, str], staging: StagingDir, source_staging: StagingDir
+    ) -> BuildStatus:
+        self.logger.info(f"Building {self.libname} {self.target_name} for {compiler}")
 
-        build_folder = os.path.join(staging.path, combined_hash)
+        build_folder = os.path.join(staging.path, compiler)
         if os.path.exists(build_folder):
             shutil.rmtree(build_folder, ignore_errors=True)
         os.makedirs(build_folder, exist_ok=True)
@@ -312,24 +207,7 @@ class RustLibraryBuilder(BaseLibraryBuilder):
 
         self.writeconanfile(build_folder)
 
-        self.writebuildscript(
-            real_build_folder,
-            source_folder,
-            compiler,
-            options,
-            exe,
-            compiler_type,
-            toolchain,
-            buildos,
-            buildtype,
-            arch,
-            stdver,
-            stdlib,
-            flagscombination,
-            ld_path,
-            build_method,
-            log_folder,
-        )
+        self.writebuildscript(real_build_folder, source_folder, compiler, build_method, log_folder)
 
         if not self.forcebuild and self.has_failure_record(build_method["build_method"]):
             self.logger.info("Build has failed before, not re-attempting")
@@ -419,43 +297,22 @@ class RustLibraryBuilder(BaseLibraryBuilder):
                 #     self.logger.debug(f'Skipping {compiler} (too old)')
                 #     continue
 
-                if "compilerType" in self.compilerprops[compiler]:
-                    compilerType = self.compilerprops[compiler]["compilerType"]
-                else:
+                if "compilerType" not in self.compilerprops[compiler]:
                     raise RuntimeError(f"Something is wrong with {compiler}")
 
-                exe = self.compilerprops[compiler]["exe"]
-                options = self.compilerprops[compiler]["options"]
-                toolchain = ""
-
-                stdlibs = [""]
-                archs = build_supported_arch
-                stdvers = build_supported_stdver
-                ldPath = ""
-
-                for args in itertools.product(
-                    build_supported_os,
-                    build_supported_buildtype,
-                    archs,
-                    stdvers,
-                    stdlibs,
-                    build_supported_flagscollection,
-                ):
-                    try:
-                        buildstatus = self.makebuildfor(
-                            compiler, options, exe, compilerType, toolchain, *args, ldPath, source_staging
-                        )
-                        if buildstatus == BuildStatus.Ok:
-                            builds_succeeded = builds_succeeded + 1
-                        elif buildstatus == BuildStatus.Skipped:
-                            builds_skipped = builds_skipped + 1
-                        else:
-                            builds_failed = builds_failed + 1
-                    except Exception:
-                        # Broad catch is intentional: one bad combination (e.g. conan rejecting a setting)
-                        # must not abort the rest of the batch.
-                        self.logger.exception(f"Build of {compiler} {args} failed with an unexpected exception")
+                try:
+                    buildstatus = self.makebuildfor(compiler, source_staging)
+                    if buildstatus == BuildStatus.Ok:
+                        builds_succeeded = builds_succeeded + 1
+                    elif buildstatus == BuildStatus.Skipped:
+                        builds_skipped = builds_skipped + 1
+                    else:
                         builds_failed = builds_failed + 1
+                except Exception:
+                    # Broad catch is intentional: one bad build (e.g. conan rejecting a setting)
+                    # must not abort the rest of the batch.
+                    self.logger.exception(f"Build for {compiler} failed with an unexpected exception")
+                    builds_failed = builds_failed + 1
 
                 if builds_succeeded > 0:
                     self.upload_builds()

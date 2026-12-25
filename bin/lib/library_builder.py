@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from collections import defaultdict
 from collections.abc import Callable, Generator
+from dataclasses import dataclass
 from enum import Enum, unique
 from logging import Logger
 from pathlib import Path
@@ -83,7 +84,6 @@ disable_compiler_ids = [
 ]
 
 _propsandlibs: dict[str, Any] = defaultdict(lambda: [])
-_supports_x86: dict[str, Any] = defaultdict(lambda: [])
 _compiler_support_output: dict[str, Any] = defaultdict(lambda: [])
 _can_link: dict[str, bool] = {}
 
@@ -564,6 +564,48 @@ def is_clang_variant(compiler_type: str) -> bool:
     return compiler_type in ("clang", "win32-mingw-clang") or compiler_type.startswith("clang-")
 
 
+def ld_library_path(compiler_props: dict[str, Any]) -> str:
+    """The LD_LIBRARY_PATH that CE's `ldPath` property asks for."""
+    return compiler_props["ldPath"].replace("${exePath}", os.path.dirname(compiler_props["exe"])).replace("|", ":")
+
+
+@dataclass(frozen=True)
+class CompilerBuild:
+    """One build of a library: a compiler, and what to build with it. An empty setting is the compiler's default."""
+
+    compiler: str
+    compiler_type: str
+    props: dict[str, Any]
+    toolchain: str
+    buildtype: str
+    arch: str
+    stdver: str = ""
+    stdlib: str = ""
+
+    def __str__(self) -> str:
+        return ",".join([self.compiler, self.toolchain, self.buildtype, self.arch, self.stdver, self.stdlib])
+
+    @property
+    def exe(self) -> str:
+        return self.props["exe"]
+
+    @property
+    def options(self) -> str:
+        return self.props["options"]
+
+    @property
+    def is_msvc(self) -> bool:
+        return self.compiler_type == "win32-vc"
+
+    @property
+    def compiler_type_or_gcc(self) -> str:
+        return self.compiler_type or "gcc"
+
+    @property
+    def libcxx(self) -> str:
+        return self.stdlib if self.stdlib and is_clang_variant(self.compiler_type) else "libstdc++"
+
+
 @contextlib.contextmanager
 def open_script(script: Path) -> Generator[TextIO, None, None]:
     with script.open("w", encoding="utf-8") as f:
@@ -636,17 +678,16 @@ class BaseLibraryBuilder:
     def conan_script_filename(self) -> str:
         return "conanexport.ps1" if self.platform == LibraryPlatform.Windows else "conanexport.sh"
 
-    def setCurrentConanBuildParameters(
-        self, buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
-    ):
-        self.current_buildparameters_obj["os"] = buildos
+    def setCurrentConanBuildParameters(self, buildtype, compiler_type, compiler, libcxx, arch, stdver):
+        self.current_buildparameters_obj["os"] = self.platform.value
         self.current_buildparameters_obj["buildtype"] = buildtype
-        self.current_buildparameters_obj["compiler"] = compilerTypeOrGcc
+        self.current_buildparameters_obj["compiler"] = compiler_type
         self.current_buildparameters_obj["compiler_version"] = compiler
         self.current_buildparameters_obj["libcxx"] = libcxx
         self.current_buildparameters_obj["arch"] = arch
         self.current_buildparameters_obj["stdver"] = stdver
-        self.current_buildparameters_obj["flagcollection"] = extraflags
+        # No build sets extra flags, but the setting is part of what identifies a package on the conan server.
+        self.current_buildparameters_obj["flagcollection"] = ""
         self.current_buildparameters_obj["library"] = self.libid
         self.current_buildparameters_obj["library_version"] = self.target_name
 
@@ -1118,15 +1159,6 @@ class LibraryBuilder(BaseLibraryBuilder):
             self.logger.debug(f"Compiler {exe} does not support {arch}")
             return False
 
-    def does_compiler_support_x86(self, exe, compilerType, options, ldPath):
-        cachekey = f"{exe}|{options}"
-        if cachekey not in _supports_x86:
-            _supports_x86[cachekey] = self.does_compiler_support(exe, compilerType, "x86", options, ldPath)
-        return _supports_x86[cachekey]
-
-    def does_compiler_support_amd64(self, exe, compilerType, options, ldPath):
-        return self.does_compiler_support(exe, compilerType, "x86_64", options, ldPath)
-
     def can_link_runtime(self, compiler: str, arch: str, stdlib: str) -> bool:
         """Whether the compiler can link a trivial program for this arch and stdlib.
 
@@ -1149,8 +1181,7 @@ class LibraryBuilder(BaseLibraryBuilder):
         flagstr = " ".join(flags)
         cachekey = f"{exe}|{props['options']}|{flagstr}"
         if cachekey not in _can_link:
-            ld_library_path = props["ldPath"].replace("${exePath}", os.path.dirname(exe)).replace("|", ":")
-            env = os.environ | {"LD_LIBRARY_PATH": ld_library_path} | multiarch_env(props, host_multiarch())
+            env = os.environ | {"LD_LIBRARY_PATH": ld_library_path(props)} | multiarch_env(props, host_multiarch())
             with tempfile.TemporaryDirectory() as tmpdir:
                 # Probe in the library's language: a C compiler's options may set a C -std=, which C++ rejects.
                 source = Path(tmpdir) / ("probe.c" if self.language == "c" else "probe.cpp")
@@ -1168,50 +1199,36 @@ class LibraryBuilder(BaseLibraryBuilder):
         else:
             return arg.replace("%" + name + "%", value)
 
-    def expand_make_arg(self, arg, compilerTypeOrGcc, buildtype, arch, stdver, stdlib):
-        expanded = arg
+    def expand_make_arg(self, arg: str, build: CompilerBuild) -> str:
+        on_windows = self.platform == LibraryPlatform.Windows
+        values = {
+            "compilerTypeOrGcc": build.compiler_type_or_gcc,
+            "buildtype": build.buildtype,
+            "arch": build.arch,
+            "stdver": build.stdver,
+            "stdlib": build.stdlib,
+            "intelarch": {"x86": "ia32", "x86_64": "intel64"}.get(build.arch, ""),
+            "cmake_bool_not_windows": "OFF" if on_windows else "ON",
+            "cmake_bool_windows": "ON" if on_windows else "OFF",
+        }
+        for name, value in values.items():
+            arg = self.replace_optional_arg(arg, name, value)
+        return arg
 
-        expanded = self.replace_optional_arg(expanded, "compilerTypeOrGcc", compilerTypeOrGcc)
-        expanded = self.replace_optional_arg(expanded, "buildtype", buildtype)
-        expanded = self.replace_optional_arg(expanded, "arch", arch)
-        expanded = self.replace_optional_arg(expanded, "stdver", stdver)
-        expanded = self.replace_optional_arg(expanded, "stdlib", stdlib)
-
-        intelarch = ""
-        if arch == "x86":
-            intelarch = "ia32"
-        elif arch == "x86_64":
-            intelarch = "intel64"
-
-        expanded = self.replace_optional_arg(expanded, "intelarch", intelarch)
-
-        cmake_bool_windows = "OFF"
-        cmake_bool_not_windows = "ON"
-        if self.platform == LibraryPlatform.Windows:
-            cmake_bool_windows = "ON"
-            cmake_bool_not_windows = "OFF"
-
-        expanded = self.replace_optional_arg(expanded, "cmake_bool_not_windows", cmake_bool_not_windows)
-        expanded = self.replace_optional_arg(expanded, "cmake_bool_windows", cmake_bool_windows)
-
-        return expanded
-
-    def expand_build_script_line(
-        self, line: str, buildos, buildtype, compilerTypeOrGcc, compiler, compilerexe, libcxx, arch, stdver, extraflags
-    ):
-        expanded = line
-
-        expanded = self.replace_optional_arg(expanded, "buildos", buildos)
-        expanded = self.replace_optional_arg(expanded, "buildtype", buildtype)
-        expanded = self.replace_optional_arg(expanded, "compilerTypeOrGcc", compilerTypeOrGcc)
-        expanded = self.replace_optional_arg(expanded, "compiler", compiler)
-        expanded = self.replace_optional_arg(expanded, "compilerexe", compilerexe)
-        expanded = self.replace_optional_arg(expanded, "libcxx", libcxx)
-        expanded = self.replace_optional_arg(expanded, "arch", arch)
-        expanded = self.replace_optional_arg(expanded, "stdver", stdver)
-        expanded = self.replace_optional_arg(expanded, "extraflags", extraflags)
-
-        return expanded
+    def expand_build_script_line(self, line: str, build: CompilerBuild) -> str:
+        values = {
+            "buildos": self.platform.value,
+            "buildtype": build.buildtype,
+            "compilerTypeOrGcc": build.compiler_type_or_gcc,
+            "compiler": build.compiler,
+            "compilerexe": build.exe,
+            "libcxx": build.libcxx,
+            "arch": build.arch,
+            "stdver": build.stdver,
+        }
+        for name, value in values.items():
+            line = self.replace_optional_arg(line, name, value)
+        return line
 
     def script_env(self, var_name: str, var_value: str):
         if self.platform == LibraryPlatform.Linux:
@@ -1262,25 +1279,15 @@ class LibraryBuilder(BaseLibraryBuilder):
             "}\n"
         )
 
-    def writebuildscript(
-        self,
-        buildfolder,
-        installfolder,
-        sourcefolder,
-        compiler,
-        compileroptions,
-        compilerexe,
-        compilerType,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ldPath,
-        compiler_props,
-    ):
+    def writebuildscript(self, buildfolder, installfolder, build: CompilerBuild):
+        sourcefolder = self.sourcefolder
+        compilerexe = build.exe
+        compilerType = build.compiler_type
+        compileroptions = build.options
+        toolchain = build.toolchain
+        arch = build.arch
+        is_msvc = build.is_msvc
+
         with open_script(Path(buildfolder) / self.script_filename) as f:
             compilerexecc = ""
             if self.platform == LibraryPlatform.Linux:
@@ -1334,12 +1341,10 @@ class LibraryBuilder(BaseLibraryBuilder):
                     f.write(self.script_env("CC", compilerexecc))
                 f.write(self.script_env("CXX", compilerexe))
 
-            is_msvc = compilerType == "win32-vc"
-
             libparampaths = []
             archflag = ""
             if is_msvc:
-                libparampaths = compiler_props["libPath"].split(";")
+                libparampaths = build.props["libPath"].split(";")
             else:
                 if not arch or arch == "x86_64":
                     # note: native arch for the compiler, so most of the time 64, but not always
@@ -1366,8 +1371,8 @@ class LibraryBuilder(BaseLibraryBuilder):
                     rpathflags += f"-Wl,-rpath={path} "
 
             if is_msvc:
-                f.write(self.script_env("INCLUDE", compiler_props["includePath"]))
-                f.write(self.script_env("LIB", compiler_props["libPath"]))
+                f.write(self.script_env("INCLUDE", build.props["includePath"]))
+                f.write(self.script_env("LIB", build.props["libPath"]))
                 # extra path is needed for msvc, because .dll's are placed in the x64 path and not the other architectures
                 #  somehow this is not a thing on CE, but it is an issue for when used with CMake
                 x64path = Path(compilerexe).parent / "../x64"
@@ -1376,8 +1381,6 @@ class LibraryBuilder(BaseLibraryBuilder):
                 for path in libparampaths:
                     if path:
                         ldflags += f"-L{path} "
-
-            ldlibpathsstr = ldPath.replace("${exePath}", os.path.dirname(compilerexe)).replace("|", ":")
 
             sysrootpath = self.getSysrootPathFromOptions(compileroptions)
             sysrootparam = ""
@@ -1414,29 +1417,18 @@ class LibraryBuilder(BaseLibraryBuilder):
             if boosttarget == "i386":
                 ldflags += "-latomic "
 
-            f.write(self.script_env("LD_LIBRARY_PATH", ldlibpathsstr))
+            f.write(self.script_env("LD_LIBRARY_PATH", ld_library_path(build.props)))
             f.write(self.script_env("LDFLAGS", f"{ldflags} {rpathflags}"))
             if self.platform == LibraryPlatform.Linux:
                 f.write(self.script_env("NUMCPUS", "$(nproc)"))
-                for var_name, var_value in multiarch_env(compiler_props, host_multiarch()).items():
+                for var_name, var_value in multiarch_env(build.props, host_multiarch()).items():
                     f.write(self.script_env(var_name, var_value))
 
-            stdverflag = ""
-            if stdver:
-                stdverflag = f"-std={stdver}"
+            stdverflag = f"-std={build.stdver}" if build.stdver else ""
 
             stdlibflag = ""
-            if stdlib and is_clang_variant(compilerType):
-                libcxx = stdlib
-                stdlibflag = f"-stdlib={stdlib}"
-                if stdlibflag in compileroptions:
-                    stdlibflag = ""
-            else:
-                libcxx = "libstdc++"
-
-            extraflags = " ".join(x for x in flagscombination)
-
-            compilerTypeOrGcc = compilerType or "gcc"
+            if build.stdlib and is_clang_variant(compilerType) and f"-stdlib={build.stdlib}" not in compileroptions:
+                stdlibflag = f"-stdlib={build.stdlib}"
 
             if is_msvc:
                 compileroptions = compileroptions.replace("/source-charset:utf-8", "")
@@ -1445,7 +1437,7 @@ class LibraryBuilder(BaseLibraryBuilder):
             if compilerType == "nvcc":
                 # nvcc-only options (e.g. --compiler-bindir) belong to the CUDA flags; the host
                 # gcc used for CC/CXX would reject them.
-                cuda_flags = f"{compileroptions} {archflag} {stdverflag} {extraflags}"
+                cuda_flags = f"{compileroptions} {archflag} {stdverflag}"
                 host_compileroptions = re.sub(r"--compiler-bindir[= ]\S+", "", compileroptions).strip()
             else:
                 host_compileroptions = compileroptions
@@ -1458,24 +1450,18 @@ class LibraryBuilder(BaseLibraryBuilder):
                 # and also needs an ABI-relevant -f option would lose it here.
                 host_compileroptions = re.sub(r"(?<!\S)(-Xclang\s+)?-f\S+\s*", "", host_compileroptions).strip()
 
-            cxx_flags = f"{host_compileroptions} {archflag} {stdverflag} {stdlibflag} {extraflags}"
+            cxx_flags = f"{host_compileroptions} {archflag} {stdverflag} {stdlibflag}"
             c_compileroptions = re.sub(r"-std=c\+\+\w+\s*", "", host_compileroptions).strip()
-            c_flags = f"{c_compileroptions} {archflag} {extraflags}"
+            c_flags = f"{c_compileroptions} {archflag}"
             asm_flags = f"{archflag}"
 
-            expanded_configure_flags = [
-                self.expand_make_arg(arg, compilerTypeOrGcc, buildtype, arch, stdver, stdlib)
-                for arg in self.buildconfig.configure_flags
-            ]
+            expanded_configure_flags = [self.expand_make_arg(arg, build) for arg in self.buildconfig.configure_flags]
             configure_flags = " ".join(expanded_configure_flags)
 
             make_utility = self.buildconfig.make_utility
 
             if self.buildconfig.build_type == "cmake" or self.buildconfig.build_type == "none":
-                expanded_cmake_args = [
-                    self.expand_make_arg(arg, compilerTypeOrGcc, buildtype, arch, stdver, stdlib)
-                    for arg in self.buildconfig.extra_cmake_arg
-                ]
+                expanded_cmake_args = [self.expand_make_arg(arg, build) for arg in self.buildconfig.extra_cmake_arg]
 
                 if self.platform == LibraryPlatform.Windows:
                     # PowerShell splits an unquoted argument that starts with "-" at its first ".", so
@@ -1492,7 +1478,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                 # and the toolchain we derive for them is their own install root, which holds no gcc.
                 # Only pass one when the compiler options name a specific one. MinGW clangs find their
                 # libraries relative to themselves and never read the flag, which -Werror turns into an error.
-                picks_own_gcc = is_clang_variant(compilerTypeOrGcc) or is_nvhpc_compiler(compilerexe)
+                picks_own_gcc = is_clang_variant(compilerType) or is_nvhpc_compiler(compilerexe)
                 if picks_own_gcc and "--gcc-toolchain=" not in compileroptions:
                     toolchainparam = ""
                 else:
@@ -1532,18 +1518,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                     generator = "-GNinja"
 
                 for line in self.buildconfig.prebuild_script:
-                    expanded_line = self.expand_build_script_line(
-                        line,
-                        buildos,
-                        buildtype,
-                        compilerTypeOrGcc,
-                        compiler,
-                        compilerexe,
-                        libcxx,
-                        arch,
-                        stdver,
-                        extraflags,
-                    )
+                    expanded_line = self.expand_build_script_line(line, build)
                     f.write(f"{expanded_line}\n")
 
                 # Our flags (arch, -stdlib, toolchain, the compiler's own options) apply whatever the
@@ -1576,7 +1551,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                 cmakecmd = (
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
                     '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5" '
-                    f'{targetparams} "-DCMAKE_BUILD_TYPE={buildtype}" {toolchainparam} {sysrootparam} '
+                    f'{targetparams} "-DCMAKE_BUILD_TYPE={build.buildtype}" {toolchainparam} {sysrootparam} '
                     f"{cudatoolkitparam} "
                     f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '
                     f'"-DCMAKE_C_FLAGS{cmake_flags_suffix}={c_flags}{debug_info_flag}" '
@@ -1596,11 +1571,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                     par_args = ["-j$NUMCPUS"]
 
                 extramakeargs = " ".join(
-                    par_args
-                    + [
-                        self.expand_make_arg(arg, compilerTypeOrGcc, buildtype, arch, stdver, stdlib)
-                        for arg in self.buildconfig.extra_make_arg
-                    ]
+                    par_args + [self.expand_make_arg(arg, build) for arg in self.buildconfig.extra_make_arg]
                 )
 
                 if len(self.buildconfig.make_targets) != 0:
@@ -1667,7 +1638,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                     f.write("make clean > cemakeclean.txt 2>&1 || /bin/true\n")
                 f.write("rm -f *.so*\n")
                 f.write("rm -f *.a\n")
-                make_flags = "" if is_msvc else MAKE_BUILD_TYPE_FLAGS.get(buildtype, "")
+                make_flags = "" if is_msvc else MAKE_BUILD_TYPE_FLAGS.get(build.buildtype, "")
                 f.write(self.script_env("CXXFLAGS", f"{make_flags} {cxx_flags}".strip()))
                 f.write(self.script_env("CFLAGS", f"{make_flags} {c_flags}".strip()))
                 logdir = ""
@@ -1697,11 +1668,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                     par_args = ["-j$NUMCPUS"]
 
                 extramakeargs = " ".join(
-                    par_args
-                    + [
-                        self.expand_make_arg(arg, compilerTypeOrGcc, buildtype, arch, stdver, stdlib)
-                        for arg in self.buildconfig.extra_make_arg
-                    ]
+                    par_args + [self.expand_make_arg(arg, build) for arg in self.buildconfig.extra_make_arg]
                 )
 
                 if len(self.buildconfig.make_targets) != 0:
@@ -1769,23 +1736,16 @@ class LibraryBuilder(BaseLibraryBuilder):
                     f.write(f"find . -iname 'lib{lib}*.so*' -type f,l -exec mv {{}} . \\;\n")
 
             for line in self.buildconfig.postbuild_script:
-                expanded_line = self.expand_build_script_line(
-                    line, buildos, buildtype, compilerTypeOrGcc, compiler, compilerexe, libcxx, arch, stdver, extraflags
-                )
+                expanded_line = self.expand_build_script_line(line, build)
                 f.write(f"{expanded_line}\n")
 
-        if self.buildconfig.lib_type == "cshared":
-            self.setCurrentConanBuildParameters(
-                buildos, buildtype, "cshared", "cshared", libcxx, arch, stdver, extraflags
-            )
-        elif self.buildconfig.lib_type == "headeronly":
-            self.setCurrentConanBuildParameters(
-                buildos, buildtype, "headeronly", "headeronly", libcxx, arch, stdver, extraflags
-            )
+        if self.buildconfig.lib_type in ("cshared", "headeronly"):
+            conan_compiler_type = conan_compiler = self.buildconfig.lib_type
         else:
-            self.setCurrentConanBuildParameters(
-                buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
-            )
+            conan_compiler_type, conan_compiler = build.compiler_type_or_gcc, build.compiler
+        self.setCurrentConanBuildParameters(
+            build.buildtype, conan_compiler_type, conan_compiler, build.libcxx, arch, build.stdver
+        )
 
     def conan_package_lines(self) -> list[str]:
         if self.buildconfig.package_install:
@@ -1903,17 +1863,6 @@ class LibraryBuilder(BaseLibraryBuilder):
 
         return filesfound
 
-    def makebuildhash(
-        self, compiler, options, toolchain, buildos, buildtype, arch, stdver, stdlib, flagscombination, iteration
-    ):
-        flagsstr = "|".join(x for x in flagscombination)
-
-        self.logger.info(
-            f"Building {self.libname} {self.target_name} for [{compiler},{options},{toolchain},{buildos},{buildtype},{arch},{stdver},{stdlib},{flagsstr}]"
-        )
-
-        return compiler + "_" + str(iteration)
-
     def get_commit_hash(self) -> str:
         if self.current_commit_hash:
             return self.current_commit_hash
@@ -1979,9 +1928,9 @@ class LibraryBuilder(BaseLibraryBuilder):
             functools.partial(failed_on_recent_commit, self.sourcefolder, commit_hash),
         )
 
-    def has_files_to_export(self, build_folder, install_folder, arch, stdlib, is_msvc: bool) -> bool:
+    def has_files_to_export(self, build_folder, install_folder, build: CompilerBuild) -> bool:
         if not self.buildconfig.package_install:
-            return self.countValidLibraryBinaries(build_folder, arch, stdlib, is_msvc) != 0
+            return self.countValidLibraryBinaries(build_folder, build.arch, build.stdlib, build.is_msvc) != 0
 
         if self.buildconfig.lib_type in ("headeronly", "cmake_built_headeronly"):
             # No archive/shared object expected: validate the cmake-install
@@ -1990,33 +1939,14 @@ class LibraryBuilder(BaseLibraryBuilder):
             return self.countHeaders(Path(install_folder) / "include") != 0
 
         return any(
-            self.countValidLibraryBinaries(Path(install_folder) / subdir, arch, stdlib, is_msvc) != 0
+            self.countValidLibraryBinaries(Path(install_folder) / subdir, build.arch, build.stdlib, build.is_msvc) != 0
             for subdir in ("lib", "bin")
         )
 
-    def makebuildfor(
-        self,
-        compiler,
-        options,
-        exe,
-        compiler_type,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ld_path,
-        staging: StagingDir,
-        compiler_props,
-        iteration,
-    ):
-        combined_hash = self.makebuildhash(
-            compiler, options, toolchain, buildos, buildtype, arch, stdver, stdlib, flagscombination, iteration
-        )
+    def makebuildfor(self, build: CompilerBuild, staging: StagingDir, iteration: int) -> BuildStatus:
+        self.logger.info(f"Building {self.libname} {self.target_name} for [{build}]")
 
-        build_folder = os.path.join(staging.path, combined_hash)
+        build_folder = os.path.join(staging.path, f"{build.compiler}_{iteration}")
         if os.path.exists(build_folder):
             shutil.rmtree(build_folder, ignore_errors=True)
         os.makedirs(build_folder, exist_ok=True)
@@ -2027,24 +1957,7 @@ class LibraryBuilder(BaseLibraryBuilder):
         install_folder = os.path.join(staging.path, "install")
         self.logger.debug(f"Installfolder: {install_folder}")
 
-        self.writebuildscript(
-            build_folder,
-            install_folder,
-            self.sourcefolder,
-            compiler,
-            options,
-            exe,
-            compiler_type,
-            toolchain,
-            buildos,
-            buildtype,
-            arch,
-            stdver,
-            stdlib,
-            flagscombination,
-            ld_path,
-            compiler_props,
-        )
+        self.writebuildscript(build_folder, install_folder, build)
         self.writeconanfile(build_folder)
         extralogtext = ""
 
@@ -2067,7 +1980,7 @@ class LibraryBuilder(BaseLibraryBuilder):
 
         build_status = self.executebuildscript(build_folder)
         if build_status == BuildStatus.Ok:
-            if self.has_files_to_export(build_folder, install_folder, arch, stdlib, compiler_type == "win32-vc"):
+            if self.has_files_to_export(build_folder, install_folder, build):
                 build_status = self.export_package(build_folder)
             else:
                 extralogtext = "No binaries found to export"
@@ -2156,18 +2069,55 @@ class LibraryBuilder(BaseLibraryBuilder):
 
         return True
 
+    def stdlibs_for(self, compiler: str) -> list[str]:
+        """The standard libraries to build for with this compiler, or none if it can't use the one the library needs."""
+        needed = self.buildconfig.build_fixed_stdlib
+        fixed = self.getStdLibFromOptions(self.compilerprops[compiler]["options"])
+        if needed and fixed and needed != fixed:
+            return []
+        if self.buildconfig.lib_type == "cshared" or compiler in disable_clang_libcpp:
+            return [""]
+        if fixed:
+            return [fixed]
+        if needed:
+            return [""] if needed == "libstdc++" else [needed]
+        return ["", "libc++"] if self.get_compiler_type(compiler) == "clang" else [""]
+
+    def archs_for(self, compiler: str, archs: list[str], buildfor: str) -> list[str]:
+        """Which of `archs` to build for with this compiler, or none if it can't target the one the library needs.
+
+        [""] means the default target of a compiler that isn't for x86.
+        """
+        if compiler in disable_clang_32bit:
+            return ["x86_64"]
+
+        fixed_arch = self.buildconfig.build_fixed_arch
+        if fixed_arch:
+            if not self.can_target(compiler, fixed_arch):
+                self.logger.debug(f"Compiler {compiler} does not support fixed arch {fixed_arch}")
+                return []
+            archs = [fixed_arch]
+
+        if self.can_target(compiler, "x86"):
+            # An msvc compiler has only one target.
+            return ["x86"] if self.get_compiler_type(compiler) == "win32-vc" else archs
+        if self.can_target(compiler, "x86_64"):
+            return ["x86"] if buildfor == "onlyx86" else ["x86_64"]
+        return [""]
+
+    def can_target(self, compiler: str, arch: str) -> bool:
+        props = self.compilerprops[compiler]
+        return self.does_compiler_support(
+            props["exe"], self.get_compiler_type(compiler), arch, props["options"], props["ldPath"]
+        )
+
     def makebuild(self, buildfor):
         builds_failed = 0
         builds_succeeded = 0
         builds_skipped = 0
         checkcompiler = ""
 
-        build_supported_os = [self.platform.value]
-        build_supported_buildtype = list(self.buildconfig.build_types)
-        build_supported_arch = self.supported_archs
-        build_supported_stdver = [""]
-        build_supported_stdlib = ["", "libc++"]
-        build_supported_flagscollection = [[""]]
+        supported_archs = self.supported_archs
 
         if buildfor:
             self.forcebuild = True
@@ -2186,7 +2136,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                 )
                 if checkcompiler not in self.compilerprops:
                     self.logger.error(f"Unknown compiler {checkcompiler}")
-                build_supported_arch = [""]
+                supported_archs = [""]
             else:
                 self.logger.info("Header-only library, no need to build")
                 return [builds_succeeded, 1, builds_failed]
@@ -2202,7 +2152,7 @@ class LibraryBuilder(BaseLibraryBuilder):
         elif buildfor == "onlyx86" and "x86" in self.supported_archs:
             self.forcebuild = True
             checkcompiler = ""
-            build_supported_arch = ["x86"]
+            supported_archs = ["x86"]
         elif buildfor == "allclang" or buildfor == "allicc" or buildfor == "allgcc" or buildfor == "forceall":
             self.forcebuild = True
             checkcompiler = ""
@@ -2220,146 +2170,38 @@ class LibraryBuilder(BaseLibraryBuilder):
                 self.logger.debug(f"Skipping {compiler}")
                 continue
 
-            compilerType = self.get_compiler_type(compiler)
-            is_msvc = compilerType == "win32-vc"
-
-            exe = self.compilerprops[compiler]["exe"]
-
-            options = self.compilerprops[compiler]["options"]
-
-            toolchain = self.getToolchainPathFromOptions(options)
-            fixedStdver = self.getStdVerFromOptions(options)
-            fixedStdlib = self.getStdLibFromOptions(options)
-
-            if not toolchain:
-                toolchain = str(os.path.abspath(Path(exe).parent / ".."))
-
-            if (
-                self.buildconfig.build_fixed_stdlib
-                and fixedStdlib
-                and self.buildconfig.build_fixed_stdlib != fixedStdlib
-            ):
+            stdlibs = self.stdlibs_for(compiler)
+            if not stdlibs:
                 continue
-
-            stdlibs = [""]
-            if self.buildconfig.lib_type != "cshared":
-                if compiler in disable_clang_libcpp:
-                    stdlibs = [""]
-                elif fixedStdlib:
-                    self.logger.debug(f"Fixed stdlib {fixedStdlib}")
-                    stdlibs = [fixedStdlib]
-                else:
-                    if self.buildconfig.build_fixed_stdlib:
-                        if self.buildconfig.build_fixed_stdlib != "libstdc++":
-                            stdlibs = [self.buildconfig.build_fixed_stdlib]
-                    else:
-                        if not compilerType:
-                            self.logger.debug("Gcc-like compiler")
-                        elif compilerType == "clang":
-                            self.logger.debug("Clang-like compiler")
-                            stdlibs = build_supported_stdlib
-                        else:
-                            self.logger.debug("Some other compiler")
-
-            archs = build_supported_arch
-
-            if compiler in disable_clang_32bit:
-                archs = ["x86_64"]
-            else:
-                if self.buildconfig.build_fixed_arch:
-                    if not self.does_compiler_support(
-                        exe,
-                        compilerType,
-                        self.buildconfig.build_fixed_arch,
-                        self.compilerprops[compiler]["options"],
-                        self.compilerprops[compiler]["ldPath"],
-                    ):
-                        self.logger.debug(
-                            f"Compiler {compiler} does not support fixed arch {self.buildconfig.build_fixed_arch}"
-                        )
-                        continue
-                    else:
-                        archs = [self.buildconfig.build_fixed_arch]
-
-                if is_msvc:
-                    # msvc can only do 1 architecture, so no need to try things it doesn't support
-                    if self.does_compiler_support_x86(
-                        exe,
-                        compilerType,
-                        self.compilerprops[compiler]["options"],
-                        self.compilerprops[compiler]["ldPath"],
-                    ):
-                        archs = ["x86"]
-                    elif self.does_compiler_support_amd64(
-                        exe,
-                        compilerType,
-                        self.compilerprops[compiler]["options"],
-                        self.compilerprops[compiler]["ldPath"],
-                    ):
-                        archs = ["x86_64"]
-
-                        if buildfor == "onlyx86":
-                            archs = ["x86"]
-                    else:
-                        archs = [""]
-                else:
-                    if not self.does_compiler_support_x86(
-                        exe,
-                        compilerType,
-                        self.compilerprops[compiler]["options"],
-                        self.compilerprops[compiler]["ldPath"],
-                    ):
-                        if self.does_compiler_support_amd64(
-                            exe,
-                            compilerType,
-                            self.compilerprops[compiler]["options"],
-                            self.compilerprops[compiler]["ldPath"],
-                        ):
-                            archs = ["x86_64"]
-
-                            if buildfor == "onlyx86":
-                                archs = ["x86"]
-                        else:
-                            archs = [""]
-
+            archs = self.archs_for(compiler, supported_archs, buildfor)
+            if not archs:
+                continue
             if buildfor == "nonx86" and archs[0]:
                 continue
             if buildfor == "onlyx86" and not archs[0]:
                 continue
 
-            stdvers = build_supported_stdver
-            if fixedStdver:
-                stdvers = [fixedStdver]
+            props = self.compilerprops[compiler]
+            compiler_type = self.get_compiler_type(compiler)
+            toolchain = self.getToolchainPathFromOptions(props["options"])
+            if not toolchain:
+                toolchain = str(os.path.abspath(Path(props["exe"]).parent / ".."))
+            stdver = self.getStdVerFromOptions(props["options"]) or ""
 
             # Use Release build type for MSVC compilers on Windows
-            buildtypes = build_supported_buildtype
-            if is_msvc and self.platform == LibraryPlatform.Windows:
+            buildtypes = self.buildconfig.build_types
+            if compiler_type == "win32-vc" and self.platform == LibraryPlatform.Windows:
                 buildtypes = ["Release"]
 
-            iteration = 0
-            for args in itertools.product(
-                build_supported_os, buildtypes, archs, stdvers, stdlibs, build_supported_flagscollection
-            ):
-                iteration += 1
+            for iteration, (buildtype, arch, stdlib) in enumerate(itertools.product(buildtypes, archs, stdlibs), 1):
+                build = CompilerBuild(compiler, compiler_type, props, toolchain, buildtype, arch, stdver, stdlib)
                 try:
-                    _, _, arch, _, stdlib, _ = args
                     if not self.can_link_runtime(compiler, arch, stdlib):
                         self.logger.info(f"Skipping {compiler} {arch} {stdlib}: it cannot link a program for them")
                         builds_skipped = builds_skipped + 1
                         continue
                     with self.install_context.new_staging_dir() as staging:
-                        buildstatus = self.makebuildfor(
-                            compiler,
-                            options,
-                            exe,
-                            compilerType,
-                            toolchain,
-                            *args,
-                            self.compilerprops[compiler]["ldPath"],
-                            staging,
-                            self.compilerprops[compiler],
-                            iteration,
-                        )
+                        buildstatus = self.makebuildfor(build, staging, iteration)
                         if buildstatus == BuildStatus.Ok:
                             builds_succeeded = builds_succeeded + 1
                         elif buildstatus == BuildStatus.Skipped:
@@ -2369,7 +2211,7 @@ class LibraryBuilder(BaseLibraryBuilder):
                 except Exception:
                     # Broad catch is intentional: one bad combination (e.g. conan rejecting a setting)
                     # must not abort the rest of the batch.
-                    self.logger.exception(f"Build of {compiler} {args} failed with an unexpected exception")
+                    self.logger.exception(f"Build of [{build}] failed with an unexpected exception")
                     builds_failed = builds_failed + 1
 
             if builds_succeeded > 0:

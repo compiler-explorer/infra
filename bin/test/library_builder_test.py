@@ -17,6 +17,7 @@ from lib.installation_context import FetchFailure, InstallationContext, PostFail
 from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     BuildStatus,
+    CompilerBuild,
     LibraryBuilder,
     cmake_find_root_args,
     cmake_system_name,
@@ -482,20 +483,18 @@ def _write_nvcc_buildscript(tmp_path, requests_mock, *, wrapper):
     builder.writebuildscript(
         str(tmp_path),
         str(tmp_path / "install"),
-        "/src/kokkos",
-        "nvcc133",
-        "--compiler-bindir /opt/compiler-explorer/gcc-14.1.0/bin",
-        "/opt/compiler-explorer/cuda/13.3.0/bin/nvcc",
-        "nvcc",
-        "/opt/compiler-explorer/cuda/13.3.0",
-        "Linux",
-        "Debug",
-        "x86_64",
-        "",
-        "",
-        [""],
-        "/opt/compiler-explorer/cuda/13.3.0/lib64",
-        {},
+        CompilerBuild(
+            "nvcc133",
+            "nvcc",
+            {
+                "exe": "/opt/compiler-explorer/cuda/13.3.0/bin/nvcc",
+                "options": "--compiler-bindir /opt/compiler-explorer/gcc-14.1.0/bin",
+                "ldPath": "/opt/compiler-explorer/cuda/13.3.0/lib64",
+            },
+            "/opt/compiler-explorer/cuda/13.3.0",
+            "Debug",
+            "x86_64",
+        ),
     )
     return (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
 
@@ -558,20 +557,15 @@ def _write_buildscript_for(
     builder.writebuildscript(
         str(tmp_path),
         str(tmp_path / "install"),
-        "/src/googletest",
-        compiler,
-        options,
-        exe,
-        compiler_type,
-        toolchain,
-        "Linux",
-        buildtype,
-        arch,
-        "",
-        stdlib,
-        [""],
-        "",
-        compiler_props or {},
+        CompilerBuild(
+            compiler,
+            compiler_type,
+            {"exe": exe, "options": options, "ldPath": "", **(compiler_props or {})},
+            toolchain,
+            buildtype,
+            arch,
+            stdlib=stdlib,
+        ),
     )
     return builder, (tmp_path / builder.script_filename).read_text(encoding="utf-8")
 
@@ -760,20 +754,14 @@ def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_file
     builder.writebuildscript(
         str(build),
         str(tmp_path / "install"),
-        str(source),
-        "mingw64_ucrt_gcc_1220",
-        "",
-        "C:/mingw/bin/g++.exe",
-        "",
-        "C:/mingw",
-        "Windows",
-        "Debug",
-        "x86_64",
-        "",
-        "",
-        [""],
-        "",
-        {},
+        CompilerBuild(
+            "mingw64_ucrt_gcc_1220",
+            "",
+            {"exe": "C:/mingw/bin/g++.exe", "options": "", "ldPath": ""},
+            "C:/mingw",
+            "Debug",
+            "x86_64",
+        ),
     )
     return source, (build / builder.script_filename).read_text(encoding="utf-8")
 
@@ -1229,7 +1217,9 @@ def test_expand_make_arg(requests_mock):
     )
 
     arg = "-DARCH=%arch% -DBUILD=%buildtype% -DSTD=%stdver%"
-    result = builder.expand_make_arg(arg, "gcc", "Debug", "x86_64", "c++17", "libstdc++")
+    result = builder.expand_make_arg(
+        arg, CompilerBuild("g141", "", {}, "/opt/gcc", "Debug", "x86_64", stdver="c++17", stdlib="libstdc++")
+    )
     assert result == "-DARCH=x86_64 -DBUILD=Debug -DSTD=c++17"
 
 
@@ -2042,21 +2032,7 @@ def test_only_new_failures_count_as_failed(requests_mock, tmp_path, records, for
         patch("lib.library_builder.shutil.copytree"),
     ):
         status = builder.makebuildfor(
-            "g141",
-            "",
-            "/opt/gcc/bin/g++",
-            "",
-            "/opt/gcc",
-            "Linux",
-            "Debug",
-            "x86_64",
-            "",
-            "",
-            [""],
-            "",
-            mock.Mock(path=tmp_path),
-            {},
-            1,
+            CompilerBuild("g141", "", {}, "/opt/gcc", "Debug", "x86_64"), mock.Mock(path=tmp_path), 1
         )
     assert status == expected
     assert record_failure.call_args.args[0] == build_status
