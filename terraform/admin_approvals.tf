@@ -2,7 +2,7 @@
 # Discord: see docs/admin_run.md and events-lambda/admin-approvals.js. People run theirs through Systems Manager.
 #
 # Two SecureStrings are set by hand, and only read when they're needed, so that they aren't in the Terraform state or
-# in the Lambdas' settings, which agents can read:
+# in the Lambdas' settings:
 #   /admin/approvals_discord_app   {"bot_token": "...", "public_key": "...", "channel_id": "..."}
 #   /admin/discord_user_ids        {"mattgodbolt": "123"}, from SSO username to Discord user id
 #
