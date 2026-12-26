@@ -50,6 +50,16 @@ compilers:
         dir: wasi/sysroot/v{{name}}
         untar_dir: wasi-sysroot-{{name}}.0
         targets: *wasi-targets
+    # Prints the WAT that the WASI SDK clangs hand on to wasmtime.
+    wasm-tools:
+      type: tarballs
+      compression: gz
+      url: https://github.com/bytecodealliance/wasm-tools/releases/download/v{{name}}/wasm-tools-{{name}}-x86_64-linux.tar.gz
+      check_exe: wasm-tools --version
+      dir: wasm-tools-{{name}}
+      untar_dir: wasm-tools-{{name}}-x86_64-linux
+      targets:
+        - 1.264.0
     # wat2wasm is disabled pending glibc upgrade — see issue #2008.
     # The prebuilt linux-x64 binary for 1.0.39 requires GLIBC_2.38 but
     # CE nodes run Ubuntu 22.04 (GLIBC_2.35). Re-enable once nodes are
