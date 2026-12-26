@@ -19,6 +19,7 @@ from lib.ce_install import CliContext, cli
 from lib.cefs.autofs import make_first_level_map, make_lookup_script
 from lib.cefs.consolidation import (
     ConsolidationCandidate,
+    drop_retired_items,
     pack_items_into_groups,
     process_consolidation_group,
     validate_space_requirements,
@@ -590,6 +591,9 @@ def consolidate(
         recon_candidates = recon_state.gather_reconsolidation_candidates(
             efficiency_threshold, max_size_bytes, undersized_ratio, filter_
         )
+        # Everything in the YAML, including what is behind an "if:" (nightly, non-free) or left out by the filter
+        known_names = {installable.name for installable in context.get_installables([], bypass_enable_check=True)}
+        recon_candidates = drop_retired_items(recon_candidates, known_names)
 
         if recon_candidates:
             _LOGGER.info("Found %d items from consolidated images for reconsolidation", len(recon_candidates))
