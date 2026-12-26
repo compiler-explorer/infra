@@ -10,20 +10,21 @@ from unittest.mock import patch
 from urllib.parse import unquote_plus
 
 import pytest
-import requests
 from lib.clangd_catalogue import (
     BUCKET,
     PREFIX,
-    PROPERTIES_URL,
     get_object_key,
     get_prod_version,
     publish_catalogue,
-    read_libraries,
 )
+from lib.installation_context import FetchFailure
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GCC = {"id": "g151", "lang": "c++", "exe": "/opt/compiler-explorer/gcc-15.1.0/bin/g++", "semver": "15.1"}
 DISCOVERY = {"compilers": [{**GCC, "objdumper": "/usr/bin/objdump"}, {"id": "cg151", "lang": "c", "exe": "gcc"}]}
+PROPERTIES_URL = (
+    "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/gh-1/etc/config/c%2B%2B.amazon.properties"
+)
 PROPERTIES = """
 compilers=&gcc86
 libs.fmt.name={fmt}
@@ -39,6 +40,33 @@ libs.fmt.versions.trunk.packagedheaders=true
 """
 
 
+LIBRARIES = [
+    {
+        "id": "fmt",
+        "versions": [
+            {
+                "id": "1000",
+                "path": ["/opt/libs/fmt/10.0.0/include", "/opt/libs/fmt/extra"],
+                "alias": [],
+                "options": ["-DA=1", "-DB"],
+                "packagedheaders": False,
+                "version": "10.0.0",
+                "lookupname": "fmtlib",
+            },
+            {
+                "id": "trunk",
+                "path": [],
+                "alias": ["main", "latest"],
+                "options": ["-DSHARED"],
+                "packagedheaders": True,
+                "version": "trunk",
+                "lookupname": "fmtlib",
+            },
+        ],
+    }
+]
+
+
 @pytest.fixture(name="s3")
 def fixture_s3():
     with patch("lib.clangd_catalogue.s3_client") as s3:
@@ -51,61 +79,33 @@ def test_key_is_what_s3_makes_of_the_url(resource: str):
     assert get_object_key(resource) == unquote_plus(f"{PREFIX}/api/{resource}")
 
 
-def test_reads_libraries():
-    assert read_libraries(PROPERTIES) == [
-        {
-            "id": "fmt",
-            "versions": [
-                {
-                    "id": "1000",
-                    "path": ["/opt/libs/fmt/10.0.0/include", "/opt/libs/fmt/extra"],
-                    "alias": [],
-                    "options": ["-DA=1", "-DB"],
-                    "packagedheaders": False,
-                    "version": "10.0.0",
-                    "lookupname": "fmtlib",
-                },
-                {
-                    "id": "trunk",
-                    "path": [],
-                    "alias": ["main", "latest"],
-                    "options": ["-DSHARED"],
-                    "packagedheaders": True,
-                    "version": "trunk",
-                    "lookupname": "fmtlib",
-                },
-            ],
-        }
-    ]
-
-
 def test_publishes_both_lists_of_a_release(s3, requests_mock):
-    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text=PROPERTIES)
+    requests_mock.get(PROPERTIES_URL, text=PROPERTIES)
     publish_catalogue("gh-1")
     s3.get_object.assert_called_once_with(Bucket=BUCKET, Key="dist/discovery/release/gh-1.json")
     uploads = {call.kwargs["Key"]: json.loads(call.kwargs["Body"]) for call in s3.put_object.call_args_list}
     assert uploads == {
         "public/clangd/api/compilers/c  ": [GCC],
-        "public/clangd/api/libraries/c  ": read_libraries(PROPERTIES),
+        "public/clangd/api/libraries/c  ": LIBRARIES,
     }
 
 
 def test_dry_run_uploads_nothing(s3, requests_mock):
-    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text=PROPERTIES)
+    requests_mock.get(PROPERTIES_URL, text=PROPERTIES)
     publish_catalogue("gh-1", dry_run=True)
     s3.put_object.assert_not_called()
 
 
 def test_empty_list_publishes_nothing(s3, requests_mock):
-    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text="compilers=&gcc86\n")
+    requests_mock.get(PROPERTIES_URL, text="compilers=&gcc86\n")
     with pytest.raises(ValueError, match="libraries"):
         publish_catalogue("gh-1")
     s3.put_object.assert_not_called()
 
 
 def test_failed_fetch_publishes_nothing(s3, requests_mock):
-    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), status_code=404)
-    with pytest.raises(requests.HTTPError):
+    requests_mock.get(PROPERTIES_URL, status_code=404)
+    with pytest.raises(FetchFailure):
         publish_catalogue("gh-1")
     s3.put_object.assert_not_called()
 

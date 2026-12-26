@@ -29,12 +29,13 @@ def get_specific_library_version_details(libraries, libid, library_version):
 COMPILEROPT_RE = re.compile(r"(\w*)\.(.*)\.(\w*)")
 
 
-def get_properties_compilers_and_libraries(language, logger, platform: LibraryPlatform, filter_binary_support: bool):
+def get_properties_compilers_and_libraries(
+    language, logger, platform: LibraryPlatform, filter_binary_support: bool, branch: str = "main"
+):
     _compilers: dict[str, dict[str, Any]] = defaultdict(lambda: {})
     _libraries: dict[str, dict[str, Any]] = defaultdict(lambda: {})
 
     encoded_language = urllib.parse.quote(language)
-    branch = "main"
 
     if platform == LibraryPlatform.Linux:
         url = f"https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/{branch}/etc/config/{encoded_language}.amazon.properties"
@@ -109,6 +110,10 @@ def get_properties_compilers_and_libraries(language, logger, platform: LibraryPl
                 _libraries[libid]["staticliblink"] = val.split(":")
             elif key[2] == "lookupname":
                 _libraries[libid]["lookupname"] = val
+            elif key[2] == "options":
+                _libraries[libid]["options"] = val
+            elif key[2] == "packagedheaders":
+                _libraries[libid]["packagedheaders"] = val == "true"
             elif key[2] == "versions":
                 if len(key) > 3:
                     versionid = key[3]
@@ -130,6 +135,14 @@ def get_properties_compilers_and_libraries(language, logger, platform: LibraryPl
                         if key[4] == "liblink":
                             _libraries[libid]["versionprops"][versionid][key[4]] = val.split(":")
                         if key[4] == "lookupname":
+                            _libraries[libid]["versionprops"][versionid][key[4]] = val
+                        if key[4] == "alias":
+                            _libraries[libid]["versionprops"][versionid][key[4]] = val.split(":")
+                        if key[4] == "options":
+                            _libraries[libid]["versionprops"][versionid][key[4]] = val
+                        if key[4] == "packagedheaders":
+                            _libraries[libid]["versionprops"][versionid][key[4]] = val == "true"
+                        if key[4] == "sysroot":
                             _libraries[libid]["versionprops"][versionid][key[4]] = val
                 else:
                     _libraries[libid]["versions"] = val

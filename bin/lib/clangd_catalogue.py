@@ -6,20 +6,20 @@ The hosts have no internet access, so they read these lists from S3.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
-import requests
-
 from lib.amazon import get_current_key, s3_client
+from lib.amazon_properties import get_properties_compilers_and_libraries
 from lib.discovery import s3_key_for_discovery
 from lib.env import Config, Environment
+from lib.library_platform import LibraryPlatform
+
+_LOGGER = logging.getLogger(__name__)
 
 BUCKET = "compiler-explorer"
 PREFIX = "public/clangd"
-PROPERTIES_URL = (
-    "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/{version}/etc/config/c++.amazon.properties"
-)
 COMPILER_FIELDS = ("id", "lang", "exe", "options", "compilerType", "instructionSet", "semver", "includeFlag")
 
 
@@ -44,46 +44,44 @@ def read_compilers(discovery: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def read_library_version(properties: dict[str, str], library: str, version: str) -> dict[str, Any]:
-    own = f"libs.{library}.versions.{version}."
-    shared = f"libs.{library}."
+def read_library_version(library: dict[str, Any], version: str) -> dict[str, Any]:
+    own = library.get("versionprops", {}).get(version, {})
     entry: dict[str, Any] = {
         "id": version,
-        "path": [path for path in properties.get(f"{own}path", "").split(":") if path],
-        "alias": [alias for alias in properties.get(f"{own}alias", "").split(":") if alias],
-        "options": properties.get(f"{own}options", properties.get(f"{shared}options", "")).split(),
-        "packagedheaders": properties.get(f"{own}packagedheaders", properties.get(f"{shared}packagedheaders"))
-        == "true",
-        "version": properties.get(f"{own}version"),
-        "lookupname": properties.get(f"{own}lookupname", properties.get(f"{shared}lookupname")),
-        "lookupversion": properties.get(f"{own}lookupversion"),
-        "sysroot": properties.get(f"{own}sysroot"),
+        "path": [path for path in own.get("path", []) if path],
+        "alias": [alias for alias in own.get("alias", []) if alias],
+        "options": own.get("options", library.get("options", "")).split(),
+        "packagedheaders": own.get("packagedheaders", library.get("packagedheaders", False)),
+        "version": own.get("version"),
+        "lookupname": own.get("lookupname", library.get("lookupname")),
+        "lookupversion": own.get("lookupversion"),
+        "sysroot": own.get("sysroot"),
     }
     return {name: value for name, value in entry.items() if value is not None}
 
 
-def read_libraries(text: str) -> list[dict[str, Any]]:
-    settings = (line.strip().split("=", 1) for line in text.splitlines() if line.startswith("libs.") and "=" in line)
-    properties = {key.strip(): value.strip() for key, value in settings}
-    libraries = []
-    for library in sorted({key.split(".")[1] for key in properties}):
-        versions = [version for version in properties.get(f"libs.{library}.versions", "").split(":") if version]
-        libraries.append({
-            "id": library,
-            "versions": [read_library_version(properties, library, version) for version in versions],
-        })
-    return libraries
+def read_libraries(libraries: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": library_id,
+            "versions": [
+                read_library_version(library, version) for version in library.get("versions", "").split(":") if version
+            ],
+        }
+        for library_id, library in sorted(libraries.items())
+    ]
 
 
 def fetch_catalogue(version: str) -> dict[str, list[dict[str, Any]]]:
     """Both lists for a release, by the object key the hosts ask for."""
     discovery_key = s3_key_for_discovery("prod", version)
     discovery = json.loads(s3_client.get_object(Bucket=BUCKET, Key=discovery_key)["Body"].read())
-    response = requests.get(PROPERTIES_URL.format(version=version), timeout=60)
-    response.raise_for_status()
+    [_, libraries] = get_properties_compilers_and_libraries(
+        "c++", _LOGGER, LibraryPlatform.Linux, filter_binary_support=False, branch=version
+    )
     lists = {
         get_object_key("compilers/c++"): read_compilers(discovery),
-        get_object_key("libraries/c++"): read_libraries(response.text),
+        get_object_key("libraries/c++"): read_libraries(libraries),
     }
     for key, entries in lists.items():
         if not entries:
