@@ -553,6 +553,7 @@ def _write_buildscript_for(
     compiler_props=None,
     arch="x86_64",
     make_targets=("all",),
+    prebuild_script=(),
 ):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
@@ -560,6 +561,7 @@ def _write_buildscript_for(
     install_context = mock.Mock(spec_set=InstallationContext)
     build_config = create_test_build_config()
     build_config.make_targets = list(make_targets)
+    build_config.prebuild_script = list(prebuild_script)
     build_config.build_type = build_system
     builder = LibraryBuilder(
         logger,
@@ -744,6 +746,45 @@ def test_writebuildscript_without_needs_multi_leaves_paths_alone(_mock_multiarch
     )
     assert "export LIBRARY_PATH=" not in script
     assert "INCLUDE_PATH" not in script
+
+
+@pytest.mark.parametrize("build_system", ["cmake", "make"])
+def test_writebuildscript_expands_variables_in_prebuild_script(build_system, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g141",
+        exe="/opt/compiler-explorer/gcc-14.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-14.1.0",
+        build_system=build_system,
+        prebuild_script=["echo %compiler% %arch%"],
+    )
+    assert "echo g141 x86_64\n" in script
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        (LibraryPlatform.Linux, 'export PATH="$PATH:/extra"\n'),
+        (LibraryPlatform.Windows, '$env:PATH="$env:PATH;/extra"\n'),
+    ],
+)
+def test_script_addtoend_env_keeps_the_existing_value(platform, expected, requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "somelib",
+        "1.0",
+        "/src",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        platform,
+    )
+    assert builder.script_addtoend_env("PATH", "/extra") == expected
 
 
 def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files, extra_cmake_arg=()):

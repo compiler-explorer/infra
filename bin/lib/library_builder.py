@@ -1240,7 +1240,7 @@ class LibraryBuilder(BaseLibraryBuilder):
 
     def script_addtoend_env(self, var_name: str, var_value: str):
         if self.platform == LibraryPlatform.Linux:
-            return f'export {var_name}="{var_name}:{var_value}"\n'
+            return f'export {var_name}="${var_name}:{var_value}"\n'
         elif self.platform == LibraryPlatform.Windows:
             escaped_var_value = var_value.replace('"', '`"')
             return f'$env:{var_name}="$env:{var_name};{escaped_var_value}"\n'
@@ -1662,7 +1662,8 @@ class LibraryBuilder(BaseLibraryBuilder):
                         )
 
                 for line in self.buildconfig.prebuild_script:
-                    f.write(f"{line}\n")
+                    expanded_line = self.expand_build_script_line(line, build)
+                    f.write(f"{expanded_line}\n")
 
                 par_args = []
                 if self.platform == LibraryPlatform.Linux:
