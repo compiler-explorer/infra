@@ -311,7 +311,7 @@ class BlueGreenDeployment:
             LOGGER.warning("This means you'll be switching to existing instances rather than deploying fresh ones.")
             print("\nIf you want to:")
             print(
-                f"  • Switch traffic to existing {inactive_color} instances → use 'ce --env {self.env} blue-green switch'"
+                f"  • Switch traffic to existing {inactive_color} instances → use 'ce --env {self.env} blue-green switch {inactive_color}'"
             )
             print(f"  • Roll back to {inactive_color} → use 'ce --env {self.env} blue-green rollback'")
             print(f"  • Deploy fresh instances → run 'ce --env {self.env} blue-green cleanup' first, then deploy")
