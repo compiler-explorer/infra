@@ -575,7 +575,7 @@ Both blue and green AArch64 ASGs monitor the **same SQS queue**:
 
 3. **Post-Deployment** (green active):
    - Blue ASG: Keeps processing the shared queue until it is scaled down
-   - Green ASG: Handles all executions once it is
+   - Green ASG: Handles all executions once blue is scaled down
 
 **Advantages:**
 - **Seamless Transitions**: No execution queue disruption during deployments
