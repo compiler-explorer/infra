@@ -324,6 +324,34 @@ compilers:
               compression: xz
               dir: avr/arduino-{{name}}
               untar_dir: arduino-{{name}}
+              # The IDE compiles the Arduino core into every sketch; prebuild it per board so CE can link sketches.
+              # Flags follow hardware/arduino/avr/platform.txt, but without LTO, which would need the sketch to be
+              # linked with LTO too, and without -g, which would record the staging path and so break verification.
+              after_stage_script:
+                - cd arduino-{{name}}
+                - |
+                  build_core() {
+                    local variant=$2 mcu=$3 define=$4 out=ce-core/$1 src
+                    local core=hardware/arduino/avr/cores/arduino bin=hardware/tools/avr/bin
+                    local flags=(-c -Os -w -ffunction-sections -fdata-sections "-mmcu=$mcu" -DF_CPU=16000000L
+                      -DARDUINO=10809 "-DARDUINO_$define" -DARDUINO_ARCH_AVR "-I$core"
+                      "-Ihardware/arduino/avr/variants/$variant")
+                    mkdir -p "$out"
+                    for src in "$core"/*.c; do
+                      "$bin/avr-gcc" "${flags[@]}" -std=gnu11 "$src" -o "$out/${src##*/}.o"
+                    done
+                    for src in "$core"/*.cpp; do
+                      "$bin/avr-g++" "${flags[@]}" -std=gnu++11 -fpermissive -fno-exceptions -fno-threadsafe-statics \
+                        "$src" -o "$out/${src##*/}.o"
+                    done
+                    for src in "$core"/*.S; do
+                      "$bin/avr-gcc" "${flags[@]}" -x assembler-with-cpp "$src" -o "$out/${src##*/}.o"
+                    done
+                    "$bin/avr-ar" rcsD "$out/libcore.a" "$out"/*.o
+                    rm "$out"/*.o
+                  }
+                - build_core uno standard atmega328p AVR_UNO
+                - build_core mega mega atmega2560 AVR_MEGA2560
               url: http://downloads.arduino.cc/arduino-{{name}}-linux64.tar.xz
               targets:
                 - 1.8.9
