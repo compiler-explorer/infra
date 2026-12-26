@@ -280,6 +280,13 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - `crontab.admin` uses it to start the nightly workflows on time, since GitHub's `schedule` trigger fires hours late (#2859)
   - Example: `ce workflows dispatch infra consolidate.yml`
 
+- **`ce workflows report-failures`** - Post to Discord any runs started by our bots that failed in the last day
+  - `crontab.admin` runs it daily, because GitHub tells nobody when a bot's run fails; it posts nothing if nothing failed
+  - Use `--dry-run` to print the message instead
+
+Jobs that run directly from the admin crontabs go through `bin/cron_job`, which posts to the same Discord channel if one
+fails and saves its output in `~/cron-logs` on the admin node (`/root/cron-logs` for root's jobs).
+
 - **`ce workflows list`** - List available workflows across repositories
 
 The admin node's GitHub Actions runner takes one job at a time, so a dispatched discovery

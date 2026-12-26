@@ -36,7 +36,6 @@ apt -y install \
   binutils \
   bubblewrap \
   bzip2 \
-  cronic \
   ec2-instance-connect \
   fish \
   gcc \
