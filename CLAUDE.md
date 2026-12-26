@@ -240,7 +240,7 @@ The admin instance runs fish as its default shell, so `ce` is not in its path. U
 bin/ce admin exec /home/ubuntu/infra/bin/ce conan restart
 ```
 
-`ce admin run '<command>'` does the same without ssh, and logs the command and its output. An AI agent must have a maintainer's OK for the exact command each time, and name them with `--approved-by` and say why with `--reason`; read `docs/admin_run.md` first.
+`ce admin run '<command>'` does the same without ssh, and logs the command and its output. An AI agent's command waits until a maintainer presses Approve on Discord; read `docs/admin_run.md` first.
 
 Compiler installs on the admin node need sudo (`sudo ./bin/ce_install install ...`); see `docs/installing_compilers.md`.
 

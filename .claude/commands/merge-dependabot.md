@@ -132,9 +132,9 @@ in the report.
 
 Then check what we'd ship against that:
 
-- **Python wheels**: `scripts/build_lambda_deterministic.py` installs with `uv pip install` for the host, with no
-  `--python-platform`. Any dependency with a compiled extension (charset-normalizer ships mypyc wheels, for one)
-  gets a wheel picked for this machine's glibc, not the lambda's. List what landed in the package and its tags:
+- **Python wheels**: `scripts/build_lambda_deterministic.py` asks for x86_64 `manylinux2014` wheels, which suit the
+  lambdas. A dependency with a compiled extension (charset-normalizer ships mypyc wheels, for one) still needs a
+  check. List what landed in the package and its tags:
 
   ```bash
   unzip -l .dist/lambda-package.zip | grep -E '\.so'

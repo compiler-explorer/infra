@@ -26,9 +26,11 @@ jobs:
       - name: Set up environment
         run: make ce
       - name: Run CEFS garbage collection
+        env:
+          MIN_AGE: ${{ inputs.min-age || '2d' }}
         run: >-
           sudo bin/ce_install cefs gc
           --force
           --cleanup-bak
-          --min-age ${{ github.event.inputs.min-age || '2d' }}
+          --min-age "$MIN_AGE"
           ${{ github.event.inputs.include-broken == 'true' && '--include-broken' || '' }}

@@ -122,20 +122,18 @@ class GitHubInstallable(Installable):
             _git("checkout", "--detach")
 
         # List and remove all local branches
-        for existing_branch in [
-            existing_branch.removeprefix("refs/heads/").removeprefix("refs/remotes/")
-            for existing_branch in _git("rev-parse", "--symbolic-full-name", "--branches").splitlines(keepends=False)
-            if existing_branch
-        ]:
+        for existing_branch in _git("for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").splitlines():
             _git("branch", "--delete", "--force", existing_branch)
 
         _git("clean", "-ffdx")
         _git("reset", "--hard", "HEAD")
 
         to_checkout = branch or self._find_remote_branch(dest)
-        if _git("branch", "--list", f"origin/{to_checkout}").strip():
-            to_checkout = f"origin/{to_checkout}"
-        _git("checkout", to_checkout)
+        if self.nightly_like:
+            # Name the remote branch in full, as a tag of the same name would otherwise be checked out instead.
+            _git("checkout", "-B", to_checkout, f"refs/remotes/origin/{to_checkout}")
+        else:
+            _git("checkout", to_checkout)
 
         _git("submodule", "sync")
         _git("submodule", "update", "--init", *self._update_args())

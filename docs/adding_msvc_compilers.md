@@ -56,7 +56,8 @@ Once unpacked, sync the smb server with `ce smb sync`. This will take a few minu
 ### The EDG frontend
 
 The run also uploads `opt-nonfree/msvc-edg/COMPILER.zip`: `cpfe.dll`, the EDG frontend that `cl.exe /BE` checks
-code with, and `1033/cpfeui.dll`, its message text. Visual Studio ships them with the IDE rather than the toolset.
+code with, and `1033/cpfeui.dll`, its message text. Visual Studio ships them with the IDE rather than the toolset,
+and the Build Tools installer leaves them out, so the script downloads them using the URLs in the installer's catalog.
 They only parse, so every MSVC on the site shares one copy: CE's `vcpp` and `vc` groups put it on `PATH` with
 `extraPath` in `c++.amazonwin.properties` and `c.amazonwin.properties`, and `vcpp_x86` and `vcpp_x64` repeat it in
 their own `extraPath`.
