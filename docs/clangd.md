@@ -18,9 +18,9 @@ Two rules come before everything else:
 | AppArmor | nsjail can run only clangd. clangd can run nothing, make no sockets, namespaces or mounts, and write only to the jail's `/tmp` | `init/clangd/nsjail.apparmor` |
 | systemd | Own user, no capabilities, read-only filesystem, system-call filter, a memory limit on the whole | `init/clangd/ce-clangd.service` |
 | Firewall | The service can answer connections but not open any, so code can't be sent elsewhere | `init/clangd/nftables.conf` |
-| Kernel settings | No ptrace, io_uring, unprivileged BPF or core dumps | `init/clangd/sysctl.conf` |
-| AWS | The role can only run the Session Manager agent. No SSH, no key | `terraform/clangd.tf` |
-| Network | Own subnets with no route to the internet and no public addresses. In: only the load balancer. Out: only EFS, Session Manager and one S3 prefix | `terraform/clangd-network.tf` |
+| Kernel settings | The same as on compile nodes, and no ptrace | `init/clangd/sysctl.conf` |
+| AWS | The hosts have no role, so there are no credentials to steal | `terraform/clangd.tf` |
+| Network | Own subnets with no route to the internet and no public addresses. In: only the load balancer, and SSH from the admin node. Out: only EFS and one S3 prefix | `terraform/clangd-network.tf` |
 
 `check-host.sh` checks the machine and `start.sh` checks a real jail before every start. If any protection is missing
 the service does not start, so the load balancer sends it nobody.
@@ -34,10 +34,9 @@ instead of `++`, because that is how S3 reads the address the hosts ask for. If 
 warning and the hosts keep the previous list. A rollback leaves the list alone: the newer one still works. `ce clangd
 publish-catalogue` writes it by hand, for any release with `--version`.
 
-Session Manager works through private endpoints, which only exist while one of the two image settings is filled in. They
-have no private DNS, because that would change how every other machine in the VPC reaches AWS. The hosts get the names of
-the endpoints through their user data instead. The endpoints are in one availability zone: if it fails, clangd keeps
-working but nobody can log in to a host.
+Logging in works as on compile nodes: over SSH, from the admin node. Unlike those, the hosts send nothing to Papertrail or
+Grafana, which they can't reach without a public address. Logs and metrics are only on the host, and are gone when it is
+replaced.
 
 ## What is left
 
@@ -51,7 +50,7 @@ working but nobody can log in to a host.
 2. Push the branch: the build clones it.
 3. `make packer-clangd RELEASE=/path/to/ce-clangd-x.y.z.tar.gz EXTRA_ARGS="-var BRANCH=my-branch"`
 4. Before the first host starts, run `ce clangd publish-catalogue` once. A host without a list does not start.
-5. Use the image as in steps 4 to 6 of "Upgrading clangd". While both image settings are empty there are no instances.
+5. Use the image as in steps 4 to 6 of "Upgrading clangd".
 
 There is no way to update a running host. Kernel and package updates, releases and changes to `init/clangd` all need a
 new image.
@@ -70,9 +69,9 @@ together with its clangd, and installing a new clang on EFS changes nothing here
    `npm run build && CLANGD=/opt/compiler-explorer/clang-<version>/bin/clangd npx vitest run`
 3. Change the `CLANGD` line and build an image.
 4. Put the image in `clangd_test_image_id` in `terraform/clangd.tf` and apply. That starts one host on its own that the
-   load balancer never sends users to. Check it, including that Session Manager works, that `ce-clangd-catalogue` gets the
+   load balancer never sends users to. Check it, including that SSH from the admin node works, that `ce-clangd-catalogue` gets the
    list and that `curl -m 5 https://godbolt.org` fails. Then empty the setting again.
-5. Put the image in `clangd_image_id` in `terraform/clangd.tf` and apply. New hosts now use it. Running hosts
+5. Put the image in `clangd_image_id` in `terraform/lc.tf` and apply. New hosts now use it. Running hosts
    stay as they are.
 6. Replace the running hosts one at a time, with a pause after each:
 
@@ -89,7 +88,9 @@ is missing does not start.
 
 ## Looking at a host
 
-    aws ssm start-session --target INSTANCE_ID
+From the admin node:
+
+    ssh ubuntu@PRIVATE_IP
     sudo journalctl -u ce-clangd -u ce-clangd-catalogue
     curl -s localhost:10261
 

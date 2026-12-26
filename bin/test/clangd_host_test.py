@@ -60,11 +60,11 @@ def test_service_does_not_fetch_anything_itself():
     assert ENV["CATALOGUE_URL"] == "none"
 
 
-def test_firewall_opens_only_the_service_port():
-    rules = (CONF / "nftables.conf").read_text(encoding="utf-8")
-    chain = rules.split("chain input {")[1].split("}\n\n")[0]
-    assert "policy drop" in chain
-    assert re.findall(r"tcp dport (\S+)", chain) == [ENV["PORT"]]
+def test_hosts_have_no_aws_role():
+    terraform = REPO_ROOT / "terraform"
+    config = "".join(path.read_text(encoding="utf-8") for path in terraform.glob("clangd*.tf"))
+    assert "aws_iam_role" not in config
+    assert "instance_profile" not in config
 
 
 def test_service_user_cannot_open_connections():

@@ -38,7 +38,7 @@ apt-get -y install \
     zlib1g
 ln -sf /usr/include/locale.h /usr/include/xlocale.h
 
-BUILD_PACKAGES=(bison flex g++ gcc git libnl-route-3-dev libprotobuf-dev make pkg-config protobuf-compiler)
+BUILD_PACKAGES=(bison flex g++ gcc git libnl-route-3-dev libprotobuf-dev make pkg-config protobuf-compiler unzip)
 apt-mark showmanual >/tmp/manual-before
 apt-get -y install "${BUILD_PACKAGES[@]}"
 git clone --branch ce https://github.com/compiler-explorer/nsjail.git /tmp/nsjail
@@ -47,6 +47,12 @@ git -C /tmp/nsjail submodule update --init --recursive
 make -C /tmp/nsjail "-j$(nproc)"
 install -o root -g root -m 755 /tmp/nsjail/nsjail /usr/local/bin/nsjail
 rm -rf /tmp/nsjail
+if [[ "${SKIP_ADMIN_KEY:-}" != 1 ]]; then
+    curl -sSfL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscliv2.zip
+    unzip -q /tmp/awscliv2.zip -d /tmp/awscli
+    /tmp/awscli/aws/dist/aws s3 cp s3://compiler-explorer/authorized_keys/admin.key - >>/home/ubuntu/.ssh/authorized_keys
+    rm -rf /tmp/awscli /tmp/awscliv2.zip
+fi
 comm -13 <(sort /tmp/manual-before) <(apt-mark showmanual | sort) | xargs --no-run-if-empty apt-mark auto
 apt-get -y autoremove --purge
 rm -f /tmp/manual-before
@@ -96,6 +102,3 @@ install -o root -g root -m 644 "${CONF}/ce-clangd.env" /etc/ce-clangd.env
 install -o root -g root -m 644 "${CONF}"/ce-clangd{,-catalogue}.service "${CONF}/ce-clangd-catalogue.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable ce-clangd.service ce-clangd-catalogue.timer autofs.service
-
-systemctl disable ssh.service ssh.socket
-systemctl mask ssh.service ssh.socket

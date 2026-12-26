@@ -48,7 +48,7 @@ SystemCallArchitectures=native
 SystemCallFilter=~@clock @cpu-emulation @debug @keyring @module @obsolete @raw-io @reboot @swap bpf userfaultfd io_uring_setup io_uring_enter io_uring_register
 SystemCallErrorNumber=EPERM
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-InaccessiblePaths=/efs /root -/var/lib/amazon -/var/snap/amazon-ssm-agent
+InaccessiblePaths=/efs /root
 UMask=0077
 
 [Install]
