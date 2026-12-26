@@ -277,7 +277,7 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
 
 - **`ce workflows dispatch REPO WORKFLOW`** - Start a workflow on main as the compiler-explorer-bot GitHub App
   - Needs no gh login, only the app credentials in SSM
-  - `crontab.admin` uses it to start the nightly workflows on time, since GitHub's `schedule` trigger fires hours late (#2859)
+  - `crontab.admin` uses it to start our scheduled workflows on time, since GitHub's `schedule` trigger fires hours late (#2859)
   - Example: `ce workflows dispatch infra consolidate.yml`
 
 - **`ce workflows report-failures`** - Post to Discord any runs started by our bots that failed in the last day

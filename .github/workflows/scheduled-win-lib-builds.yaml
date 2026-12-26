@@ -1,9 +1,6 @@
 name: Scheduled Windows Library Builds
 
 on:
-  schedule:
-    # Run at 15:00 UTC daily except Sunday
-    - cron: '0 15 * * 1-6'
   workflow_dispatch:
     inputs:
       library_filter:
