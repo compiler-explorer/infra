@@ -284,7 +284,6 @@ Build-time variable expansion is available in `prebuild_script` and
 | `%stdver%` | C++ standard version |
 | `%buildos%` | Build OS (`Linux` or `Windows`) |
 | `%buildtype%` | Build configuration (Release/Debug) |
-| `%extraflags%` | Extra flags collection for this build |
 
 Writing a variable as `%name?%` makes the whole line conditional: if the value is
 empty, the line is dropped from the generated build script instead of expanding
