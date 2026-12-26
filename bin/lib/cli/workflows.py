@@ -4,12 +4,14 @@ import json
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 
 import click
 
 from lib.cli import cli
 from lib.env import Config
 from lib.github_app import dispatch_workflow, get_github_app_token
+from lib.workflow_failures import failed_bot_runs, failure_message, post_alert
 
 
 @cli.group()
@@ -51,6 +53,28 @@ def dispatch(repo: str, workflow: str):
     """
     dispatch_workflow(get_github_app_token(), repo, workflow)
     print(f"Dispatched {workflow} in {repo}")
+
+
+@workflows.command("report-failures")
+@click.option("--dry-run", is_flag=True, help="Print the message instead of posting it")
+def report_failures(dry_run: bool):
+    """Post to Discord any runs started by our bots that failed in the last day.
+
+    GitHub emails the person who started a run when it fails, but nobody hears about a bot's.
+    The admin crontab runs this daily. It posts nothing if nothing failed.
+    """
+    # Whole hours, so that each day's report starts exactly where the last one ended
+    until = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    since = until - timedelta(days=1)
+    token = get_github_app_token()
+    runs = [run for repo in ("infra", "compiler-workflows") for run in failed_bot_runs(token, repo, since, until)]
+    if not runs:
+        print("Nothing failed")
+        return
+    message = failure_message(runs)
+    print(message)
+    if not dry_run:
+        post_alert(message)
 
 
 @workflows.command("run-discovery")

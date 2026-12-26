@@ -1,0 +1,44 @@
+#!/bin/bash
+
+# Runs a shell command from cron, and prints nothing if it works. If it fails, this saves the output on this machine
+# and says so in the Discord channel that gets our AWS alerts. The output itself isn't posted, as it can hold secrets.
+# It doesn't use infra's Python environment: keeping that up to date is one of the jobs that can fail.
+
+set -uo pipefail
+
+COMMAND=$1
+LOG_DIR=${HOME}/cron-logs
+
+[[ -d ${LOG_DIR} ]] || mkdir -m 700 "${LOG_DIR}"
+find "${LOG_DIR}" -type f -mtime +30 -delete
+LOG=$(mktemp "${LOG_DIR}/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+
+bash -c "${COMMAND}" >"${LOG}" 2>&1
+STATUS=$?
+
+if [[ ${STATUS} -eq 0 ]]; then
+  rm "${LOG}"
+  exit 0
+fi
+
+MESSAGE="A cron job on $(hostname) failed with exit code ${STATUS}. Its output is there in \`${LOG}\`.
+\`\`\`
+${COMMAND}
+\`\`\`"
+
+post_to_discord() {
+  local webhook
+  webhook=$(aws ssm get-parameter --region us-east-1 --name /admin/discord_webhook_url --with-decryption \
+    --query Parameter.Value --output text) || return 1
+  # The address is a secret, so give it to curl in a file: other users can see a command's arguments.
+  jq -n --arg content "${MESSAGE}" '{username: "cron", content: $content, allowed_mentions: {parse: []}}' |
+    curl -sS --fail --max-time 30 -o /dev/null -H 'Content-Type: application/json' --data-binary @- \
+      --config <(printf 'url = "%s"\n' "${webhook}")
+}
+
+# Cron mails anything printed here.
+if ! post_to_discord; then
+  echo "Couldn't post this to Discord:"
+  echo "${MESSAGE}"
+fi
+exit "${STATUS}"
