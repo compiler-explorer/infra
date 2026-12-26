@@ -123,7 +123,9 @@ test("a request shows the whole command, pings only the agent's owner and runs n
     const [message] = aws.discord;
     assert.equal(message.url, 'https://discord.com/api/v10/channels/55/messages');
     assert.ok(message.content.includes("\n```\necho 'a  b' @everyone\necho <@2>\n```"));
-    assert.ok(message.content.startsWith("<@2>'s agent (cloud) asks to run this on the admin node. Reason: `a test`"));
+    assert.ok(
+        message.content.startsWith("❓ <@2>'s agent (cloud) asks to run this on the admin node. Reason: `a test`"),
+    );
     assert.deepEqual(message.allowed_mentions, {users: ['2']});
     assert.deepEqual(
         message.components[0].components.map(button => button.custom_id.replace(/:[\w-]{43}$/, '')),
@@ -198,6 +200,7 @@ test('approving runs exactly the command that was asked for, once', async () => 
     const update = JSON.parse(await answer(press(`approve:${id}`)));
     assert.equal(update.type, 7);
     assert.deepEqual(update.data.components, []);
+    assert.ok(update.data.content.startsWith('⏳ '));
     assert.ok(update.data.content.includes('approved by <@1>'));
     assert.deepEqual(aws.sent[0].Parameters.commands, [script('uptime')]);
     assert.deepEqual(aws.sent[0].InstanceIds, ['i-1']);
@@ -224,7 +227,7 @@ test('nothing runs if someone else presses, or on Deny, or after an hour', async
     // Not in the group, no sign-in of their own, and not in the list of Discord ids
     for (const user of ['4', '5', '6']) assert.match(await answer(press(`approve:${id}`, {user})), /can't approve/);
     assert.equal(aws.items[id].state.S, 'pending');
-    assert.match(await answer(press(`deny:${id}`)), /did not run/);
+    assert.match(await answer(press(`deny:${id}`)), /🚫.*did not run/);
     assert.match(await answer(press(`approve:${id}`)), /already decided/);
 
     const {id: old} = await ask();
@@ -262,7 +265,7 @@ test('a command that may not have started says so', async t => {
     t.mock.method(console, 'error', () => {});
     const {id} = await ask();
     aws.sendError = Object.assign(new Error('no'), {name: 'TimeoutError'});
-    assert.match(await answer(press(`approve:${id}`)), /MAY NOT HAVE STARTED \(TimeoutError\)/);
+    assert.match(await answer(press(`approve:${id}`)), /⚠️.*MAY NOT HAVE STARTED \(TimeoutError\)/);
     assert.equal(aws.items[id].state.S, 'failed');
 });
 
@@ -290,7 +293,11 @@ test('the message says how the command ended', async t => {
     assert.equal(edit.method, 'PATCH');
     assert.deepEqual(edit.components, []);
     assert.ok(edit.url.endsWith('/channels/55/messages/99'));
+    assert.ok(edit.content.startsWith('❌ '));
     assert.ok(edit.content.includes('approved by <@1>, and it FAILED (Failed, exit code 3)'));
+    aws.exitCode = 0;
+    await decide(end);
+    assert.ok(aws.discord[2].content.startsWith('✅ '));
 });
 
 test("Discord's own check gets its answer", async () => {

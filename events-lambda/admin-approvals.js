@@ -115,9 +115,10 @@ export function problemWith(command) {
 const ownerOf = agent => agent.replace(/-agent$/, '');
 const mention = (name, ids) => (ids[name] ? `<@${ids[name]}>` : `**${name}**`);
 
-export function content(item, status, ids) {
+export function content(item, mark, status, ids) {
     return (
-        `${mention(ownerOf(item.agent.S), ids)}'s agent (${item.where.S}) ${status}. Reason: \`${item.reason.S}\`\n` +
+        `${mark} ${mention(ownerOf(item.agent.S), ids)}'s agent (${item.where.S}) ${status}. ` +
+        `Reason: \`${item.reason.S}\`\n` +
         `\`\`\`\n${item.command.S}\n\`\`\``
     );
 }
@@ -158,7 +159,7 @@ export async function request({command, reason, where}, context) {
     const owner = ids[ownerOf(agent)];
     await dynamodb.send(new PutItemCommand({TableName: TABLE, Item: item}));
     const message = {
-        content: content(item, 'asks to run this on the admin node', ids),
+        content: content(item, '❓', 'asks to run this on the admin node', ids),
         allowed_mentions: {users: owner ? [owner] : []},
         components: [
             {
@@ -276,8 +277,10 @@ async function pressed(interaction, ids) {
         );
     }
 
+    let mark = '🚫';
     let status = `was refused by ${mention(approver, ids)}: this did not run`;
     if (approved) {
+        mark = '⏳';
         status = `is running this on the admin node, approved by ${mention(approver, ids)}`;
         try {
             if (digest(item.command.S) !== shown)
@@ -287,12 +290,13 @@ async function pressed(interaction, ids) {
             // eslint-disable-next-line no-console
             console.error(error);
             await update(id, {state: 'failed'});
+            mark = '⚠️';
             status = `had approval from ${mention(approver, ids)}, but this MAY NOT HAVE STARTED (${error.name})`;
         }
     }
     return reply({
         type: UPDATE_MESSAGE,
-        data: {content: content(item, status, ids), components: [], allowed_mentions: {parse: []}},
+        data: {content: content(item, mark, status, ids), components: [], allowed_mentions: {parse: []}},
     });
 }
 
@@ -313,10 +317,11 @@ async function finished({'command-id': commandId}) {
         new GetCommandInvocationCommand({CommandId: commandId, InstanceId: process.env.ADMIN_NODE}),
     );
     const {app, ids} = await discordSettings();
+    const mark = exitCode === 0 ? '✅' : '❌';
     const result = exitCode === 0 ? 'it worked' : `it FAILED (${details}, exit code ${exitCode})`;
     const status = `ran this on the admin node, approved by ${mention(item.decided_by.S, ids)}, and ${result}`;
     await callDiscord(app, 'PATCH', `/channels/${item.channel_id.S}/messages/${item.message_id.S}`, {
-        content: content(item, status, ids),
+        content: content(item, mark, status, ids),
         // Still there if the answer to the button press was too slow for Discord
         components: [],
         allowed_mentions: {parse: []},

@@ -46,9 +46,9 @@ permissions let it ask for a command, but not run one:
 2. Someone in the SSO group `admin` (see `docs/aws_sso.md`) presses one within an hour. Nobody else's press counts, and
    leaving the group ends it at once. Only the agent's owner is pinged.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
-   post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running". If Discord
-   says that the interaction failed, the command may still have started: the post says so once it ends, and pressing
-   again does nothing.
+   post says how it ended, starting with ✅ or ❌ (🚫 if someone pressed Deny). AWS doesn't promise to report every
+   ending, so a post can stay at "is running". If Discord says that the interaction failed, the command may still have
+   started: the post says so once it ends, and pressing again does nothing.
 
 A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`). It approves the command,
 not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs. Even
@@ -56,13 +56,13 @@ not the code behind it: the admin node runs whatever is on infra's `main`, both 
 exactly are refused: over 1,500 characters or 30 lines, or with anything but printable ASCII. Every request and decision
 is kept in the DynamoDB table `admin-approvals`.
 
-What an agent has to do itself:
+The button is the permission: an agent doesn't need to ask in the chat first. What it has to do itself:
 
-- Say what the command does in the chat with the maintainer, as well as asking on Discord.
 - A changed command, a retry, a rollback or a cleanup is a new request.
 - Name exact versions: `gh-22939`, never `latest`.
 - Never press the button for someone, through their browser or otherwise.
-- The `adhoc-command` workflows, which run commands on CI runners, need a maintainer's yes too. Their logs are public.
+- The `adhoc-command` workflows, which run commands on CI runners, have no button, so they do need a maintainer's yes in
+  the chat. Their logs are public.
 - For prod routers use `ce --env prod ce-router refresh --skip-confirmation`, never `ce-router restart`.
 - Don't run discovery for prod or winprod. `--promote-discovery` copies the one already tested on staging or winstaging.
 - For Terraform, merge the change first, run `ce terraform plan`, and show the maintainer the whole plan before asking
