@@ -26,7 +26,8 @@ ALB (godbolt.org)
     ├── /staging* rule → Staging-Blue OR Staging-Green (switchable)
     ├── /gpu* rule → GPU-Blue OR GPU-Green (switchable)
     ├── /win* rules → Win-Blue OR Win-Green (switchable)
-    └── /aarch64* rules → AArch64-Blue OR AArch64-Green (switchable)
+    ├── /aarch64* rules → AArch64-Blue OR AArch64-Green (switchable)
+    └── /profile* rules → Profile-Blue OR Profile-Green (switchable)
 ```
 
 ### Terraform Module Structure
@@ -41,7 +42,7 @@ The blue-green infrastructure is defined using a reusable Terraform module:
 module "beta_blue_green" {
   source = "./modules/blue_green"
   environment = "beta"
-  asg_max_size = 4
+  asg_max_size = 10
   # ... environment-specific config
 }
 
@@ -51,7 +52,7 @@ module "prod_blue_green" {
   environment = "prod"
   asg_max_size = 40
   use_mixed_instances_policy = true
-  enable_autoscaling_policy = true
+  enable_autoscaling_policy = !var.prod_queue_scaling  # Queue-based policies replace CPU scaling
   # ... production-specific config
 }
 
@@ -67,7 +68,7 @@ module "staging_blue_green" {
 module "gpu_blue_green" {
   source = "./modules/blue_green"
   environment = "gpu"
-  asg_max_size = 8
+  asg_max_size = 4
   use_mixed_instances_policy = true
   enable_autoscaling_policy = true
   # ... GPU-specific config with g4dn instances
@@ -87,8 +88,8 @@ module "winprod_blue_green" {
 module "aarch64prod_blue_green" {
   source = "./modules/blue_green"
   environment = "aarch64prod"
-  enable_sqs_autoscaling = true
-  # ... AArch64-specific config with SQS scaling
+  enable_autoscaling_policy = false  # SQS-based policies are separate resources in aarch64-blue-green.tf
+  # ... AArch64-specific config
 }
 ```
 
@@ -103,7 +104,10 @@ For each environment using blue-green:
 3. **SSM Parameters**: Track active color and target group ARN
    - `/compiler-explorer/{env}/active-color`
    - `/compiler-explorer/{env}/active-target-group-arn`
-4. **Auto-scaling Policies** (where applicable): CPU-based or SQS-based scaling
+4. **Two SQS Queues** for compilation requests, one per color (see
+   [colored-queues-implementation.md](colored-queues-implementation.md))
+5. **Auto-scaling Policies** (where applicable): CPU-based scaling. SQS-based policies are defined next to the module
+   call, in each environment's own Terraform file
 
 ## Deployment Process
 
@@ -111,7 +115,7 @@ For each environment using blue-green:
 
 ```bash
 # Check current status (available for all environments)
-ce --env {beta|prod|staging|gpu|wintest|winstaging|winprod|aarch64staging|aarch64prod} blue-green status
+ce --env {beta|prod|staging|gpu|wintest|winstaging|winprod|aarch64staging|aarch64prod|profilestaging|profileprod} blue-green status
 
 # Deploy to inactive color
 ce --env <environment> blue-green deploy [--capacity N] [version]
@@ -143,8 +147,10 @@ ce --env <environment> blue-green validate
 4. **Health Verification**: Ensure all instances pass health checks
 5. **Compiler Registration Check**: Wait for compilers to be discovered and available
 6. **Traffic Switch**: Update ALB listener rule to point to new target group
-7. **Cleanup**: Reset min sizes and restore ASG settings
-8. **Completion**: New version serving traffic, old version available for rollback
+7. **Compiler Routing Update**: Update the environment's rows in the compiler routing table
+8. **Router Cache Clear**: Clear the CE Router caches, so requests go to the new color's queue
+9. **Cleanup**: Reset min sizes and restore ASG settings
+10. **Completion**: New version serving traffic, old version available for rollback
 
 ### Switch Mechanism
 
@@ -180,7 +186,7 @@ Added in response to issue #1783, the deployment process now includes a compiler
 
 **Step 3.5: Compiler Registration Check**
 - Verifies that instances have completed compiler discovery by testing `/api/compilers` endpoint
-- Ensures at least 5 compilers are registered before proceeding (configurable threshold)
+- Ensures at least 5 compilers are registered before proceeding (none for the execution-only environments, which have no compilers)
 - Prevents traffic switching to instances that aren't ready to handle compilation requests
 - Can be skipped with `--skip-compiler-check` flag if needed
 - Configurable timeout with `--compiler-timeout` (default: 600 seconds)
@@ -227,7 +233,7 @@ The system warns users when deploying to ASGs with existing instances:
 This means you'll be switching to existing instances rather than deploying fresh ones.
 
 If you want to:
-  • Switch traffic to existing green instances → use 'ce --env beta blue-green switch'
+  • Switch traffic to existing green instances → use 'ce --env beta blue-green switch green'
   • Roll back to green → use 'ce --env beta blue-green rollback'
   • Deploy fresh instances → run 'ce --env beta blue-green cleanup' first, then deploy
 ```
@@ -269,13 +275,13 @@ Inactive Color: green
 ASG Status:
   blue (ACTIVE):
     ASG Name: beta-blue
-    Desired/Min/Max: 1/0/4
+    Desired/Min/Max: 1/1/10
     ASG Health: 1/1 healthy
     Target Group: 1/1 healthy ✅
     HTTP Health: skipped (not running on admin node) ℹ️
   green:
     ASG Name: beta-green
-    Desired/Min/Max: 0/0/4
+    Desired/Min/Max: 0/0/10
     ASG Health: 0/0 healthy
     Target Group: 0/0 healthy ❓
     HTTP Health: 0/0 healthy ⚪
@@ -287,17 +293,20 @@ Production deployments require compiler discovery files for safety. The blue-gre
 
 ### Interactive Production Deployments
 
-When deploying to production without an existing discovery file, users are presented with options:
+When deploying to prod or winprod without an existing discovery file, users are presented with options. Discovery can
+be copied from the environments in `discovery_sources` (`bin/lib/env.py`): staging, then beta, for prod, and winstaging
+for winprod.
 
 ```bash
-⚠️  WARNING: Compiler discovery has not run for prod/gh-123
-For production deployments, we can copy discovery from staging if available.
+Staging discovery IS available for this version.
 Options:
   1. Copy discovery from staging (recommended)
-  2. Continue without discovery (risky)
+  2. Continue without discovery
   3. Cancel deployment
 Choose option (1/2/3):
 ```
+
+If no source has discovery for that version, the only options are to continue without it or to cancel.
 
 ### Skip Confirmation Restrictions
 
@@ -317,7 +326,7 @@ that version either, the deployment is cancelled under `--skip-confirmation`, an
 ### Discovery Copy Process
 
 When option 1 is selected, the system:
-1. Attempts to copy discovery from `staging` to `prod` for the specified version
+1. Attempts to copy discovery from the source environment for the specified version
 2. Retries the discovery check after successful copy
 3. **Fails the deployment** if the copy operation encounters errors (permissions, network, etc.)
 4. Continues with deployment if copy succeeds
@@ -345,6 +354,8 @@ Blue-green deployment is now **fully implemented and operational** for all major
   - wintest, winstaging, winprod
 - **AArch64 Environments**: Custom SQS queue-based auto-scaling
   - aarch64staging, aarch64prod
+- **Profile Environments**: Benchmark execution hosts, SQS queue-based auto-scaling
+  - profilestaging, profileprod
 
 ## Migration Considerations
 
@@ -387,12 +398,13 @@ New blue-green infrastructure files have been created:
 - `gpu-blue-green.tf` - GPU environment with mixed instances and auto-scaling
 - `windows-blue-green.tf` - Windows environments (wintest, winstaging, winprod)
 - `aarch64-blue-green.tf` - AArch64 environments with custom SQS-based scaling
+- `profile-blue-green.tf` - Profile environments with custom SQS-based scaling (see [profile_execution.md](profile_execution.md))
 
 ### Environment-Specific Features
 
 **GPU Environment**:
 - Mixed instances policy (g4dn.xlarge, g4dn.2xlarge)
-- CPU-based auto-scaling (50% target)
+- CPU-based auto-scaling (target set by `autoscaling_target_cpu` in `gpu-blue-green.tf`)
 - On-demand base capacity of 1 instance
 
 **Windows Environments**:

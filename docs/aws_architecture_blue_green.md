@@ -29,6 +29,7 @@ graph TB
             GPURule["'/gpu*' -> GPU TG"]
             WinRule["'/win*' -> Win TGs"]
             AArch64Rule["'/aarch64*' -> AArch64 TGs"]
+            ProfileRule["'/profile*' -> Profile TGs"]
         end
     end
 
@@ -39,8 +40,8 @@ graph TB
         end
 
         subgraph "Beta ASGs"
-            ASGBetaBlue[ASG: beta-blue<br/>Min: 0, Max: 4<br/>Launch Template: beta]
-            ASGBetaGreen[ASG: beta-green<br/>Min: 0, Max: 4<br/>Launch Template: beta]
+            ASGBetaBlue[ASG: beta-blue<br/>Launch Template: beta]
+            ASGBetaGreen[ASG: beta-green<br/>Launch Template: beta]
         end
 
         subgraph "Beta EC2 Instances"
@@ -97,11 +98,17 @@ graph TB
             TGAArchGreen[Target Groups: Aarch64staging/prod-Green<br/>Port 80]
         end
 
+        subgraph "Profile Target Groups"
+            TGProfileBlue[Target Groups: Profilestaging/prod-Blue<br/>Port 80]
+            TGProfileGreen[Target Groups: Profilestaging/prod-Green<br/>Port 80]
+        end
+
         subgraph "Blue-Green ASGs"
             ASGStagingBG[ASGs: staging-blue/green<br/>Blue-Green Deploy]
             ASGGpuBG[ASGs: gpu-blue/green<br/>Blue-Green Deploy]
             ASGWinBG[ASGs: win*-blue/green<br/>Blue-Green Deploy]
             ASGAArchBG[ASGs: aarch64*-blue/green<br/>Blue-Green Deploy]
+            ASGProfileBG[ASGs: profile*-blue/green<br/>Blue-Green Deploy]
         end
     end
 
@@ -112,6 +119,7 @@ graph TB
         ModuleGpuBG[module gpu_blue_green<br/>source = ./modules/blue_green]
         ModuleWinBG[modules wintest/staging/prod_blue_green<br/>source = ./modules/blue_green]
         ModuleAArchBG[modules aarch64staging/prod_blue_green<br/>source = ./modules/blue_green]
+        ModuleProfileBG[modules profilestaging/prod_blue_green<br/>source = ./modules/blue_green]
     end
 
     subgraph "Storage"
@@ -161,6 +169,7 @@ graph TB
     HTTPS --> GPURule
     HTTPS --> WinRule
     HTTPS --> AArch64Rule
+    HTTPS --> ProfileRule
 
     StagingRule -.->|Active| TGStagingBlue
     StagingRule -.->|Inactive| TGStagingGreen
@@ -170,6 +179,8 @@ graph TB
     WinRule -.->|Inactive| TGWinGreen
     AArch64Rule -.->|Active| TGAArchBlue
     AArch64Rule -.->|Inactive| TGAArchGreen
+    ProfileRule -.->|Active| TGProfileBlue
+    ProfileRule -.->|Inactive| TGProfileGreen
 
     TGStagingBlue --> ASGStagingBG
     TGStagingGreen --> ASGStagingBG
@@ -179,6 +190,8 @@ graph TB
     TGWinGreen --> ASGWinBG
     TGAArchBlue --> ASGAArchBG
     TGAArchGreen --> ASGAArchBG
+    TGProfileBlue --> ASGProfileBG
+    TGProfileGreen --> ASGProfileBG
 
     %% Terraform modules manage the blue-green infrastructure
     %% (No connection lines shown to reduce clutter - resources are already displayed above)
@@ -219,9 +232,9 @@ module "beta_blue_green" {
 
   environment               = "beta"
   vpc_id                    = module.ce_network.vpc.id
-  launch_template_id        = aws_launch_template.CompilerExplorer-beta.id
+  launch_template_id        = aws_launch_template.ce["beta"].id
   subnets                   = local.subnets
-  asg_max_size              = 4
+  asg_max_size              = 10
   initial_desired_capacity  = 0
   initial_active_color      = "blue"
 }
@@ -262,6 +275,9 @@ The `./modules/blue_green` module creates:
    }
    ```
 
+4. **Two SQS Queues** for compilation requests, `{environment}-compilation-queue-{color}.fifo`
+   (see [colored-queues-implementation.md](colored-queues-implementation.md))
+
 ### ALB Listener Rule Configuration
 
 The beta listener rule was updated to reference the blue-green target groups:
@@ -274,7 +290,7 @@ resource "aws_alb_listener_rule" "compiler-explorer-alb-listen-https-beta" {
     ignore_changes = [action]
   }
 
-  priority = 1
+  priority = 101
   action {
     type = "forward"
     # This target group ARN is managed by blue-green deployment process
@@ -299,10 +315,10 @@ Beta Status:
 
 ASG Status:
   blue (ACTIVE):
-    Desired/Min/Max: 1/0/4
+    Desired/Min/Max: 1/1/10
     Target Group: 1/1 healthy ✅
   green:
-    Desired/Min/Max: 0/0/4
+    Desired/Min/Max: 0/0/10
     Target Group: 0/0 healthy ❓
 
 ALB Rule: /beta* -> Beta-Blue TG
@@ -314,12 +330,16 @@ Step 0: Protecting blue ASG (MinSize=1, MaxSize=1)
 Step 1: Scaling up green ASG to 1 instance
 Step 2: Waiting for green instances to be healthy
 Step 3: Verifying HTTP health checks
+Step 3.5: Checking compiler registration
 ```
 
 ### State 3: Traffic Switch
 ```
 Step 4: Switching /beta* rule -> Beta-Green TG
-Step 5: Resetting green ASG MinSize to 0
+Step 5: Resetting green ASG MinSize to the environment's minimum (at least 1)
+Step 6: Updating the compiler routing table
+Step 6.5: Clearing the router cache
+Step 7: Restoring blue ASG's MinSize and MaxSize
 
 Result:
   ALB Rule: /beta* -> Beta-Green TG (atomic switch)
@@ -335,10 +355,10 @@ Beta Status:
 
 ASG Status:
   blue:
-    Desired/Min/Max: 1/0/4
+    Desired/Min/Max: 1/1/10
     Target Group: 1/1 healthy 🟡 (standby)
   green (ACTIVE):
-    Desired/Min/Max: 1/0/4
+    Desired/Min/Max: 1/1/10
     Target Group: 1/1 healthy ✅
 ```
 
@@ -367,9 +387,9 @@ The implementation replaced the old single beta ASG:
 ### Command Overview
 ```bash
 # Commands work for all blue-green environments
-ce --env {beta|prod|staging|gpu|wintest|winstaging|winprod|aarch64staging|aarch64prod} blue-green status     # Check current state
+ce --env {beta|prod|staging|gpu|wintest|winstaging|winprod|aarch64staging|aarch64prod|profilestaging|profileprod} blue-green status     # Check current state
 ce --env <environment> blue-green deploy     # Deploy to inactive color
-ce --env <environment> blue-green switch     # Manual color switch
+ce --env <environment> blue-green switch {blue|green}  # Manual color switch
 ce --env <environment> blue-green rollback   # Revert to previous color
 ce --env <environment> blue-green cleanup    # Scale down inactive ASG
 ce --env <environment> blue-green shutdown   # Scale down active ASG
@@ -396,7 +416,7 @@ Production blue-green has been implemented with:
 - `prod-blue-green.tf` using the same module with production-specific settings
 - Default ALB listener actions updated to switch between blue/green target groups
 - Mixed instances policy for cost optimization
-- Auto-scaling enabled with CPU target of 50%
+- Auto-scaling on compilation queue depth and slot utilisation
 
 ### All Environments Now Implemented
 Blue-green deployment is now available for all major environments via these Terraform files:
@@ -404,6 +424,7 @@ Blue-green deployment is now available for all major environments via these Terr
 - `gpu-blue-green.tf`
 - `windows-blue-green.tf`
 - `aarch64-blue-green.tf`
+- `profile-blue-green.tf`
 
 Each uses the reusable blue-green module:
 ```hcl

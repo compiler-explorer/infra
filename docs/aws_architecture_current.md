@@ -29,11 +29,12 @@ graph TB
             GPURule["'/gpu*' - GPU TG"]
             WinRule["'/win*' - Win TGs"]
             AArch64Rule["'/aarch64*' - AArch64 TGs"]
+            ProfileRule["'/profile*' - Profile TGs"]
 
-            CompileRule["'/*/api/compiler/*/compile*' - CE Router TGs"]
-            CMakeRule["'/*/api/compiler/*/cmake*' - CE Router TGs"]
-            BuildRule["'/*/api/compiler/*/build/*' - CE Router TGs"]
-            JobRule["'/*/api/job/*' - CE Router TGs"]
+            CompileRule["'/api/compiler/*/compile' - CE Router TGs"]
+            CMakeRule["'/api/compiler/*/cmake' - CE Router TGs"]
+            BuildRule["'/api/compiler/*/build/*' - CE Router TGs"]
+            JobRule["'/api/job/*' - CE Router TGs"]
         end
     end
 
@@ -50,7 +51,8 @@ graph TB
         TGWinGreen[TG: Win-Green<br/>Port 80]
         TGAArchBlue[TG: AArch64-Blue<br/>Port 80]
         TGAArchGreen[TG: AArch64-Green<br/>Port 80]
-        TGConan[TG: Conan<br/>Port 1080]
+        TGProfileBlue[TG: Profile-Blue<br/>Port 80]
+        TGProfileGreen[TG: Profile-Green<br/>Port 80]
 
         TGCERouterProd[TG: CE Router Prod<br/>Port 80]
         TGCERouterBeta[TG: CE Router Beta<br/>Port 80]
@@ -60,18 +62,20 @@ graph TB
     subgraph "Auto Scaling Groups"
         ASGProdBlue[ASG: prod-blue<br/>Min: 0, Max: 40<br/>Spot Instances]
         ASGProdGreen[ASG: prod-green<br/>Min: 0, Max: 40<br/>Spot Instances]
-        ASGBetaBlue[ASG: beta-blue<br/>Min: 0, Max: 4]
-        ASGBetaGreen[ASG: beta-green<br/>Min: 0, Max: 4]
+        ASGBetaBlue[ASG: beta-blue]
+        ASGBetaGreen[ASG: beta-green]
         ASGStagingBlue[ASG: staging-blue<br/>Min: 0, Max: 4]
         ASGStagingGreen[ASG: staging-green<br/>Min: 0, Max: 4]
-        ASGGpuBlue[ASG: gpu-blue<br/>Min: 0, Max: 8<br/>GPU Instances]
-        ASGGpuGreen[ASG: gpu-green<br/>Min: 0, Max: 8<br/>GPU Instances]
-        ASGWinBlue[ASG: win-blue<br/>Windows Instances]
-        ASGWinGreen[ASG: win-green<br/>Windows Instances]
-        ASGAArchBlue[ASG: aarch64-blue<br/>ARM Instances]
-        ASGAArchGreen[ASG: aarch64-green<br/>ARM Instances]
+        ASGGpuBlue[ASG: gpu-blue<br/>GPU Instances]
+        ASGGpuGreen[ASG: gpu-green<br/>GPU Instances]
+        ASGWinBlue[ASG: win*-blue<br/>Windows Instances]
+        ASGWinGreen[ASG: win*-green<br/>Windows Instances]
+        ASGAArchBlue[ASG: aarch64*-blue<br/>ARM Instances]
+        ASGAArchGreen[ASG: aarch64*-green<br/>ARM Instances]
+        ASGProfileBlue[ASG: profile*-blue<br/>Benchmark Hosts]
+        ASGProfileGreen[ASG: profile*-green<br/>Benchmark Hosts]
 
-        ASGCERouterProd[ASG: ce-router-prod<br/>Min: 1, Max: 20]
+        ASGCERouterProd[ASG: ce-router-prod]
         ASGCERouterBeta[ASG: ce-router-beta<br/>Min: 1, Max: 10]
         ASGCERouterStaging[ASG: ce-router-staging<br/>Min: 1, Max: 10]
     end
@@ -83,9 +87,10 @@ graph TB
         EC2Gpu[EC2 Instances<br/>g4dn.xlarge]
         EC2Win[EC2 Instances<br/>Windows]
         EC2AArch[EC2 Instances<br/>ARM/Graviton]
+        EC2Profile[EC2 Instances<br/>c8i.xlarge]
         ConanNode[Conan Node<br/>Static Instance]
 
-        EC2CERouter[CE Router Instances<br/>Node.js<br/>t4g/m7g instances]
+        EC2CERouter[CE Router Instances<br/>Node.js<br/>t4g instances]
     end
 
     subgraph "Storage & Messaging"
@@ -94,10 +99,11 @@ graph TB
         S3Static[S3: compiler-explorer]
 
         DDBRouting[DynamoDB: CompilerRouting<br/>Environment-specific routing decisions]
-        SQSProd[SQS: prod-compilation-queue.fifo<br/>Compilation requests]
-        SQSBeta[SQS: beta-compilation-queue.fifo<br/>Compilation requests]
-        SQSStaging[SQS: staging-compilation-queue.fifo<br/>Compilation requests]
-        WSGateway[API Gateway: WebSocket<br/>events.godbolt.org<br/>Result delivery]
+        SQSProd[SQS: prod-compilation-queue-blue/green.fifo<br/>Compilation requests]
+        SQSBeta[SQS: beta-compilation-queue-blue/green.fifo<br/>Compilation requests]
+        SQSStaging[SQS: staging-compilation-queue-blue/green.fifo<br/>Compilation requests]
+        SQSRemote[SQS: win*/gpu-compilation-queue-blue/green.fifo<br/>Compilation requests]
+        WSGateway[API Gateway: WebSocket<br/>events.compiler-explorer.com<br/>Result delivery]
     end
 
     %% Connections
@@ -115,6 +121,7 @@ graph TB
     HTTPS --> GPURule
     HTTPS --> WinRule
     HTTPS --> AArch64Rule
+    HTTPS --> ProfileRule
     HTTPS --> CompileRule
     HTTPS --> CMakeRule
 
@@ -130,6 +137,8 @@ graph TB
     WinRule -.->|Switchable| TGWinGreen
     AArch64Rule -.->|Switchable| TGAArchBlue
     AArch64Rule -.->|Switchable| TGAArchGreen
+    ProfileRule -.->|Switchable| TGProfileBlue
+    ProfileRule -.->|Switchable| TGProfileGreen
 
     %% CE Router compilation endpoint routing
     CompileRule --> TGCERouterProd
@@ -161,7 +170,8 @@ graph TB
     TGWinGreen --> ASGWinGreen
     TGAArchBlue --> ASGAArchBlue
     TGAArchGreen --> ASGAArchGreen
-    TGConan --> ConanNode
+    TGProfileBlue --> ASGProfileBlue
+    TGProfileGreen --> ASGProfileGreen
 
     ASGProdBlue --> EC2Prod
     ASGProdGreen --> EC2Prod
@@ -175,6 +185,8 @@ graph TB
     ASGWinGreen --> EC2Win
     ASGAArchBlue --> EC2AArch
     ASGAArchGreen --> EC2AArch
+    ASGProfileBlue --> EC2Profile
+    ASGProfileGreen --> EC2Profile
 
     EC2Prod --> EFS
     EC2Beta --> EFS
@@ -186,15 +198,20 @@ graph TB
     EC2CERouter --> SQSProd
     EC2CERouter --> SQSBeta
     EC2CERouter --> SQSStaging
+    EC2CERouter --> SQSRemote
     EC2CERouter --> WSGateway
 
     %% Instances consume from SQS and respond via WebSocket
     EC2Prod --> SQSProd
     EC2Beta --> SQSBeta
     EC2Staging --> SQSStaging
+    EC2Win --> SQSRemote
+    EC2Gpu --> SQSRemote
     EC2Prod --> WSGateway
     EC2Beta --> WSGateway
     EC2Staging --> WSGateway
+    EC2Win --> WSGateway
+    EC2Gpu --> WSGateway
 
     ALB --> S3Logs
     CF --> S3Static
@@ -214,7 +231,7 @@ graph TB
 - **Name**: GccExplorerApp
 - **Type**: Internet-facing
 - **Listeners**:
-  - HTTP (80) → Redirect to HTTPS
+  - HTTP (80) → Forward to the production target group (CloudFront redirects viewers to HTTPS)
   - HTTPS (443) → Route based on path
 - **Health Checks**: `/healthcheck` endpoint
 - **Deregistration Delay**: 20 seconds
@@ -223,20 +240,27 @@ graph TB
 | Priority | Path Pattern | Target Group | Environment | Notes |
 |----------|-------------|--------------|-------------|-------|
 | **Compilation Endpoints** | | | | |
-| 10       | `/api/compiler/*/compile*` | CE Router | All envs | **Smart routing via CE Router** |
-| 11       | `/api/compiler/*/cmake*`   | CE Router | All envs | **Smart routing via CE Router** |
-| 11       | `/api/compiler/*/build/*`  | CE Router | All envs | **Generic build-system endpoint (same rule as cmake)** |
-| 11       | `/api/job/*`  | CE Router | All envs | **Polls for requests answered asynchronously (same rule)** |
-| 12       | `/beta/api/compiler/*/compile*` | CE Router Beta | Beta | **Beta-specific routing** |
-| 13       | `/staging/api/compiler/*/compile*` | CE Router Staging | Staging | **Staging-specific routing** |
+| 70       | `/api/compiler/*/compile` | CE Router Prod | Production | **Smart routing via CE Router** |
+| 70       | `/api/compiler/*/cmake`   | CE Router Prod | Production | **Smart routing via CE Router (same rule)** |
+| 70       | `/api/compiler/*/build/*`  | CE Router Prod | Production | **Generic build-system endpoint (same rule)** |
+| 70       | `/api/job/*`  | CE Router Prod | Production | **Polls for requests answered asynchronously (same rule)** |
+| 71       | The same four patterns under `/staging` | CE Router Staging | Staging | **Staging-specific routing** |
+| 72       | The same four patterns under `/beta` | CE Router Beta | Beta | **Beta-specific routing** |
 | **General Routing** | | | | |
 | Default  | `/*`        | Prod         | Production  | Static content, UI |
-| 1        | `/beta*`    | Beta         | Beta testing | UI, non-compilation APIs |
-| 2        | `/staging*` | Staging      | Pre-prod testing | UI, non-compilation APIs |
-| 3        | `/gpu*`     | GPU          | GPU compilers | Direct routing |
-| 6        | `/wintest*` | WinTest      | Windows test | Direct routing |
-| 7        | `/winstaging*` | WinStaging | Windows staging | Direct routing |
-| 8        | `/winprod*` | WinProd      | Windows prod | Direct routing |
+| 101      | `/beta*`    | Beta         | Beta testing | UI, non-compilation APIs |
+| 111      | `/staging*` | Staging      | Pre-prod testing | UI, non-compilation APIs |
+| 121      | `/gpu*`     | GPU          | GPU compilers | Direct routing |
+| 151      | `/wintest*` | WinTest      | Windows test | Direct routing |
+| 161      | `/winstaging*` | WinStaging | Windows staging | Direct routing |
+| 171      | `/winprod*` | WinProd      | Windows prod | Direct routing |
+| 181      | `/aarch64prod*` | AArch64Prod | ARM execution | Direct routing |
+| 191      | `/aarch64staging*` | AArch64Staging | ARM execution staging | Direct routing |
+| 211      | `/profileprod*` | ProfileProd | Benchmark execution | Direct routing |
+| 221      | `/profilestaging*` | ProfileStaging | Benchmark execution staging | Direct routing |
+
+The compilation rules are not in Terraform: `ce ce-router enable` creates them (`bin/lib/cli/ce_router.py`). The
+others are in `terraform/alb.tf`.
 
 ### Environment URLs
 
@@ -268,13 +292,13 @@ is meant to be running.
 
 ### CE Router Architecture (Compilation Endpoints)
 
-The CE Router provides intelligent routing for compilation endpoints (`/api/compiler/*/compile`, `/api/compiler/*/cmake` and `/api/compiler/*/build/*`) across all environments. It also answers `/api/job/*`: a compile sent with `Prefer: respond-async` that isn't done within its wait gets a 202 and a job, kept in `temp-storage.godbolt.org` under `jobs/<env>/` so any router can answer the polls. CloudFront forwards `Prefer` through the `ce-app` origin request policy, outside the cache key.
+The CE Router provides intelligent routing for compilation endpoints (`/api/compiler/*/compile`, `/api/compiler/*/cmake` and `/api/compiler/*/build/*`) on prod, beta and staging. It also answers `/api/job/*`: a compile sent with `Prefer: respond-async` that isn't done within its wait gets a 202 and a job, kept in `temp-storage.godbolt.org` under `jobs/<env>/` so any router can answer the polls. CloudFront forwards `Prefer` through the `ce-app` origin request policy, outside the cache key.
 
 #### CE Router Components
 - **CE Router ASGs**: Dedicated Auto Scaling Groups per environment (prod, beta, staging)
-- **Instance Types**: t4g.medium, m7g.medium (ARM-based for efficiency)
+- **Instance Types**: t4g.medium (ARM-based for efficiency)
 - **Technology Stack**: Node.js application
-- **Scaling**: CPU-based auto-scaling (1-20 instances for prod, 1-10 for beta/staging)
+- **Scaling**: CPU-based auto-scaling (limits in `terraform/ce-router.tf`)
 
 #### Hybrid Routing Strategy
 1. **Queue-Based Routing** (prod, staging, beta, winprod, winstaging, wintest, gpu):
@@ -289,7 +313,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 #### Message Flow
 1. **ALB** routes `/api/compiler/*/compile` to appropriate CE Router target group
 2. **CE Router** looks up compiler routing in DynamoDB CompilerRouting table
-3. **Queue Route**: Send to SQS → Subscribe to WebSocket → Return result
+3. **Queue Route**: Subscribe to WebSocket → Send to SQS → Return result
 4. **URL Route**: Forward directly to environment URL → Return response
 
 ### Auto Scaling Groups
@@ -299,7 +323,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 - **Green ASG**: prod-green (active or standby)
 - **Instance Types**: m5.large, m6.large, etc. (mixed instances policy)
 - **Purchase Options**: 100% Spot instances
-- **Scaling**: CPU target tracking (50%) on active ASG
+- **Scaling**: Target tracking on compilation queue depth and slot utilisation (`terraform/prod-blue-green.tf`)
 - **Health Check**: ELB type, 240s grace period
 - **Target Groups**: Prod-Blue and Prod-Green (ALB switches between them)
 - **State Management**: SSM parameters track active color
@@ -308,8 +332,9 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 - **Beta**: beta-blue/green ASGs with blue-green deployment
 - **Staging**: staging-blue/green ASGs with blue-green deployment
 - **GPU**: gpu-blue/green ASGs with g4dn.xlarge instances for CUDA compilers
-- **Windows**: win-blue/green ASGs with Windows Server instances
-- **AArch64**: aarch64-blue/green ASGs with ARM/Graviton2 instances
+- **Windows**: wintest-, winstaging- and winprod-blue/green ASGs with Windows Server instances
+- **AArch64**: aarch64staging- and aarch64prod-blue/green ASGs with ARM/Graviton instances
+- **Profile**: profilestaging- and profileprod-blue/green ASGs with c8i.xlarge instances for benchmarks
 
 ### Target Group Health Checks
 - **Protocol**: HTTP
@@ -321,12 +346,12 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 
 ### Storage Architecture
 - **EFS**: Shared filesystem for compiler cache
-  - Mounted on all Linux instances
+  - Mounted on the Linux instances that run Compiler Explorer (not on the CE Routers)
   - Burst mode for performance
 - **S3 Buckets**:
   - `compiler-explorer`: Static content
   - `compiler-explorer-logs`: ALB access logs
-  - `ce-cdn-net`: CDN content
+  - `ce-cdn.net`: CDN content
 
 ## Request Flow
 
@@ -349,7 +374,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 4. **ALB** → Routes to CE Router target group (based on path pattern)
 5. **CE Router** →
    - Looks up compiler routing in DynamoDB
-   - **Queue Route**: Publishes to SQS → Subscribes to WebSocket → Waits for result
+   - **Queue Route**: Subscribes to WebSocket → Publishes to SQS → Waits for result
    - **URL Route**: Forwards directly to environment URL
 6. **Backend Instances** →
    - **Queue Route**: Poll SQS → Compile → Publish result to WebSocket
@@ -370,7 +395,7 @@ The CE Router provides intelligent routing for compilation endpoints (`/api/comp
 
 1. **Blue-Green Deployment**: All major environments now support blue-green deployment for zero-downtime deployments
 2. **CE Router**: Smart compilation routing implemented for prod, beta, and staging environments with queue-based and URL-based routing strategies
-3. **Environments Supported**: prod, beta, staging, gpu, wintest, winstaging, winprod, aarch64staging, aarch64prod
+3. **Environments Supported**: prod, beta, staging, gpu, wintest, winstaging, winprod, aarch64staging, aarch64prod, profilestaging, profileprod
 4. **Legacy Compatibility**: Monitoring and tooling have been updated to work with blue-green ASG names
 5. **Resource Overhead**: Blue-green requires brief 2x capacity during deployments across all environments
 6. **Compilation Architecture**: CE Router provides better scalability, reliability, and workload distribution for compilation requests

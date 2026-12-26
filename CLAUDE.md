@@ -53,13 +53,13 @@ This repository has extensive documentation in the `docs/` directory. Before mak
 
 ## Code Style Guidelines
 
-- Python formatting: Black with 120 char line length
+- Python formatting: ruff with 120 char line length
 - Use type hints for Python code (mypy for validation)
   - Use modern Python 3.9+ typing syntax: `list[str]`, `dict[str, Any]`, `str | None` instead of `Optional[str]`
   - Only import `Any` from `typing` module when needed; use built-in types otherwise
   - Union types: use `X | Y` syntax instead of `Union[X, Y]`
 - Follow shell best practices (shellcheck enforced)
-- No unused imports or variables (autoflake enforced)
+- No unused imports or variables (ruff enforced)
 - Error handling: Use appropriate error classes and logging
 - Write unit tests for new functionality (required for all new code)
 - Design code to be testable: prefer pure functions and clear interfaces
@@ -105,28 +105,21 @@ The CE Router system supports automatic overflow of large compilation requests t
 
 - **S3 Bucket**: `temp-storage.godbolt.org` (shared across all environments)
 - **Message Storage**: Path pattern `sqs-overflow/{environment}/{timestamp}/{guid}.json`
-- **Automatic Cleanup**: Messages deleted after 1 day (configurable via `sqs_overflow_retention_days` variable)
+- **Automatic Cleanup**: Messages deleted after `temp_storage_retention_days` (`terraform/variables_temp_storage.tf`)
 - **Server-side Encryption**: AES256 encryption enabled
 
 ### Environment Variables
 
-Configure via SSM parameters:
+ce-router reads these (each also has a command-line flag). Nothing sets them today, so the defaults apply:
 
-- `SQS_MAX_MESSAGE_SIZE`: Maximum message size before overflow (bytes)
+- `SQS_MAX_MESSAGE_SIZE`: Maximum message size before overflow, in bytes (default: 262144)
 - `S3_OVERFLOW_BUCKET`: S3 bucket name (default: temp-storage.godbolt.org)
 - `S3_OVERFLOW_KEY_PREFIX`: S3 key prefix (default: sqs-overflow/)
 
 ### IAM Permissions
 
-The overflow system grants appropriate S3 permissions to:
-- CE Router instances (write overflow messages)
-- CE instances (read overflow messages)
-- Lambda functions (read/write overflow messages)
-
-### Monitoring
-
-- CloudWatch metric `SQSOverflowMessages` tracks overflow usage
-- CloudWatch alarm triggers when more than 100 messages overflow in 5 minutes
+`terraform/temp_storage.tf` gives the CE Router instances (which write overflow messages) and the Linux and Windows CE
+instances (which read them) access to that prefix.
 
 ## Instance Management
 
@@ -190,6 +183,7 @@ The `ce win-runner` command group manages the Windows runner instance (CEWinRunn
 - **`ce win-runner exec REMOTE_CMD`** - Execute a command on the Windows runner
 - **`ce win-runner discovery`** - Run compiler discovery on the Windows runner
 - **`ce win-runner uploaddiscovery winprod|winstaging VERSION`** - Download, validate, and upload discovery JSON to S3
+- **`ce win-runner promote VERSION`** - Copy a winstaging discovery to winprod
 
 There is deliberately no `pull`: `init/start.ps1` blocks outbound traffic to everything but a pinned allowlist, so github is unreachable on a running instance. Restart it to pick up infra changes.
 
@@ -202,7 +196,7 @@ See `docs/windows_architecture.md` for how discovery fits into a Windows deploym
 The CLI system (`bin/ce`) uses Click framework with a modular command structure:
 
 - **Entry point**: `bin/ce` (shell script) → `bin/lib/ce.py` (Python entry)
-- **Main CLI**: `bin/lib/ce_install.py` - defines the root CLI group and imports all command modules
+- **Main CLI**: `bin/lib/cli/cli.py` defines the root `ce` group, and `bin/lib/cli/__init__.py` imports all command modules. (`bin/ce_install` is a separate CLI, in `bin/lib/ce_install.py`)
 - **Command modules**: Located in `bin/lib/cli/` directory
   - Each module defines commands using `@cli.command()` or command groups using `@cli.group()`
   - Commands are auto-discovered by importing all Python files in the CLI directory
@@ -256,7 +250,8 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - Uses defaults: staging environment, main branch
   - Override with `--environment`, `--branch`, `--skip-remote-checks`
   - Use `--wait` to wait for workflow completion
-  - Example: `ce workflows run-discovery gh-12345 --environment prod --wait`
+  - Never run it for prod: a prod deploy copies staging's discovery (`--promote-discovery`)
+  - Example: `ce workflows run-discovery gh-12345 --wait`
 
 - **`ce workflows run-gpu-discovery BUILDNUMBER`** - Trigger GPU compiler discovery workflow in infra repo
   - Always targets the GPU environment
@@ -264,16 +259,14 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - Use `--wait` to wait for workflow completion
   - Example: `ce workflows run-gpu-discovery gh-12345 --wait`
 
-- **`ce workflows deploy-win BUILDNUMBER`** - Trigger Windows deployment in main compiler-explorer repo
-  - Uses defaults: main branch
-  - Override with `--branch`
+- **`ce workflows deploy-win BUILDNUMBER`** - Build the Windows package of a build, in the main compiler-explorer repo. Deploying it comes afterwards: see `docs/windows_architecture.md`
   - Use `--wait` to wait for workflow completion
-  - Example: `ce workflows deploy-win gh-12345 --branch release --wait`
+  - Example: `ce workflows deploy-win gh-12345 --wait`
 
 - **`ce workflows run REPO WORKFLOW [OPTIONS]`** - Generic workflow trigger for any CE repository
   - Pass parameters with `-f name=value` or `--field name=value`
   - Use `--wait` to wait for workflow completion
-  - Example: `ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 -f branch=main --wait`
+  - Example: `ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 --wait`
 
 - **`ce workflows dispatch REPO WORKFLOW`** - Start a workflow on main as the compiler-explorer-bot GitHub App
   - Needs no gh login, only the app credentials in SSM
@@ -360,7 +353,7 @@ controls for the CE Router system:
 
 - **`ce ce-router disable -e ENVIRONMENT`** - Disable CE Router ALB routing for an environment
   - Immediately stops routing compilation requests through CE Router
-  - Falls back to legacy instance-based routing within seconds
+  - Requests then go straight to the environment's instances, within seconds
   - Environments: beta, staging, prod
   - Use `--skip-confirmation` to skip confirmation prompt
   - Example: `ce ce-router disable -e beta`
@@ -374,9 +367,9 @@ controls for the CE Router system:
 - **`ce ce-router status`** - Show current status of CE Router ALB routing for every environment
   - Shows actual ALB listener rule state (not Terraform configuration)
   - Status indicators:
-    - 🟢 ENABLED: CE Router routing active
-    - 🚨 KILLSWITCH ACTIVE: Using instance routing
-    - 🔴 NOT_FOUND: No ALB rule exists
+    - 🟢 ACTIVE: CE Router routing active
+    - 🔴 DISABLED: requests go straight to the instances
+    - 🟡 UNKNOWN: the rule's path patterns aren't recognised
   - Example: `ce ce-router status`
 
 ### Version Management
@@ -402,7 +395,7 @@ This performs a rolling update, launching new instances with the latest CE Route
 
 ### Usage Scenarios
 
-**Emergency Response**: Use killswitch when Lambda compilation system is experiencing issues:
+**Emergency Response**: Use the killswitch when the CE Routers are having problems:
 ```bash
 # Disable CE Router routing for production
 ce ce-router disable -e prod
@@ -457,7 +450,6 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 - **Environment Isolation**: Uses composite keys (e.g., `prod#gcc-trunk`) to prevent cross-environment conflicts
 - **Hybrid Routing**: Supports both SQS queue routing and direct URL forwarding based on environment configuration
-- **Backward Compatibility**: Legacy entries are supported during transition period
 - **Multi-Environment Support**: Single DynamoDB table serves all environments (prod, staging, beta, winprod, etc.)
 
 ### Routing Strategies by Environment
@@ -471,9 +463,9 @@ The `ce compiler-routing` command group provides functionality to manage compile
 
 When installing Go compilers using the `go` installer type (configured in `bin/yaml/go.yaml`), the standard library is automatically built during the staging phase:
 
-- Default architectures: `linux/amd64`, `linux/arm64`
+- Default architectures: `linux/amd64`, `linux/arm`, `linux/arm64`
 - Cache directory: `<go-installation>/cache`
-- Marker files: `.built_linux_amd64`, `.built_linux_arm64` (stored in cache directory)
+- Marker files: one for each architecture, such as `.built_linux_amd64` (stored in cache directory)
 - Controlled by YAML properties:
   - `build_stdlib: true/false` - Enable/disable automatic building (default: true)
   - `build_stdlib_archs: [...]` - List of architectures to build
@@ -580,7 +572,7 @@ my_client.some_method()  # Client is initialized on first use
 The codebase supports multiple environments defined in `lib/env.py`:
 - `PROD`, `BETA`, `STAGING` - Main environments
 - `GPU`, `GPU_RUNNER`, `RUNNER` - Specialized environments
-- `WINPROD`, `WINSTAGING`, `WINTEST` - Windows environments
+- `WINPROD`, `WINSTAGING`, `WINTEST`, `WINRUNNER` - Windows environments
 - `AARCH64PROD`, `AARCH64STAGING` - ARM environments
 - `PROFILEPROD`, `PROFILESTAGING` - dedicated benchmark execution workers (c8i, one thread per core)
 
@@ -624,9 +616,9 @@ After successful deployment, the system automatically runs `compiler-routing upd
 The blue-green deployment system uses color-specific SQS queues to prevent queue consumption overlap:
 
 - **Instance Color Detection**: Instances automatically detect their color from EC2 instance tags (`Color` tag)
-- **Startup Parameter Passing**: `init/start.sh` and `start.ps1` pass `--instance-color` to Node.js when color is detected
+- **Startup Parameter Passing**: `init/start.sh` and `init/start.ps1` pass `--instance-color` to Node.js when color is detected
 - **Queue Separation**: Blue instances consume from blue queues, green instances consume from green queues
-- **Lambda Routing**: Compilation Lambda routes requests to the active color's queue based on SSM parameter
+- **Router**: ce-router sends requests to the active color's queue, which it reads from an SSM parameter
 
 ### GitHub Notification System
 

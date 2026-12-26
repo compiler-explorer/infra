@@ -44,11 +44,11 @@ We've tried [many](https://github.com/compiler-explorer/cefs) [different](https:
 - **Assumption**: Autofs will mount images on first access to `/cefs/XX/HASH`
 - **Implication**: Can have "dangling" symlinks that work when accessed
 - **Risk**: Autofs failure would make symlinks broken
-- **Mitigation**: Test autofs is working in `ce cefs setup`
+- **Mitigation**: Test autofs is working in `ce_install cefs setup`
 
 ### Rollback Mechanism
 - **Implementation**: `.bak` symlinks created during installation/conversion
-- **Assumption**: Users rely on `.bak` for rollback via `ce cefs rollback`
+- **Assumption**: Users rely on `.bak` for rollback via `ce_install cefs rollback`
 - **Implication**: GC must NEVER delete images referenced by `.bak` symlinks
 - **Design Impact**: Always check both main and `.bak` symlinks
 
@@ -104,7 +104,7 @@ The two-level autofs configuration works as follows:
 2. Second access to `/cefs/XX/XXYYZZZ` calls the script with the hash as argument
 3. The script checks the name is a well-formed CEFS image name whose `/efs/cefs-images/XX/XXYYZZZ....sqfs` exists, and returns mount options for it; for any other name it prints nothing and fails, so the lookup fails
 
-   The script is run for every lookup, so replacing `/etc/auto.cefs.sub` on a running node takes effect at once without reloading autofs. `bin/lib/cefs/autofs.py` and `setup-common.sh` both write it and must stay identical (`autofs_test.py` checks)
+   The script is run for every lookup, so replacing `/etc/auto.cefs.sub` on a running node takes effect at once without reloading autofs. `init/auto.cefs.sub` is its only source: `setup-common.sh` installs that file and `bin/lib/cefs/autofs.py` reads it
 4. Autofs mounts the squashfs image at the requested location
 
 Failed lookups are cached for autofs's default negative timeout (`negative_timeout` in `/etc/autofs.conf`, 60s unless set). The master map deliberately has no `--negative-timeout`: it would only apply to `/cefs` itself, as autofs does not pass it on to the nested `/cefs/XX` mounts where image lookups happen.
@@ -153,15 +153,15 @@ Failed lookups are cached for autofs's default negative timeout (`negative_timeo
 
 #### CLI Commands
 
-- `ce cefs setup` - Configure autofs for local testing (replicates production setup_cefs())
-- `ce cefs convert FILTER` - Convert existing squashfs images to CEFS with hash-based storage
-- `ce cefs rollback FILTER` - Undo conversions by restoring from .bak directories
-- `ce cefs status` - Show current configuration
-- `ce cefs fsck [--repair]` - Check filesystem integrity and optionally repair incomplete transactions
-- `ce cefs gc` - Garbage collect unreferenced CEFS images
-- `ce cefs consolidate` - Combine multiple images into larger consolidated images
-- `ce cefs unpack FILTER` - Unpack CEFS images to real directories for in-place modifications
-- `ce cefs repack FILTER` - Repack modified directories back into new CEFS images
+- `ce_install cefs setup` - Configure autofs for local testing (replicates production setup_cefs())
+- `ce_install cefs convert FILTER` - Convert existing squashfs images to CEFS with hash-based storage
+- `ce_install cefs rollback FILTER` - Undo conversions by restoring from .bak directories
+- `ce_install cefs status` - Show current configuration
+- `ce_install cefs fsck [--repair]` - Check filesystem integrity and optionally repair incomplete transactions
+- `ce_install cefs gc` - Garbage collect unreferenced CEFS images
+- `ce_install cefs consolidate` - Combine multiple images into larger consolidated images
+- `ce_install cefs unpack FILTER` - Unpack CEFS images to real directories for in-place modifications
+- `ce_install cefs repack FILTER` - Repack modified directories back into new CEFS images
 
 #### Migration Process
 
@@ -169,7 +169,7 @@ Failed lookups are cached for autofs's default negative timeout (`negative_timeo
 2. Backup NFS directory and create symlink to `/cefs/${HASH:0:2}/${HASH}_converted_<path>`
 3. First access triggers autofs mount of the CEFS image
 
-This is implemented in the `ce cefs convert`.
+This is implemented in the `ce_install cefs convert`.
 
 #### Migration Strategy
 
@@ -187,7 +187,7 @@ Once a few of these have been done and we're happy with the results, we set the 
 
 ### Consolidation
 
-CEFS supports combining multiple individual squashfs images into consolidated images with subdirectories to reduce mount overhead while maintaining content-addressable benefits. This is implemented via the `ce cefs consolidate` command.
+CEFS supports combining multiple individual squashfs images into consolidated images with subdirectories to reduce mount overhead while maintaining content-addressable benefits. This is implemented via the `ce_install cefs consolidate` command.
 
 ### Manifest System
 
@@ -225,8 +225,8 @@ Examples:
 
 ### Garbage Collection
 
-CEFS includes automated cleanup of unused images via `ce cefs gc`. The process:
-1. Read `manifest.yaml` from each image directory
+CEFS includes automated cleanup of unused images via `ce_install cefs gc`. The process:
+1. Read the `.yaml` manifest alongside each image
 2. For each destination in the manifest contents, check if the symlink points back to this image
 3. If no symlinks reference the image, it can be safely removed
 4. The manifest provides full traceability for debugging and validation
@@ -238,7 +238,7 @@ CEFS includes automated cleanup of unused images via `ce cefs gc`. The process:
 1. **Manifest-Based Discovery**: Use manifest files to determine where symlinks *should* exist, rather than scanning entire filesystem
    - **Rationale**: Scanning 3.8M+ files is expensive and slow
    - **Trade-off**: Only works for images with manifests (newer images)
-   - **Fallback**: For images without manifests, scan common locations
+   - **Images without a usable manifest**: Reported as broken and kept. With `--include-broken`, an image whose manifest is invalid can be deleted if no symlink points to it
 
 2. **Conservative Deletion**: When in doubt, keep the image
    - **Rationale**: Storage is cheap, data loss is expensive
@@ -257,7 +257,7 @@ CEFS includes automated cleanup of unused images via `ce cefs gc`. The process:
 
 2. **Reference Checking Phase**:
    - For each image with manifest: check if expected symlinks exist and point to this image
-   - For each image without manifest: scan common locations for any symlinks
+   - For each image with an invalid manifest: treat it as referenced, or with `--include-broken` scan for symlinks that point to it
    - **CRITICAL**: Always check both main path and `.bak` path
 
 3. **Filtering Phase**:
@@ -280,13 +280,13 @@ To prevent deletion of in-progress installations, the system uses `.yaml.inprogr
 
 1. **Installation/Conversion Order**:
    - Create and copy squashfs image to `/efs/cefs-images/`
-   - Write `manifest.yaml.inprogress` (operation incomplete)
+   - Write the image's `.yaml.inprogress` manifest (operation incomplete)
    - Create symlink(s) in `/opt/compiler-explorer/`
    - Atomically rename `.yaml.inprogress` → `.yaml` (operation complete)
 
 2. **Consolidation Order**:
    - Create consolidated image with subdirectories
-   - Write `manifest.yaml.inprogress`
+   - Write the image's `.yaml.inprogress` manifest
    - Update ALL symlinks one by one
    - Only after all succeed: rename `.yaml.inprogress` → `.yaml`
 
@@ -304,7 +304,9 @@ When checking if an image is referenced:
 2. **Always** also check the `.bak` version of that destination
 3. Image is considered referenced if either symlink points to it
 
-Example: After `ce install gcc-15`, we have:
+`gc --cleanup-bak` first deletes `.bak` and `.DELETE_ME_*` items older than `--min-age`, which ends the protection of the images they point to. The weekly `.github/workflows/cefs-gc.yml` run uses it, so a rollback is no longer possible once that run has deleted the backup.
+
+Example: After reinstalling gcc-15, we have:
 - `/opt/compiler-explorer/gcc-15` → `/cefs/aa/new_hash` (new)
 - `/opt/compiler-explorer/gcc-15.bak` → `/cefs/bb/old_hash` (backup)
 
@@ -312,7 +314,7 @@ Both `new_hash` and `old_hash` images must be preserved.
 
 #### Additional Safety Measures
 
-1. **Age Threshold**: Add `--min-age` option (default 1 hour) to skip recently created images
+1. **Age Threshold**: The `--min-age` option (default `GC_DEFAULT_MIN_AGE` in `bin/lib/cli/cefs.py`) skips recently created images
 2. **Double-Check**: Re-verify images are unreferenced immediately before deletion
 3. **Manual Investigation**: Provide tools to analyze `.yaml.inprogress` files:
    - Show age of incomplete operations
@@ -324,11 +326,11 @@ Both `new_hash` and `old_hash` images must be preserved.
 Images with `.yaml.inprogress` markers indicate incomplete or failed operations:
 - **DO NOT** auto-delete these images (may be partially in use)
 - For consolidations: Some symlinks may already point to the image
-- Use `ce cefs fsck --repair` to analyze and fix these transactions
+- Use `ce_install cefs fsck --repair` to analyze and fix these transactions
 
 #### Filesystem Integrity and Repair
 
-CEFS includes filesystem checking and repair functionality via `ce cefs fsck` to handle incomplete transactions marked by `.yaml.inprogress` files.
+CEFS includes filesystem checking and repair functionality via `ce_install cefs fsck` to handle incomplete transactions marked by `.yaml.inprogress` files.
 
 #### Transaction Lifecycle
 
@@ -342,23 +344,23 @@ If the process fails between steps 2-4, a `.yaml.inprogress` file remains, indic
 
 #### Filesystem Check (`fsck`)
 
-The `ce cefs fsck` command validates CEFS filesystem integrity:
+The `ce_install cefs fsck` command validates CEFS filesystem integrity:
 
 ```bash
 # Check filesystem (read-only)
-ce cefs fsck
+ce_install cefs fsck
 
 # Check with verbose output
-ce cefs fsck --verbose
+ce_install cefs fsck --verbose
 
 # Check and repair incomplete transactions
-ce cefs fsck --repair
+ce_install cefs fsck --repair
 
 # Repair with custom age threshold
-ce cefs fsck --repair --min-age 2h
+ce_install cefs fsck --repair --min-age 2h
 
 # Force repairs without confirmation
-ce cefs fsck --repair --force
+ce_install cefs fsck --repair --force
 ```
 
 #### Repair Logic
@@ -387,7 +389,7 @@ When run with `--repair`, fsck analyzes each `.yaml.inprogress` file and determi
 #### Example Output
 
 ```
-$ ce cefs fsck --repair
+$ ce_install cefs fsck --repair
 
 CEFS Filesystem Check Results
 ============================================
@@ -425,7 +427,7 @@ Proceed with 2 repair(s)? [y/N]: y
 
 ### Reconsolidation
 
-The `ce cefs consolidate --reconsolidate` command optimizes inefficient consolidated images that accumulate over time.
+The `ce_install cefs consolidate --reconsolidate` command optimizes inefficient consolidated images that accumulate over time.
 
 **Problem**: Consolidated images become inefficient when:
 - Items are reinstalled individually, leaving images partially used (e.g., only 1 of 3 items still referenced)
@@ -433,19 +435,20 @@ The `ce cefs consolidate --reconsolidate` command optimizes inefficient consolid
 
 **Solution**: The reconsolidation process:
 1. Identifies consolidated images with <50% usage or undersized images (<25% of max size)
-2. Extracts still-referenced items from inefficient images
+2. Extracts still-referenced items from inefficient images, except those no longer in the YAML, which stay where they are
 3. Repacks them with new consolidation candidates into optimally-sized images
 4. Old images become unreferenced and eligible for GC
 
 Example:
 ```bash
 # Consolidate with reconsolidation (repacks inefficient images)
-ce --env prod cefs consolidate --reconsolidate --max-size 5G FILTER
+ce_install cefs consolidate --reconsolidate --max-size 5G FILTER
 
-# Fine-tune thresholds if needed
-ce --env prod cefs consolidate --reconsolidate \
-  --efficiency-threshold 0.3 \  # Repack images with <30% usage
-  --undersized-ratio 0.2 \       # Consider images <20% of max-size undersized
+# Fine-tune thresholds if needed: repack images with <30% usage, and
+# consider images <20% of max-size undersized
+ce_install cefs consolidate --reconsolidate \
+  --efficiency-threshold 0.3 \
+  --undersized-ratio 0.2 \
   --max-size 10G FILTER
 ```
 
@@ -453,7 +456,7 @@ Safety: Uses same `.yaml.inprogress` pattern and atomic operations as regular co
 
 ### Unpack and Repack
 
-The `ce cefs unpack` and `ce cefs repack` commands enable in-place modifications of CEFS images when reinstallation is not possible.
+The `ce_install cefs unpack` and `ce_install cefs repack` commands enable in-place modifications of CEFS images when reinstallation is not possible.
 
 **Use Cases**:
 - Upstream tarballs no longer available (e.g., old compiler versions removed)
@@ -463,17 +466,17 @@ The `ce cefs unpack` and `ce cefs repack` commands enable in-place modifications
 **Workflow**:
 ```bash
 # 1. Unpack the CEFS image to a real directory
-ce cefs unpack qt-6.10
+ce_install cefs unpack "qt 6.10.0"
 
 # 2. Make modifications (permissions, files, patches, etc.)
 chmod -R a+rX /opt/compiler-explorer/qt-6.10.0
 echo "patched" > /opt/compiler-explorer/qt-6.10.0/VERSION
 
 # 3. Repack into a new CEFS image with a new hash
-ce cefs repack qt-6.10
+ce_install cefs repack "qt 6.10.0"
 
 # 4. Old image becomes unreferenced and can be garbage collected
-ce cefs gc
+ce_install cefs gc
 ```
 
 **How It Works**:
@@ -504,10 +507,10 @@ ce cefs gc
 - **Scenario**: Installation crashes after copying image but before creating symlink
 - **State**: Image exists with `.yaml.inprogress` but no symlink
 - **GC Behavior**: Will never delete (has `.yaml.inprogress`)
-- **Resolution**: Manual cleanup required (intentional - failed operations need investigation)
+- **Resolution**: Look into why it failed, then run `ce_install cefs fsck --repair` (GC leaves these alone on purpose)
 
 #### What if two GCs run simultaneously?
-- **Scenario**: Instance A and B both run `ce cefs gc` at same time
+- **Scenario**: Instance A and B both run `ce_install cefs gc` at same time
 - **Behavior**:
   - Both scan same images
   - Both check same symlinks
@@ -518,7 +521,7 @@ ce cefs gc
 
 #### What if symlink is created during GC?
 - **Scenario**: GC identifies image as unreferenced, then user installs something using that image
-- **Protection 1**: `--min-age` prevents deletion of recent images (default 1 hour)
+- **Protection 1**: `--min-age` prevents deletion of recent images
 - **Protection 2**: Double-check immediately before deletion
 - **Timeline**:
   1. GC: Identifies image X as unreferenced
@@ -528,7 +531,7 @@ ce cefs gc
 - **Result**: Image protected
 
 #### What if rollback happens during GC?
-- **Scenario**: User runs `ce cefs rollback` while GC is running
+- **Scenario**: User runs `ce_install cefs rollback` while GC is running
 - **Behavior**:
   - Rollback swaps `.bak` symlink with main symlink
   - GC always checks both main and `.bak`
@@ -538,10 +541,9 @@ ce cefs gc
 #### What if manifest is corrupted?
 - **Scenario**: Manifest file exists but contains invalid YAML or missing fields
 - **Behavior**:
-  - Warning logged
-  - Image treated as having no manifest
-  - Falls back to filesystem scanning
-- **Result**: Conservative - image only deleted if no symlinks found anywhere
+  - Image reported as broken
+  - Image kept, unless `--include-broken` is given and no symlink points to it
+- **Result**: Conservative - image not deleted by default
 
 #### What if NFS has split-brain?
 - **Scenario**: Network partition causes different instances to see different NFS state
@@ -569,11 +571,11 @@ ce cefs gc
    - Purpose: Prevents deletion during installation/conversion
 
 3. **Age filtering**
-   - Code: `--min-age` option (default 1 hour)
+   - Code: `--min-age` option
    - Purpose: Additional safety margin for recent operations
 
 4. **Double-check verification**
-   - Code: Re-verify each image before deletion (lines 851-872 in cli/cefs.py)
+   - Code: Re-verify each image before deletion (`gc()` in `bin/lib/cli/cefs.py`)
    - Purpose: Guard against races between scan and deletion
 
 #### Why Not Use File Locking?
@@ -593,9 +595,6 @@ Manual intervention required for:
 - Disk space concerns (can reduce `--min-age` if needed)
 
 ## Future Work
-
-### Automated Failed Operation Recovery
-Develop `ce cefs check-failed` tool to analyze `.yaml.inprogress` files and provide automated remediation options for failed operations.
 
 ### Performance Optimizations
 - Parallel processing for consolidation operations

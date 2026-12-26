@@ -81,21 +81,11 @@ Status page to our daily built compilers https://compiler-explorer.github.io/com
 
 # Cleaning up old AMIs
 
-Something like:
-
-```bash
-$ npx aws-amicleaner --region 'us-east-1' \
-    --exclude-in-use --verbose \
-    --exclude-newest=2 --exclude-days 7 \
-    --include-name 'compiler-explorer*'
-```
+`ce admin cleanup` lists the old AMIs, and the snapshots nothing uses any more, that it would remove. Add `--no-dry-run`
+to remove them. It only considers AMIs tagged `AmiCleanup=auto`.
 
 # Deploying the admin site and associated lambda
 
-- If you had to change the Python lambda code:
-- `make terraform-apply` - will build and update the python bundle and updates the endpoints/balancer config to point at
-  the new lambda zip
+- `make terraform-apply` - builds and uploads the Python and events lambda bundles if they changed, then applies
+  Terraform, which points the lambdas at the new bundles
 - `make update-admin` - deploys the admin site HTML and CSS etc
-
-Note that the events lambda is `npm`-based and doesn't work in quite the same way, see `make upload-events-lambda` then
-manually `make terraform-apply` after.

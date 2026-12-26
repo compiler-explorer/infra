@@ -14,12 +14,23 @@ git:mg/gpu $ git commit -am "WIP" && \
   make packer-gpu-node EXTRA_ARGS="-debug -var BRANCH='mg/gpu'"
 ```
 
-Then you can `ssh` with
-```bash
-git:mg/gpu $ ssh -i ec2_jammy.pem ubuntu@44.202.28.62
+Then you can `ssh`, through AWS Session Manager as Packer itself does. Add this to `~/.ssh/config`, with the path to your
+infra checkout (`make ce` fetches the Session Manager plugin into it):
+
+```
+Host i-*
+    User ubuntu
+    ProxyCommand env PATH="/path/to/infra/.session-manager-plugin:$PATH" aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p --region us-east-1
 ```
 
-where `44.202.28.62` is the "Public IP" of the instance.
+and then run
+
+```bash
+git:mg/gpu $ ssh -i ec2_ubuntu.pem i-0123456789abcdef0
+```
+
+where `i-0123456789abcdef0` is the "Instance ID" of the instance, and `ec2_ubuntu.pem` is the key that Packer writes in
+debug mode, named after the `source` in the `.pkr.hcl` file.
 
 ### Debugging CE on the remote packer instance
 
@@ -27,8 +38,8 @@ If you want to test out CE running on the in-progress packer image, once the ins
 log in with something like:
 
 ```bash
-git:mg/gpu $ ssh -i ec2_jammy.pem ubuntu@44.202.28.62 -L10240:127.0.0.1:80
-44.202.28.62: $ sudo service compiler-explorer start
+git:mg/gpu $ ssh -i ec2_ubuntu.pem i-0123456789abcdef0 -L10240:127.0.0.1:80
+i-0123456789abcdef0: $ sudo service compiler-explorer start
 ```
 
 that is, forward local port 10240 to the remote port 80, and then start the service. You can then play around with the

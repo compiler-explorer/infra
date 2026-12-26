@@ -61,7 +61,7 @@ class GoModuleInstallable(Installable):
 ```
 
 See `bin/lib/installable/go_module.py` (Go) or
-`bin/lib/installable/crates_io.py` (Rust) as examples.
+`bin/lib/installable/rust.py` (Rust) as examples.
 
 Register the class in `bin/lib/installation.py` by adding it to
 `_INSTALLER_TYPES`:
@@ -107,13 +107,13 @@ Existing builders to reference:
 ### 4. Wire the builder into the build dispatch
 
 In `bin/lib/installable/installable.py`, add an `elif` branch to the
-`build()` method (around line 270) that routes your `build_type` to your
+`build()` method that routes your `build_type` to your
 builder:
 
 ```python
 elif self.build_config.build_type == "gomod":
     gbuilder = GoLibraryBuilder(
-        _LOGGER, self.language, self.context[-1],
+        _LOGGER, self.language, self.library_name,
         self.target_name, self.install_context, self.build_config
     )
     return gbuilder.makebuild(buildfor)
@@ -192,6 +192,7 @@ bin/ce_install list-gh-build-commands-linux --per-lib 'libraries/<language>'
 bin/ce_install --dry-run build 'libraries/<language>/<name>' --buildfor <compiler_id>
 
 # Run tests and static checks
+make test
 make static-checks
 ```
 
