@@ -177,6 +177,9 @@ compiler:
     ecpps:
         version: ANY
         libcxx: ANY
+    ftlc:
+        version: ANY
+        libcxx: ANY
 
 build_type: [Debug, Release]
 

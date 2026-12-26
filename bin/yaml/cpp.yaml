@@ -1561,6 +1561,18 @@ compilers:
       check_exe: bin/tcc -v
       targets:
         - 0.9.27
+    # One binary for both C and C++.
+    ftlc:
+      type: singleFile
+      url: https://github.com/rysana-os/ftlc/releases/download/{{name}}/ftlc-x64-linux
+      dir: ftlc-{{name}}
+      filename: ftlc
+      check_exe: ftlc --version
+      after_stage_script:
+        - echo "{{sha256}}  ftlc-{{name}}/ftlc" | sha256sum --check --strict
+      targets:
+        - name: 0.4.24
+          sha256: 7244508f1d3121e284c6c90a952976ba20c1e3168bf7337dc977af154bb9aa7c
     cl430:
       type: script
       dir: "ti-cgt-msp430_{{name}}"
