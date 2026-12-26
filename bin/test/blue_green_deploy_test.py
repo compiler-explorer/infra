@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 
 import lib.cli  # noqa: F401 (must import before blue_green_deploy to avoid circular import)
+import requests
 from botocore.exceptions import ClientError
 from lib.blue_green_deploy import BlueGreenDeployment
 from lib.compiler_routing import CompilerRoutingError
@@ -102,6 +103,27 @@ class TestRouterCacheOrdering(unittest.TestCase):
         self.assertLess(called.index("switch_target_group"), called.index("clear_router_cache"))
 
 
+class TestClangdCatalogue(unittest.TestCase):
+    """The clangd hosts get the compiler list of the release now on prod."""
+
+    def _publish(self, env: Environment, **kwargs):
+        with patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
+            deployment = BlueGreenDeployment(Config(env=env))
+        with patch("lib.blue_green_deploy.publish_catalogue", **kwargs) as publish:
+            deployment.publish_clangd_catalogue()
+        return publish
+
+    def test_prod_publishes(self):
+        self._publish(Environment.PROD).assert_called_once_with()
+
+    def test_other_environments_publish_nothing(self):
+        self._publish(Environment.STAGING).assert_not_called()
+
+    def test_failures_do_not_fail_the_deploy(self):
+        for error in (ValueError("empty"), requests.ConnectionError("down")):
+            self._publish(Environment.PROD, side_effect=error).assert_called_once()
+
+
 class TestDeploymentFailureCleanup(unittest.TestCase):
     """What a failed deploy undoes depends on whether traffic had started to move."""
 
@@ -125,6 +147,7 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
             "update_compiler_routing_table", return_value={"added": 0, "updated": 0, "deleted": 0}
         )
         self.clear = self._patch("clear_router_cache", return_value=RouterCacheClearResult(required=1, cleared=1))
+        self.publish = self._patch_method("publish_clangd_catalogue")
         self.scale = self._patch("scale_asg")
         self.reset_min = self._patch("reset_asg_min_size")
         self.set_key = self._patch("set_current_key")
@@ -151,6 +174,7 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
         self.scale.assert_called_with("staging-green", 0, set_min_size=True)
         self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
         self.switch.assert_not_called()
+        self.publish.assert_not_called()
 
     def test_failure_before_scaling_up_leaves_the_inactive_capacity_alone(self):
         self._patch("set_version_for_deployment", return_value=False)
@@ -211,6 +235,7 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
 
         self.restore.assert_called_once_with("staging-blue", 2, 4)
         self.assertNotIn(call("staging-blue", min_size=0), self.reset_min.mock_calls)
+        self.publish.assert_called_once_with()
 
     def test_failure_before_the_switch_restores_the_old_colour_minimum(self):
         self._patch("protect_asg_capacity", return_value=(2, 4))

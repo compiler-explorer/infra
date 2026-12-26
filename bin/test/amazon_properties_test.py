@@ -121,3 +121,26 @@ def test_other_fetch_errors_still_raise_fetch_failure():
     with patch("lib.amazon_properties.requests.get", return_value=response), pytest.raises(FetchFailure) as exc:
         get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, False)
     assert not isinstance(exc.value, PropertiesNotFound)
+
+
+def test_reads_library_settings_of_a_release(requests_mock):
+    requests_mock.get(
+        "https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/gh-1/etc/config/c%2B%2B.amazon.properties",
+        text="""libs.fmt.options=-DSHARED
+libs.fmt.packagedheaders=true
+libs.fmt.versions=trunk
+libs.fmt.versions.trunk.alias=main:latest
+libs.fmt.versions.trunk.options=-DA=1 -DB
+libs.fmt.versions.trunk.packagedheaders=false
+libs.fmt.versions.trunk.sysroot=/opt/sysroot
+""",
+    )
+    [_, libraries] = get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, False, branch="gh-1")
+    assert libraries["fmt"]["options"] == "-DSHARED"
+    assert libraries["fmt"]["packagedheaders"] is True
+    assert libraries["fmt"]["versionprops"]["trunk"] == {
+        "alias": ["main", "latest"],
+        "options": "-DA=1 -DB",
+        "packagedheaders": False,
+        "sysroot": "/opt/sysroot",
+    }
