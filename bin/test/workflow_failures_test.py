@@ -5,6 +5,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 import requests
+from click.testing import CliRunner
+from lib.cli.workflows import report_failures
 from lib.workflow_failures import failed_bot_runs, failure_message, post_alert
 
 _SINCE = datetime(2026, 12, 25, 14, tzinfo=UTC)
@@ -49,6 +51,32 @@ def test_failure_message():
     assert lines[0] == "12 scheduled workflow runs failed in the last day:"
     assert len(lines) == 12
     assert lines[-1] == "and 2 more"
+
+
+def test_failure_message_fits_in_a_discord_message():
+    run = _run("x" * 500, conclusion="startup_failure")
+    run["html_url"] = "https://github.com/compiler-explorer/compiler-workflows/actions/runs/520002476420"
+    assert len(failure_message([run] * 500)) <= 2000
+
+
+@pytest.mark.parametrize(
+    "runs, args, printed, posts",
+    [
+        ([], [], "Nothing failed", 0),
+        ([_run("racket")], ["--dry-run"], "racket", 0),
+        ([_run("racket")], [], "racket", 1),
+    ],
+)
+def test_report_failures(runs, args, printed, posts):
+    with (
+        patch("lib.cli.workflows.get_github_app_token"),
+        patch("lib.cli.workflows.failed_bot_runs", side_effect=[runs, []]),
+        patch("lib.cli.workflows.post_alert") as post,
+    ):
+        result = CliRunner().invoke(report_failures, args)
+    assert result.exit_code == 0
+    assert printed in result.output
+    assert post.call_count == posts
 
 
 @pytest.mark.parametrize("result", [requests.ConnectionError("https://secret"), Mock(ok=False, status_code=404)])

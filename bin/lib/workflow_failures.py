@@ -15,6 +15,7 @@ _WEBHOOK_PARAM = "/admin/discord_webhook_url"
 _LONGEST_RUN = timedelta(days=3)
 # Discord refuses messages over 2,000 characters.
 _MAX_LISTED = 10
+_MAX_TITLE = 80
 
 
 def failed_bot_runs(token: str, repo: str, since: datetime, until: datetime) -> list[dict[str, Any]]:
@@ -48,7 +49,10 @@ def failure_message(runs: list[dict[str, Any]]) -> str:
     count = "1 scheduled workflow run" if len(runs) == 1 else f"{len(runs)} scheduled workflow runs"
     lines = [f"{count} failed in the last day:"]
     # The angle brackets stop Discord from adding a preview of each link
-    lines += [f"- [{run['display_title']}](<{run['html_url']}>): {run['conclusion']}" for run in runs[:_MAX_LISTED]]
+    lines += [
+        f"- [{run['display_title'][:_MAX_TITLE]}](<{run['html_url']}>): {run['conclusion']}"
+        for run in runs[:_MAX_LISTED]
+    ]
     if len(runs) > _MAX_LISTED:
         lines.append(f"and {len(runs) - _MAX_LISTED} more")
     return "\n".join(lines)
