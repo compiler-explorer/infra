@@ -163,7 +163,7 @@ flowchart TD
    on that host until it closes. It knows nothing about users or their code.
 2. **The front process** is the one program on the host that listens for connections. It decides only whether a new
    connection may come in. There is room if all of these are true:
-   - the host has fewer than 20 sessions
+   - the host has fewer than 30 sessions
    - this IP address has fewer than 6 of them
    - fewer than 4 sessions are starting up, and fewer than 2 of those are from this address
    - at least 1 GB of memory is free
