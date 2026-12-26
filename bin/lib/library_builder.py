@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any, TextIO, TypedDict
 
 import requests
-from urllib3.exceptions import ProtocolError
 
 from lib.amazon import get_ssm_param
 from lib.amazon_properties import get_properties_compilers_and_libraries, get_specific_library_version_details
@@ -465,6 +464,10 @@ def fetch_all_annotations(
     return out
 
 
+# A connection dropped before the response, and one dropped partway through it
+_DROPPED_CONNECTION = (requests.ConnectionError, requests.exceptions.ChunkedEncodingError)
+
+
 def resil_get(
     http_session: requests.Session,
     url: str,
@@ -472,19 +475,15 @@ def resil_get(
     stream: bool,
     timeout: int,
     headers: dict[str, str] | None = None,
-) -> requests.Response | None:
-    """GET with 3 retries on urllib3 ProtocolError (TCP-level transient errors), 1s between attempts."""
-    request: requests.Response | None = None
-    retries = 3
+) -> requests.Response:
+    """Try a GET up to three times if the connection fails, raising the last error if they all fail."""
     actual_headers = headers if headers is not None else {"Content-Type": "application/json"}
-    while retries > 0:
+    for _ in range(2):
         try:
-            request = http_session.get(url, stream=stream, headers=actual_headers, timeout=timeout)
-            retries = 0
-        except ProtocolError:
-            retries -= 1
+            return http_session.get(url, stream=stream, headers=actual_headers, timeout=timeout)
+        except _DROPPED_CONNECTION:
             time.sleep(1)
-    return request
+    return http_session.get(url, stream=stream, headers=actual_headers, timeout=timeout)
 
 
 def resil_post(
@@ -498,7 +497,7 @@ def resil_post(
     for attempt in range(3):
         try:
             return http_session.post(url, data=json_data, headers=actual_headers, timeout=_TIMEOUT)
-        except ProtocolError as exc:
+        except _DROPPED_CONNECTION as exc:
             last_error = exc
             if attempt < 2:
                 time.sleep(1)
