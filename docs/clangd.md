@@ -19,7 +19,7 @@ Two rules come before everything else:
 | systemd | Own user, no capabilities, read-only filesystem, system-call filter, a memory limit on the whole | `init/clangd/ce-clangd.service` |
 | Firewall | The service can answer connections but not open any, so code can't be sent elsewhere | `init/clangd/nftables.conf` |
 | Kernel settings | The same as on compile nodes, and no ptrace | `init/clangd/sysctl.conf` |
-| AWS | The hosts have no role, so there are no credentials to steal | `terraform/clangd.tf` |
+| AWS | The hosts have no IAM role, so there are no credentials to steal. See "No IAM role" | `terraform/clangd.tf` |
 | Network | Own subnets with no route to the internet and no public addresses. In: only the load balancer, and SSH from the admin node. Out: only EFS and one S3 prefix | `terraform/clangd-network.tf` |
 
 `check-host.sh` checks the machine and `start.sh` checks a real jail before every start. If any protection is missing
@@ -37,6 +37,22 @@ publish-catalogue` writes it by hand, for any release with `--version`.
 Logging in works as on compile nodes: over SSH, from the admin node. Unlike those, the hosts send nothing to Papertrail or
 Grafana, which they can't reach without a public address. Logs and metrics are only on the host, and are gone when it is
 replaced.
+
+## No IAM role
+
+Other Compiler Explorer hosts have an instance profile. These have none, on purpose: they run clangd on whatever users
+type, and someone who got out of a jail would find no AWS credentials on the host. Nothing on them needs any:
+
+| Needs | How it gets it without a role |
+| --- | --- |
+| Compiler and library list | Reads it without logging in: `ce clangd publish-catalogue` and the prod deploy make the files public (`public-read`) when they upload them |
+| clangd, compilers and libraries | Mounts EFS over the network, which the security groups allow |
+| The admin node's SSH key | Put in while the image is built. The build machine has the `XaniaBlog` profile, as for our other images, but hosts started from the image don't get it |
+| Writing the list to S3 | Not done here, but by the prod deploy or whoever runs `ce clangd publish-catalogue`, with their own credentials |
+
+So `terraform/clangd.tf` leaves out `iam_instance_profile`. If a host ever does need AWS access, give it a role of its
+own with only that permission. Don't use `CompilerExplorerRole`, which can do much more. The S3 endpoint and the
+security group only let the list and EFS through, so those would have to change as well.
 
 ## What is left
 
@@ -59,6 +75,9 @@ new image.
 that they agree.
 
 ## Upgrading clangd
+
+Steps 5 and 6 are for later: `clangd_image_id` and the `clangd` auto-scaling group come with the route from godbolt.org,
+which isn't in this repository yet. Until then there is only the test host of step 4.
 
 Every host uses one clangd for all compilers, from `/opt/compiler-explorer/clang-<version>` on EFS. The version is the
 `CLANGD` line in `init/clangd/ce-clangd.env`. It is part of the image, so an image is always tested and rolled back
