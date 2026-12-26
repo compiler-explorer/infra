@@ -33,17 +33,17 @@ from lib.library_builder import (
     match_failed_build,
     multiarch_env,
     read_log_tail,
+    resil_get,
     resil_post,
     x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
-from urllib3.exceptions import ProtocolError
 
 
 @patch("lib.library_builder.time.sleep")
 def test_resil_post_exhausted(sleep):
     session = mock.Mock()
-    error = ProtocolError("connection dropped")
+    error = requests.ConnectionError("connection dropped")
     session.post.side_effect = error
     with pytest.raises(PostFailure, match="example.com/upload") as exc:
         resil_post(session, "https://example.com/upload", "{}")
@@ -57,9 +57,27 @@ def test_resil_post_recovers(sleep):
     session = mock.Mock()
     response = requests.Response()
     response.status_code = 403
-    session.post.side_effect = [ProtocolError(), response]
+    session.post.side_effect = [requests.ConnectionError(), response]
     assert resil_post(session, "https://example.com/upload", "{}") is response
     sleep.assert_called_once_with(1)
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_get_recovers(sleep):
+    session = mock.Mock()
+    response = requests.Response()
+    session.get.side_effect = [requests.ConnectionError(), requests.exceptions.ChunkedEncodingError(), response]
+    assert resil_get(session, "https://example.com/search", stream=False, timeout=1) is response
+    assert sleep.call_count == 2
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_get_exhausted(_sleep):
+    session = mock.Mock()
+    session.get.side_effect = requests.ConnectionError("connection dropped")
+    with pytest.raises(requests.ConnectionError, match="connection dropped"):
+        resil_get(session, "https://example.com/search", stream=False, timeout=1)
+    assert session.get.call_count == 3
 
 
 def test_conan_settings_args():
