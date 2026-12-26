@@ -5,6 +5,7 @@ import io
 import os
 import re
 import subprocess
+from http.client import RemoteDisconnected
 from logging import Logger
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -33,6 +34,7 @@ from lib.library_builder import (
     match_failed_build,
     multiarch_env,
     read_log_tail,
+    resil_get,
     resil_post,
     x86_32_arch_flag,
 )
@@ -43,7 +45,8 @@ from urllib3.exceptions import ProtocolError
 @patch("lib.library_builder.time.sleep")
 def test_resil_post_exhausted(sleep):
     session = mock.Mock()
-    error = ProtocolError("connection dropped")
+    # what requests really raises when the server closes the connection
+    error = requests.exceptions.ConnectionError(ProtocolError("Connection aborted.", RemoteDisconnected()))
     session.post.side_effect = error
     with pytest.raises(PostFailure, match="example.com/upload") as exc:
         resil_post(session, "https://example.com/upload", "{}")
@@ -57,8 +60,27 @@ def test_resil_post_recovers(sleep):
     session = mock.Mock()
     response = requests.Response()
     response.status_code = 403
+    session.post.side_effect = [requests.exceptions.ConnectionError(), response]
+    assert resil_post(session, "https://example.com/upload", "{}") is response
+    sleep.assert_called_once_with(1)
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_post_retries_bare_protocol_error(sleep):
+    session = mock.Mock()
+    response = requests.Response()
     session.post.side_effect = [ProtocolError(), response]
     assert resil_post(session, "https://example.com/upload", "{}") is response
+    sleep.assert_called_once_with(1)
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_get_recovers_from_connection_error(sleep):
+    session = mock.Mock()
+    response = requests.Response()
+    session.get.side_effect = [requests.exceptions.ConnectionError(), response]
+    assert resil_get(session, "https://example.com/file", stream=False, timeout=5) is response
+    assert session.get.call_count == 2
     sleep.assert_called_once_with(1)
 
 

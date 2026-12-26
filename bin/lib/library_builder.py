@@ -467,6 +467,11 @@ def fetch_all_annotations(
     return out
 
 
+# requests wraps urllib3's ProtocolError (e.g. RemoteDisconnected) in its own
+# ConnectionError, so both have to be treated as transient.
+_TRANSIENT_HTTP_ERRORS = (ProtocolError, requests.exceptions.ConnectionError)
+
+
 def resil_get(
     http_session: requests.Session,
     url: str,
@@ -475,7 +480,7 @@ def resil_get(
     timeout: int,
     headers: dict[str, str] | None = None,
 ) -> requests.Response | None:
-    """GET with 3 retries on urllib3 ProtocolError (TCP-level transient errors), 1s between attempts."""
+    """GET with 3 retries on transient connection errors, 1s between attempts."""
     request: requests.Response | None = None
     retries = 3
     actual_headers = headers if headers is not None else {"Content-Type": "application/json"}
@@ -483,7 +488,7 @@ def resil_get(
         try:
             request = http_session.get(url, stream=stream, headers=actual_headers, timeout=timeout)
             retries = 0
-        except ProtocolError:
+        except _TRANSIENT_HTTP_ERRORS:
             retries -= 1
             time.sleep(1)
     return request
@@ -500,7 +505,7 @@ def resil_post(
     for attempt in range(3):
         try:
             return http_session.post(url, data=json_data, headers=actual_headers, timeout=_TIMEOUT)
-        except ProtocolError as exc:
+        except _TRANSIENT_HTTP_ERRORS as exc:
             last_error = exc
             if attempt < 2:
                 time.sleep(1)
