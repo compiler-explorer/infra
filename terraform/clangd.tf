@@ -1,5 +1,6 @@
 locals {
   clangd_test_image_id = ""
+  clangd_image_id      = ""
   clangd_instance_type = "m7a.large"
   clangd_port          = 10260
 }

@@ -72,7 +72,7 @@ together with its clangd, and installing a new clang on EFS changes nothing here
 4. Put the image in `clangd_test_image_id` in `terraform/clangd.tf` and apply. That starts one host on its own that the
    load balancer never sends users to. Check it, including that Session Manager works, that `ce-clangd-catalogue` gets the
    list and that `curl -m 5 https://godbolt.org` fails. Then empty the setting again.
-5. Put the image in `clangd_image_id` in `terraform/clangd-route.tf` and apply. New hosts now use it. Running hosts
+5. Put the image in `clangd_image_id` in `terraform/clangd.tf` and apply. New hosts now use it. Running hosts
    stay as they are.
 6. Replace the running hosts one at a time, with a pause after each:
 

@@ -236,7 +236,7 @@ To reach another user, code that takes over clangd would have to get through all
 
 ```mermaid
 flowchart TB
-    subgraph L1["AWS: no SSH, no stored passwords, a role that can do almost nothing"]
+    subgraph L1["AWS: no internet access, no SSH, no stored passwords, a role that can do almost nothing"]
         subgraph L2["Firewall: the service can answer, but not call out"]
             subgraph L3["systemd: own user, read-only system, no privileges, memory limit"]
                 subgraph L4["AppArmor: clangd can't start programs or use the network"]

@@ -128,8 +128,8 @@ def test_hosts_read_from_where_we_publish():
     assert re.search(rf'clangd_catalogue_prefix\s+= "{PREFIX}"\n', network)
 
 
-@pytest.mark.parametrize("name", ["clangd.tf", "clangd-route.tf", "clangd-network.tf"])
-def test_hosts_have_no_way_to_the_internet(name: str):
-    config = (REPO_ROOT / "terraform" / name).read_text(encoding="utf-8")
+@pytest.mark.parametrize("path", sorted((REPO_ROOT / "terraform").glob("clangd*.tf")), ids=lambda path: path.name)
+def test_hosts_have_no_way_to_the_internet(path: Path):
+    config = path.read_text(encoding="utf-8")
     assert "0.0.0.0/0" not in config
     assert not re.search(r"(associate_public_ip_address|map_public_ip_on_launch)\s*=\s*true", config)
