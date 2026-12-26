@@ -81,8 +81,8 @@ Status page to our daily built compilers https://compiler-explorer.github.io/com
 
 # Cleaning up old AMIs
 
-`ce admin cleanup` lists the old AMIs, and the snapshots nothing uses any more, that it would remove. Add `--no-dry-run`
-to remove them. It only considers AMIs tagged `AmiCleanup=auto`.
+`ce admin cleanup` finds old AMIs tagged `AmiCleanup=auto`, and snapshots left behind by AMIs that no longer exist.
+It only lists them, unless you add `--no-dry-run` to remove them.
 
 # Deploying the admin site and associated lambda
 
