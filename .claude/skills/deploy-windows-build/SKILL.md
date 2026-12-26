@@ -42,11 +42,10 @@ Windows zips exist only for builds someone ran `deploy-win.yml` for. Check:
 aws s3 ls s3://compiler-explorer/dist/gh/main/NNNNN.zip
 ```
 
-If it's missing, start the build. `ce workflows deploy-win` currently fails with
-HTTP 422 (it sends a `branch` input the workflow doesn't have), so use `gh`:
+If it's missing, start the build:
 
 ```bash
-gh workflow run deploy-win.yml --repo compiler-explorer/compiler-explorer -f buildnumber=gh-NNNNN
+bin/ce workflows deploy-win gh-NNNNN
 gh run list --repo compiler-explorer/compiler-explorer --workflow deploy-win.yml --limit 1
 gh run watch <run-id> --repo compiler-explorer/compiler-explorer --exit-status
 ```
