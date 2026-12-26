@@ -1,7 +1,14 @@
 // Approvals for `ce admin run`. An AI agent can only ask for a command: `request` stores it and posts it on Discord
-// with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve. See docs/admin_run.md.
+// with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve, or takes the buttons away
+// after an hour. See docs/admin_run.md.
 import {createHash, createPublicKey, randomUUID, verify} from 'node:crypto';
-import {DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand} from '@aws-sdk/client-dynamodb';
+import {
+    DynamoDBClient,
+    GetItemCommand,
+    paginateScan,
+    PutItemCommand,
+    UpdateItemCommand,
+} from '@aws-sdk/client-dynamodb';
 import {
     GetUserIdCommand,
     IdentitystoreClient,
@@ -99,6 +106,7 @@ async function callDiscord(app, method, path, body) {
         signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Discord answered HTTP ${response.status}`);
+    return response.json();
 }
 
 // Why a command can't be approved, if it can't. What an admin sees must be exactly what runs.
@@ -171,9 +179,10 @@ export async function request({command, reason, where}, context) {
         ],
     };
     try {
-        await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
+        const {id: messageId} = await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
+        await update(id, {channel_id: app.channel_id, message_id: messageId});
     } catch (error) {
-        // Discord may have posted it all the same, so make sure that its buttons do nothing.
+        // It may be on Discord all the same, so make sure that its buttons do nothing.
         const pending = {expression: '#state = :pending', values: {':pending': {S: 'pending'}}};
         try {
             await update(id, {state: 'failed'}, pending);
@@ -229,6 +238,20 @@ async function update(id, values, condition = {}) {
 const reply = data => ({statusCode: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
 const tellPresser = text => reply({type: REPLY, data: {content: text, flags: ONLY_THEY_SEE_IT}});
 
+async function readItem(id) {
+    const {Item: item} = await dynamodb.send(
+        new GetItemCommand({TableName: TABLE, Key: {id: {S: id}}, ConsistentRead: true}),
+    );
+    return item;
+}
+
+// The post of a request that can't be approved any more, without its buttons
+const expired = (item, ids) => ({
+    content: content(item, 'asked to run this on the admin node, but the request expired: this did not run', ids),
+    components: [],
+    allowed_mentions: {parse: []},
+});
+
 async function start(item) {
     const {Command: started} = await ssmOnce.send(
         new SendCommandCommand({
@@ -271,9 +294,9 @@ async function pressed(interaction, ids) {
         item = updated.Attributes;
     } catch (error) {
         if (error.name !== 'ConditionalCheckFailedException') throw error;
-        return tellPresser(
-            'This was already decided, is over an hour old, or was never fully asked. Your press did nothing.',
-        );
+        const old = await readItem(id);
+        if (old && !old.decided_by) return reply({type: UPDATE_MESSAGE, data: expired(old, ids)});
+        return tellPresser('This was already decided. Your press did nothing.');
     }
 
     let status = `was refused by ${mention(approver, ids)}: this did not run`;
@@ -303,9 +326,7 @@ async function finished({'command-id': commandId}) {
     if (command.InstanceIds.join(',') !== process.env.ADMIN_NODE || !command.Comment) return;
     // Let the button press be recorded, and its answer arrive, or it would replace this.
     await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
-    const {Item: item} = await dynamodb.send(
-        new GetItemCommand({TableName: TABLE, Key: {id: {S: command.Comment}}, ConsistentRead: true}),
-    );
+    const item = await readItem(command.Comment);
     // Anyone who can run commands can set any comment. The id is missing if it couldn't be recorded.
     if (!item || !['approved', 'failed'].includes(item.state.S)) return;
     if (item.command_id && item.command_id.S !== commandId) return;
@@ -323,9 +344,38 @@ async function finished({'command-id': commandId}) {
     });
 }
 
-// Gets button presses from Discord, through a public URL, and the ends of commands from EventBridge. A request to the
-// URL can't look like an EventBridge event, as everything the sender controls is inside its headers and body.
+async function expireOld() {
+    const pages = paginateScan(
+        {client: dynamodb},
+        {
+            TableName: TABLE,
+            ConsistentRead: true,
+            FilterExpression:
+                '#state = :pending AND expires_at <= :now AND attribute_exists(message_id) ' +
+                'AND attribute_not_exists(post)',
+            ExpressionAttributeNames: {'#state': 'state'},
+            ExpressionAttributeValues: {
+                ':pending': {S: 'pending'},
+                ':now': {N: String(Math.floor(Date.now() / 1000))},
+            },
+        },
+    );
+    const {app, ids} = await discordSettings();
+    for await (const {Items: items} of pages) {
+        for (const item of items) {
+            // First, so that a post which can't be edited, such as a deleted one, doesn't hold up the others for good.
+            await update(item.id.S, {post: 'expired'});
+            const path = `/channels/${item.channel_id.S}/messages/${item.message_id.S}`;
+            await callDiscord(app, 'PATCH', path, expired(item, ids));
+        }
+    }
+}
+
+// Gets button presses from Discord, through a public URL, and from EventBridge the ends of commands and a regular call
+// to expire old requests. A request to the URL can't look like an EventBridge event, as everything the sender controls
+// is inside its headers and body.
 export async function decide(event) {
+    if (event.source === 'aws.events') return expireOld();
     if (event.source === 'aws.ssm') return finished(event.detail);
 
     const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : (event.body ?? '');
