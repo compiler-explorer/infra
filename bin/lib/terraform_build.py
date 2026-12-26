@@ -7,7 +7,8 @@ import uuid
 
 from lib.amazon import codebuild_client, logs_client
 
-PROJECT = "ce-terraform"
+PLAN_PROJECT = "ce-terraform-plan"
+APPLY_PROJECT = "ce-terraform"
 POLL_SECONDS = 5
 _LOG_SECONDS = 60
 # The last line that terraform/codebuild.sh prints.
@@ -16,11 +17,15 @@ END_MARKER = "[end of ce-terraform output]"
 
 def start_build(plan_id: str | None) -> str:
     """Start applying a saved plan, or making a new one if there is no plan id. Returns the build's id."""
-    variables = [{"name": "PLAN_ID", "value": plan_id, "type": "PLAINTEXT"}] if plan_id else []
+    if plan_id:
+        project = {
+            "projectName": APPLY_PROJECT,
+            "environmentVariablesOverride": [{"name": "PLAN_ID", "value": plan_id, "type": "PLAINTEXT"}],
+        }
+    else:
+        project = {"projectName": PLAN_PROJECT}
     # The token stops a retried request from starting a second build.
-    response = codebuild_client.start_build(
-        projectName=PROJECT, environmentVariablesOverride=variables, idempotencyToken=str(uuid.uuid4())
-    )
+    response = codebuild_client.start_build(**project, idempotencyToken=str(uuid.uuid4()))
     return response["build"]["id"]
 
 
