@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 from lib.amazon import get_current_key, s3_client
@@ -89,11 +90,28 @@ def fetch_catalogue(version: str) -> dict[str, list[dict[str, Any]]]:
     return lists
 
 
+def encode_list(entries: list[dict[str, Any]]) -> bytes:
+    return json.dumps(entries).encode("utf-8")
+
+
+def save_catalogue(directory: Path, version: str | None = None) -> dict[Path, int]:
+    """Write what publish_catalogue would upload to a directory. Returns the number of entries per file."""
+    lists = fetch_catalogue(version or get_prod_version())
+    directory.mkdir(parents=True, exist_ok=True)
+    counts = {}
+    for key, entries in lists.items():
+        path = directory / f"{key.split('/')[-2]}.json"
+        path.write_bytes(encode_list(entries))
+        counts[path] = len(entries)
+    return counts
+
+
 def publish_catalogue(version: str | None = None, dry_run: bool = False) -> dict[str, int]:
     """Publish the lists of a release, or of what prod runs. Returns the number of entries per object key."""
     lists = fetch_catalogue(version or get_prod_version())
     if not dry_run:
         for key, entries in lists.items():
-            body = json.dumps(entries).encode("utf-8")
-            s3_client.put_object(Bucket=BUCKET, Key=key, Body=body, ContentType="application/json", ACL="public-read")
+            s3_client.put_object(
+                Bucket=BUCKET, Key=key, Body=encode_list(entries), ContentType="application/json", ACL="public-read"
+            )
     return {key: len(entries) for key, entries in lists.items()}

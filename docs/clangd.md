@@ -32,7 +32,8 @@ discovery file of that release and the libraries from its `c++.amazon.properties
 Explorer that clangd needs has to be added to `bin/lib/clangd_catalogue.py` as well. The names there end in two spaces
 instead of `++`, because that is how S3 reads the address the hosts ask for. If this fails, the deploy goes on with a
 warning and the hosts keep the previous list. A rollback leaves the list alone: the newer one still works. `ce clangd
-publish-catalogue` writes it by hand, for any release with `--version`.
+publish-catalogue` writes it by hand, for any release with `--version`. With `--output DIR` it saves the same two files in
+a directory and uploads nothing, to look at them or test with them first.
 
 Logging in works as on compile nodes: over SSH, from the admin node. Unlike those, the hosts send nothing to Papertrail or
 Grafana, which they can't reach without a public address. Logs and metrics are only on the host, and are gone when it is

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from urllib.parse import unquote_plus
 
 import pytest
+from click.testing import CliRunner
 from lib.clangd_catalogue import (
     BUCKET,
     PREFIX,
@@ -17,6 +18,7 @@ from lib.clangd_catalogue import (
     get_prod_version,
     publish_catalogue,
 )
+from lib.cli.clangd import clangd_publish_catalogue
 from lib.installation_context import FetchFailure
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +96,24 @@ def test_dry_run_uploads_nothing(s3, requests_mock):
     requests_mock.get(PROPERTIES_URL, text=PROPERTIES)
     publish_catalogue("gh-1", dry_run=True)
     s3.put_object.assert_not_called()
+
+
+def test_output_saves_what_would_be_uploaded(s3, requests_mock, tmp_path: Path):
+    requests_mock.get(PROPERTIES_URL, text=PROPERTIES)
+    output = tmp_path / "new" / "lists"
+    result = CliRunner().invoke(clangd_publish_catalogue, ["--version", "gh-1", "--output", str(output)])
+    assert result.exit_code == 0, result.output
+    s3.put_object.assert_not_called()
+    saved = {path.name: path.read_bytes() for path in output.iterdir()}
+    assert {name: json.loads(body) for name, body in saved.items()} == {
+        "compilers.json": [GCC],
+        "libraries.json": LIBRARIES,
+    }
+    publish_catalogue("gh-1")
+    assert [call.kwargs["Body"] for call in s3.put_object.call_args_list] == [
+        saved["compilers.json"],
+        saved["libraries.json"],
+    ]
 
 
 def test_empty_list_publishes_nothing(s3, requests_mock):
