@@ -14,8 +14,9 @@ PATH=/home/ubuntu/infra/.venv/bin:/home/ubuntu/infra/bin:/usr/local/sbin:/usr/lo
 10 09 * * * cron_job "ce admin cleanup --no-dry-run"
 # GitHub's `schedule` trigger runs many hours late, so start our scheduled workflows from here (#2859).
 # install-nightly-compilers and cefs-gc need the admin node's one Actions runner, so they mustn't overlap.
-10 00 * * * cron_job "ce workflows dispatch infra install-nightly-libraries.yaml"
 15 00 * * * cron_job "ce workflows dispatch compiler-workflows nightly.yml"
+# The llvm and mlir libraries come from those builds, so install the libraries after them.
+00 03 * * * cron_job "ce workflows dispatch infra install-nightly-libraries.yaml"
 30 05 * * * cron_job "ce workflows dispatch infra install-nightly-compilers.yaml"
 00 06 * * * cron_job "ce workflows dispatch infra scheduled-nightly-lin-lib-builds.yaml"
 00 07 * * * cron_job "ce workflows dispatch infra ubuntu-kernel-watch.yml"
