@@ -1266,6 +1266,8 @@ libraries:
       - after_stage_script:
         # -Werror trips on warnings newer compilers added: -Wdeprecated-copy in clang, -Wmaybe-uninitialized in gcc.
         - sed -i -e 's/-Werror/-Wno-error/g' googletest/cmake/internal_utils.cmake
+        # Uses uintptr_t without <cstdint>, which libstdc++ 15 and later no longer include indirectly.
+        - sed -i -e 's/^#include <utility>/#include <cstdint>\n&/' googletest/src/gtest-death-test.cc
         after_stage_script_pwsh:
         - (Get-Content googletest/cmake/internal_utils.cmake) -replace '-Werror', '-Wno-error' | Set-Content googletest/cmake/internal_utils.cmake
         name: release-1.10.0
