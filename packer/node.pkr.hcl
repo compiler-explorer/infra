@@ -12,18 +12,7 @@ variable "BRANCH" {
   default = "main"
 }
 
-variable "MY_ACCESS_KEY" {
-  type    = string
-  default = ""
-}
-
-variable "MY_SECRET_KEY" {
-  type    = string
-  default = ""
-}
-
 data "amazon-ami" "ubuntu" {
-  access_key = "${var.MY_ACCESS_KEY}"
   filters = {
     name                = "ubuntu/images/*ubuntu-noble-24.04-amd64-server-*"
     root-device-type    = "ebs"
@@ -32,13 +21,11 @@ data "amazon-ami" "ubuntu" {
   most_recent = true
   owners      = ["099720109477"]
   region      = "us-east-1"
-  secret_key  = "${var.MY_SECRET_KEY}"
 }
 
 locals { timestamp = regex_replace(timestamp(), "[- TZ:]", "") }
 
 source "amazon-ebs" "ubuntu" {
-  access_key                  = "${var.MY_ACCESS_KEY}"
   ami_name                    = "compiler-explorer packer 24.04 @ ${local.timestamp}"
   associate_public_ip_address = true
   iam_instance_profile        = "XaniaBlog"
@@ -53,7 +40,6 @@ source "amazon-ebs" "ubuntu" {
   run_volume_tags = {
     Site = "CompilerExplorer"
   }
-  secret_key = "${var.MY_SECRET_KEY}"
   security_group_filter {
     filters = {
       "group-name" = "PackerBuild"
