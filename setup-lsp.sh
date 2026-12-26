@@ -3,8 +3,8 @@
 set -exuo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONF="${DIR}/init/clangd"
-RELEASE="${RELEASE:-/tmp/ce-clangd.tar.gz}"
+CONF="${DIR}/init/lsp"
+RELEASE="${RELEASE:-/tmp/ce-lsp.tar.gz}"
 NSJAIL_COMMIT=af90d218f0ccdcc6cc5f0a489a37d11e4add3b31
 NODE_VERSION=26.15.1
 NODE_SHA256=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
@@ -12,7 +12,7 @@ EFS_HOST=fs-db4c8192.efs.us-east-1.amazonaws.com
 
 export DEBIAN_FRONTEND=noninteractive
 
-echo "$(cat "${DIR}/clangd-release.sha256")  ${RELEASE}" | sha256sum --check --strict
+echo "$(cat "${DIR}/lsp-release.sha256")  ${RELEASE}" | sha256sum --check --strict
 
 systemctl disable --now apt-daily{,-upgrade}.{service,timer} unattended-upgrades.service || true
 echo 'APT::Install-Recommends "false";' >/etc/apt/apt.conf.d/99-no-install-recommends
@@ -65,19 +65,19 @@ tar --no-same-owner --strip-components=1 -xJf /tmp/node.tar.xz -C /opt/node
 rm -rf /tmp/node.tar.xz /opt/node/lib/node_modules /opt/node/bin/{npm,npx,corepack}
 /opt/node/bin/node --version
 
-mkdir /opt/ce-clangd
-tar --no-same-owner --strip-components=1 -xzf "${RELEASE}" -C /opt/ce-clangd
+mkdir /opt/ce-lsp
+tar --no-same-owner --strip-components=1 -xzf "${RELEASE}" -C /opt/ce-lsp
 rm -f "${RELEASE}"
-chown -R root:root /opt/ce-clangd /opt/node
-chmod -R u=rwX,go=rX /opt/ce-clangd /opt/node
-test -f /opt/ce-clangd/dist/index.js
-test -f /opt/ce-clangd/dist/fetch-catalogue.js
+chown -R root:root /opt/ce-lsp /opt/node
+chmod -R u=rwX,go=rX /opt/ce-lsp /opt/node
+test -f /opt/ce-lsp/dist/index.js
+test -f /opt/ce-lsp/dist/fetch-catalogue.js
 
-adduser --system --group --no-create-home --home /nonexistent ce-clangd
+adduser --system --group --no-create-home --home /nonexistent ce-lsp
 adduser --system --group --no-create-home --home /nonexistent ce-catalogue
 
 systemctl mask apport.service ctrl-alt-del.target ModemManager.service multipathd.{service,socket} rpcbind.{service,socket} udisks2.service
-install -o root -g root -m 644 "${CONF}/sysctl.conf" /etc/sysctl.d/99-zz-ce-clangd.conf
+install -o root -g root -m 644 "${CONF}/sysctl.conf" /etc/sysctl.d/99-zz-ce-lsp.conf
 rm -f /etc/sysctl.d/10-ptrace.conf
 echo 'install tls /bin/false' >/etc/modprobe.d/ce-disable-tls.conf
 update-initramfs -u
@@ -98,7 +98,7 @@ printf '%s -fstype=autofs program:/etc/auto.cefs.sub\n' {{0..9},{a..f}}{{0..9},{
 install -o root -g root -m 755 "${DIR}/init/auto.cefs.sub" /etc/auto.cefs.sub
 echo "/cefs /etc/auto.cefs" >/etc/auto.master.d/cefs.autofs
 
-install -o root -g root -m 644 "${CONF}/ce-clangd.env" /etc/ce-clangd.env
-install -o root -g root -m 644 "${CONF}"/ce-clangd{,-catalogue}.service "${CONF}/ce-clangd-catalogue.timer" /etc/systemd/system/
+install -o root -g root -m 644 "${CONF}/ce-lsp.env" /etc/ce-lsp.env
+install -o root -g root -m 644 "${CONF}"/ce-lsp{,-catalogue}.service "${CONF}/ce-lsp-catalogue.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable ce-clangd.service ce-clangd-catalogue.timer autofs.service
+systemctl enable ce-lsp.service ce-lsp-catalogue.timer autofs.service

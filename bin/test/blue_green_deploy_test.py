@@ -103,14 +103,14 @@ class TestRouterCacheOrdering(unittest.TestCase):
         self.assertLess(called.index("switch_target_group"), called.index("clear_router_cache"))
 
 
-class TestClangdCatalogue(unittest.TestCase):
-    """The clangd hosts get the compiler list of the release now on prod."""
+class TestLspCatalogue(unittest.TestCase):
+    """The LSP hosts get the compiler list of the release now on prod."""
 
     def _publish(self, env: Environment, **kwargs):
         with patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
             deployment = BlueGreenDeployment(Config(env=env))
         with patch("lib.blue_green_deploy.publish_catalogue", **kwargs) as publish:
-            deployment.publish_clangd_catalogue()
+            deployment.publish_lsp_catalogue()
         return publish
 
     def test_prod_publishes(self):
@@ -147,7 +147,7 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
             "update_compiler_routing_table", return_value={"added": 0, "updated": 0, "deleted": 0}
         )
         self.clear = self._patch("clear_router_cache", return_value=RouterCacheClearResult(required=1, cleared=1))
-        self.publish = self._patch_method("publish_clangd_catalogue")
+        self.publish = self._patch_method("publish_lsp_catalogue")
         self.scale = self._patch("scale_asg")
         self.reset_min = self._patch("reset_asg_min_size")
         self.set_key = self._patch("set_current_key")

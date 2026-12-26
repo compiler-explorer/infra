@@ -1,4 +1,4 @@
-"""Tests that the clangd image keeps the protections its hosts rely on."""
+"""Tests that the LSP image keeps the protections its hosts rely on."""
 
 from __future__ import annotations
 
@@ -10,13 +10,11 @@ import pytest
 from lib.cefs.autofs import make_first_level_map
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CONF = REPO_ROOT / "init" / "clangd"
-SETUP = (REPO_ROOT / "setup-clangd.sh").read_text(encoding="utf-8")
-SERVICE = (CONF / "ce-clangd.service").read_text(encoding="utf-8")
-CATALOGUE_SERVICE = (CONF / "ce-clangd-catalogue.service").read_text(encoding="utf-8")
-ENV = dict(
-    line.split("=", 1) for line in (CONF / "ce-clangd.env").read_text(encoding="utf-8").splitlines() if "=" in line
-)
+CONF = REPO_ROOT / "init" / "lsp"
+SETUP = (REPO_ROOT / "setup-lsp.sh").read_text(encoding="utf-8")
+SERVICE = (CONF / "ce-lsp.service").read_text(encoding="utf-8")
+CATALOGUE_SERVICE = (CONF / "ce-lsp-catalogue.service").read_text(encoding="utf-8")
+ENV = dict(line.split("=", 1) for line in (CONF / "ce-lsp.env").read_text(encoding="utf-8").splitlines() if "=" in line)
 
 
 def test_first_level_map_matches_ce_install_map():
@@ -39,7 +37,7 @@ def test_downloads_are_pinned(name: str):
 
 
 def test_release_is_pinned():
-    pin = (REPO_ROOT / "clangd-release.sha256").read_text(encoding="utf-8")
+    pin = (REPO_ROOT / "lsp-release.sha256").read_text(encoding="utf-8")
     assert re.fullmatch(r"[0-9a-f]{64}\n", pin)
 
 
@@ -62,7 +60,7 @@ def test_service_does_not_fetch_anything_itself():
 
 def test_hosts_have_no_aws_role():
     terraform = REPO_ROOT / "terraform"
-    config = "".join(path.read_text(encoding="utf-8") for path in terraform.glob("clangd*.tf"))
+    config = "".join(path.read_text(encoding="utf-8") for path in terraform.glob("lsp*.tf"))
     assert "aws_iam_role" not in config
     assert "instance_profile" not in config
 

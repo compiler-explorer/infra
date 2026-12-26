@@ -4,16 +4,16 @@ from pathlib import Path
 
 import click
 
-from lib.clangd_catalogue import BUCKET, publish_catalogue, save_catalogue
 from lib.cli import cli
+from lib.lsp_catalogue import BUCKET, publish_catalogue, save_catalogue
 
 
 @cli.group()
-def clangd():
-    """Commands for the clangd hosts."""
+def lsp():
+    """Commands for the LSP hosts."""
 
 
-@clangd.command(name="publish-catalogue")
+@lsp.command(name="publish-catalogue")
 @click.option("--version", help="Release to publish the lists of, such as gh-12345 (default: what prod runs)")
 @click.option("--dry-run", is_flag=True, help="Fetch and check the lists without uploading them")
 @click.option(
@@ -21,8 +21,8 @@ def clangd():
     type=click.Path(file_okay=False, path_type=Path),
     help="Save the lists in this directory instead of uploading them",
 )
-def clangd_publish_catalogue(version: str | None, dry_run: bool, output: Path | None):
-    """Put the compiler and library lists of a release where the clangd hosts can read them."""
+def lsp_publish_catalogue(version: str | None, dry_run: bool, output: Path | None):
+    """Put the compiler and library lists of a release where the LSP hosts can read them."""
     if output:
         for path, count in save_catalogue(output, version).items():
             print(f"Saved {count} entries to {path}")

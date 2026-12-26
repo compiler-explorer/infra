@@ -1,7 +1,7 @@
 # How clangd works, in pictures
 
 clangd gives the editor completions and hover information for C++. It runs on machines of its own, which never compile
-anything. The details are in [clangd.md](clangd.md).
+anything. The details are in [lsp.md](lsp.md).
 
 **Status:** the image and the test host are written and tested in a local VM. The route from godbolt.org is written but
 not public. Nothing runs on AWS yet.
@@ -15,7 +15,7 @@ flowchart LR
     B["Browser"] --> CF["CloudFront<br/>godbolt.org"]
     CF --> ALB["Load balancer"]
     ALB -->|"everything else"| CE["Compiler Explorer<br/>as today"]
-    ALB -->|"/clangd/ws"| H["clangd hosts"]
+    ALB -->|"/lsp/c++/ws"| H["LSP hosts"]
     CE -->|"reads"| EFS[("EFS<br/>compilers and<br/>libraries")]
     H -->|"reads"| EFS
     classDef new fill:#dbeafe,stroke:#1d4ed8,color:#111
@@ -101,7 +101,7 @@ A has the same three of their own. Nothing is shared between the two sets:
 flowchart LR
     U1["User A"] <-->|"connection A"| W1
     U2["User B"] <-->|"connection B"| W2
-    subgraph HOST["One clangd host"]
+    subgraph HOST["One LSP host"]
         subgraph S2["Only for user B"]
             W2["Worker B"] <-->|"private pipe"| J2["Jail B<br/>clangd B"]
         end
@@ -123,7 +123,7 @@ Suppose A has taken over clangd A completely. This is what they could try from i
 | Get worker A to fetch B's code | Worker A doesn't have it. It has one connection, A's, and one clangd, A's |
 | Leave something behind for the next user | The compilers and libraries are read-only, and the jail and its `/tmp` are thrown away when A leaves |
 | Start another program to get further | AppArmor lets the jail run clangd and nothing else |
-| Use up the machine so that B stops working | Each jail gets at most 1.25 GB of memory, 128 threads and one processor core. That can slow B down, but shows A nothing of B's |
+| Use up the machine so that B stops working | Each jail gets at most 1.25 GB of memory, 320 threads and one processor core. That can slow B down, but shows A nothing of B's |
 
 The Linux kernel enforces this, not clangd, so it still holds if clangd has a bug.
 
@@ -164,7 +164,7 @@ flowchart TD
 2. **The front process** is the one program on the host that listens for connections. It decides only whether a new
    connection may come in. There is room if all of these are true:
    - the host has fewer than 30 sessions
-   - this IP address has fewer than 6 of them
+   - this IP address has fewer than 25 of them
    - fewer than 4 sessions are starting up, and fewer than 2 of those are from this address
    - at least 1 GB of memory is free
 3. **The handover.** The front starts a worker and passes it the open connection itself, not the messages. The browser
@@ -209,7 +209,7 @@ After that, it checks every message in both directions:
 
 ```mermaid
 flowchart LR
-    M["Message from<br/>the browser"] --> Q{"One of the five<br/>allowed kinds?"}
+    M["Message from<br/>the browser"] --> Q{"One of the<br/>allowed kinds?"}
     Q -->|"yes"| C["clangd"]
     Q -->|"no"| X["Session ends"]
     C --> R{"Answer to a question<br/>this user asked?"}
@@ -219,12 +219,15 @@ flowchart LR
 
 | The browser may send | What the worker does |
 | --- | --- |
-| Open the source, or change it | Passes it to clangd, always as the same single file |
+| Open, change or close a file | Passes it to clangd. At most 3 files are open at once |
+| Send a project's other files, so that they can be included | Passes them to clangd. At most 100 files and 4 MB in all |
 | Ask for completions or hover information | Passes it on and remembers the question's number, so only its answer goes back |
 | Cancel a question | Passes it on |
+| Ask whether the connection still works | Answers it itself |
 | Anything else, or far too many messages | Ends the session |
 
-The worker copies only the known fields into a new message, so nothing extra comes along. Options that aren't on the
+Files exist only in the memory of this user's worker and clangd, under names below `/app` in the jail. A name that points
+anywhere else ends the session. The worker copies only the known fields into a new message, so nothing extra comes along. Options that aren't on the
 safe list are left out before clangd starts. If clangd ever answers a question that wasn't asked, the session ends.
 
 When the connection closes, clangd, the jail and the worker all end. A session also ends after 5 minutes without
@@ -272,7 +275,7 @@ nothing until we build a new image.
 
 ```mermaid
 flowchart TD
-    A["Install the new clang on EFS"] --> B["Run the clangd service's tests with it"]
+    A["Install the new clang on EFS"] --> B["Run the service's tests with it"]
     B --> C["Build a new image"]
     C --> D["Start a test host, without users"]
     D --> E{"Do we trust it?"}

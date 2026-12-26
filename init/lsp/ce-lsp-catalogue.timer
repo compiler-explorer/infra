@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh the ce-clangd catalogue
+Description=Refresh the ce-lsp catalogue
 
 [Timer]
 OnUnitInactiveSec=10min

@@ -24,7 +24,7 @@ variable "MY_SECRET_KEY" {
 
 variable "RELEASE" {
   type        = string
-  description = "Path of the ce-clangd release tarball; its SHA-256 must match clangd-release.sha256"
+  description = "Path of the ce-lsp release tarball; its SHA-256 must match lsp-release.sha256"
 }
 
 data "amazon-ami" "noble" {
@@ -44,7 +44,7 @@ locals { timestamp = regex_replace(timestamp(), "[- TZ:]", "") }
 
 source "amazon-ebs" "noble" {
   access_key                  = "${var.MY_ACCESS_KEY}"
-  ami_name                    = "compiler-explorer clangd 24.04 @ ${local.timestamp}"
+  ami_name                    = "compiler-explorer lsp 24.04 @ ${local.timestamp}"
   associate_public_ip_address = true
   iam_instance_profile        = "XaniaBlog"
   instance_type               = "m7a.large"
@@ -91,7 +91,7 @@ build {
   }
 
   provisioner "file" {
-    destination = "/tmp/ce-clangd.tar.gz"
+    destination = "/tmp/ce-lsp.tar.gz"
     source      = var.RELEASE
   }
 
@@ -109,7 +109,7 @@ build {
       "apt-get -y install git",
       "git clone -b ${var.BRANCH} https://github.com/compiler-explorer/infra.git /infra",
       "cd /infra",
-      "bash setup-clangd.sh", "rm -rf /infra/.git /root/.ssh /home/ubuntu/.ssh/known_hosts"
+      "bash setup-lsp.sh", "rm -rf /infra/.git /root/.ssh /home/ubuntu/.ssh/known_hosts"
     ]
   }
 }

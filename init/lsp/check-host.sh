@@ -3,7 +3,7 @@
 set -uo pipefail
 
 INFRA="${INFRA:-/infra}"
-CONF="${INFRA}/init/clangd"
+CONF="${INFRA}/init/lsp"
 failed=0
 
 fail() {
@@ -17,11 +17,11 @@ first_unprotected_path() {
     echo "${offender}"
 }
 
-for path in /infra/.deploy /etc/systemd/system/compiler-explorer.service /lib/systemd/system/compiler-explorer.service /opt/ce-clangd/app.js; do
+for path in /infra/.deploy /etc/systemd/system/compiler-explorer.service /lib/systemd/system/compiler-explorer.service /opt/ce-lsp/app.js; do
     [[ ! -e "${path}" ]] || fail "${path} exists: clangd must never share a machine with Compiler Explorer"
 done
 
-for path in /usr/local/bin/nsjail /opt/node /opt/ce-clangd /etc/ce-clangd.env /etc/nftables.conf \
+for path in /usr/local/bin/nsjail /opt/node /opt/ce-lsp /etc/ce-lsp.env /etc/nftables.conf \
     /etc/apparmor.d/usr.local.bin.nsjail /etc/auto.master.d/cefs.autofs /etc/auto.cefs /etc/auto.cefs.sub "${CONF}"; do
     if [[ ! -e "${path}" ]]; then
         fail "${path} is missing"
@@ -39,7 +39,7 @@ for profile in /usr/local/bin/nsjail ce-clangd-jailed; do
     grep -qxF "${profile} (enforce)" /sys/kernel/security/apparmor/profiles || fail "AppArmor does not enforce ${profile}"
 done
 
-nft list chain inet ce_clangd service 2>/dev/null | grep -q reject || fail "the firewall is not loaded"
+nft list chain inet ce_lsp service 2>/dev/null | grep -q reject || fail "the firewall is not loaded"
 
 while IFS='=' read -r key value; do
     actual=$(sysctl -n "${key// /}" 2>/dev/null)

@@ -1,4 +1,4 @@
-"""Gives the clangd hosts the compilers and libraries of a release, in the format of the site's API.
+"""Gives the LSP hosts the compilers and libraries of a release, in the format of the site's API.
 
 The hosts have no internet access, so they read these lists from S3.
 """
@@ -20,7 +20,7 @@ from lib.library_platform import LibraryPlatform
 _LOGGER = logging.getLogger(__name__)
 
 BUCKET = "compiler-explorer"
-PREFIX = "public/clangd"
+PREFIX = "public/lsp"
 COMPILER_FIELDS = ("id", "lang", "exe", "options", "compilerType", "instructionSet", "semver", "includeFlag")
 
 

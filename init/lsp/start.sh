@@ -50,4 +50,4 @@ if [[ "${label}" != *"ce-clangd-jailed"*"(enforce)" ]]; then
 fi
 echo "clangd is confined as ${label}"
 
-exec /opt/node/bin/node /opt/ce-clangd/dist/index.js
+exec /opt/node/bin/node /opt/ce-lsp/dist/index.js

@@ -1,4 +1,4 @@
-"""Tests for publishing the compiler and library lists to the clangd hosts."""
+"""Tests for publishing the compiler and library lists to the LSP hosts."""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from urllib.parse import unquote_plus
 
 import pytest
 from click.testing import CliRunner
-from lib.clangd_catalogue import (
+from lib.cli.lsp import lsp_publish_catalogue
+from lib.installation_context import FetchFailure
+from lib.lsp_catalogue import (
     BUCKET,
     PREFIX,
     get_object_key,
     get_prod_version,
     publish_catalogue,
 )
-from lib.cli.clangd import clangd_publish_catalogue
-from lib.installation_context import FetchFailure
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GCC = {"id": "g151", "lang": "c++", "exe": "/opt/compiler-explorer/gcc-15.1.0/bin/g++", "semver": "15.1"}
@@ -71,7 +71,7 @@ LIBRARIES = [
 
 @pytest.fixture(name="s3")
 def fixture_s3():
-    with patch("lib.clangd_catalogue.s3_client") as s3:
+    with patch("lib.lsp_catalogue.s3_client") as s3:
         s3.get_object.side_effect = lambda **_: {"Body": io.BytesIO(json.dumps(DISCOVERY).encode())}
         yield s3
 
@@ -87,8 +87,8 @@ def test_publishes_both_lists_of_a_release(s3, requests_mock):
     s3.get_object.assert_called_once_with(Bucket=BUCKET, Key="dist/discovery/release/gh-1.json")
     uploads = {call.kwargs["Key"]: json.loads(call.kwargs["Body"]) for call in s3.put_object.call_args_list}
     assert uploads == {
-        "public/clangd/api/compilers/c  ": [GCC],
-        "public/clangd/api/libraries/c  ": LIBRARIES,
+        "public/lsp/api/compilers/c  ": [GCC],
+        "public/lsp/api/libraries/c  ": LIBRARIES,
     }
 
 
@@ -101,7 +101,7 @@ def test_dry_run_uploads_nothing(s3, requests_mock):
 def test_output_saves_what_would_be_uploaded(s3, requests_mock, tmp_path: Path):
     requests_mock.get(PROPERTIES_URL, text=PROPERTIES)
     output = tmp_path / "new" / "lists"
-    result = CliRunner().invoke(clangd_publish_catalogue, ["--version", "gh-1", "--output", str(output)])
+    result = CliRunner().invoke(lsp_publish_catalogue, ["--version", "gh-1", "--output", str(output)])
     assert result.exit_code == 0, result.output
     s3.put_object.assert_not_called()
     saved = {path.name: path.read_bytes() for path in output.iterdir()}
@@ -130,25 +130,25 @@ def test_failed_fetch_publishes_nothing(s3, requests_mock):
     s3.put_object.assert_not_called()
 
 
-@patch("lib.clangd_catalogue.get_current_key", return_value="dist/gh/main/22942.tar.xz")
+@patch("lib.lsp_catalogue.get_current_key", return_value="dist/gh/main/22942.tar.xz")
 def test_prod_version(_mock_key):
     assert get_prod_version() == "gh-22942"
 
 
 @pytest.mark.parametrize("key", [None, "dist/something-else.tar.xz"])
 def test_unknown_prod_version_is_an_error(key: str | None):
-    with patch("lib.clangd_catalogue.get_current_key", return_value=key), pytest.raises(ValueError, match="release"):
+    with patch("lib.lsp_catalogue.get_current_key", return_value=key), pytest.raises(ValueError, match="release"):
         get_prod_version()
 
 
 def test_hosts_read_from_where_we_publish():
-    unit = (REPO_ROOT / "init/clangd/ce-clangd-catalogue.service").read_text(encoding="utf-8")
+    unit = (REPO_ROOT / "init/lsp/ce-lsp-catalogue.service").read_text(encoding="utf-8")
     assert f"CATALOGUE_URL=https://{BUCKET}.s3.us-east-1.amazonaws.com/{PREFIX} " in unit
-    network = (REPO_ROOT / "terraform/clangd-network.tf").read_text(encoding="utf-8")
-    assert re.search(rf'clangd_catalogue_prefix\s+= "{PREFIX}"\n', network)
+    network = (REPO_ROOT / "terraform/lsp-network.tf").read_text(encoding="utf-8")
+    assert re.search(rf'lsp_catalogue_prefix\s+= "{PREFIX}"\n', network)
 
 
-@pytest.mark.parametrize("path", sorted((REPO_ROOT / "terraform").glob("clangd*.tf")), ids=lambda path: path.name)
+@pytest.mark.parametrize("path", sorted((REPO_ROOT / "terraform").glob("lsp*.tf")), ids=lambda path: path.name)
 def test_hosts_have_no_way_to_the_internet(path: Path):
     config = path.read_text(encoding="utf-8")
     assert "0.0.0.0/0" not in config
