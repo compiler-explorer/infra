@@ -7,18 +7,7 @@ packer {
   }
 }
 
-variable "MY_ACCESS_KEY" {
-  type    = string
-  default = ""
-}
-
-variable "MY_SECRET_KEY" {
-  type    = string
-  default = ""
-}
-
 data "amazon-ami" "noble" {
-  access_key = "${var.MY_ACCESS_KEY}"
   filters = {
     name                = "ubuntu/images/*ubuntu-noble-24.04-amd64-server-*"
     root-device-type    = "ebs"
@@ -27,13 +16,11 @@ data "amazon-ami" "noble" {
   most_recent = true
   owners      = ["099720109477"]
   region      = "us-east-1"
-  secret_key  = "${var.MY_SECRET_KEY}"
 }
 
 locals { timestamp = regex_replace(timestamp(), "[- TZ:]", "") }
 
 source "amazon-ebs" "noble" {
-  access_key                  = "${var.MY_ACCESS_KEY}"
   ami_name                    = "ce-conan packer 24.04 @ ${local.timestamp}"
   associate_public_ip_address = true
   iam_instance_profile        = "XaniaBlog"
@@ -44,8 +31,7 @@ source "amazon-ebs" "noble" {
     volume_size           = 10
     volume_type           = "gp2"
   }
-  region     = "us-east-1"
-  secret_key = "${var.MY_SECRET_KEY}"
+  region = "us-east-1"
   security_group_filter {
     filters = {
       "group-name" = "PackerBuild"

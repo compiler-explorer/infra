@@ -65,6 +65,8 @@ SSO. If one is still there, everything keeps working exactly as before and you a
 - Check that `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and `AWS_PROFILE` are not set in your
   shell (`env | grep AWS_`, or `Get-ChildItem Env:AWS_*` in PowerShell), and remove them from
   your shell's startup files if they are.
+- If your infra checkout has a `config.json` at the top level, delete it. Image builds used to copy your access key
+  into it. Nothing reads it any more.
 
 ### 5. Sign in
 

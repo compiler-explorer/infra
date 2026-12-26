@@ -12,18 +12,7 @@ variable "BRANCH" {
   default = "main"
 }
 
-variable "MY_ACCESS_KEY" {
-  type    = string
-  default = ""
-}
-
-variable "MY_SECRET_KEY" {
-  type    = string
-  default = ""
-}
-
 data "amazon-ami" "jammy" {
-  access_key = "${var.MY_ACCESS_KEY}"
   filters = {
     name                = "ubuntu/images/*ubuntu-jammy-22.04-arm64-server-*"
     root-device-type    = "ebs"
@@ -32,13 +21,11 @@ data "amazon-ami" "jammy" {
   most_recent = true
   owners      = ["099720109477"]
   region      = "us-east-1"
-  secret_key  = "${var.MY_SECRET_KEY}"
 }
 
 locals { timestamp = regex_replace(timestamp(), "[- TZ:]", "") }
 
 source "amazon-ebs" "jammy" {
-  access_key                  = "${var.MY_ACCESS_KEY}"
   ami_name                    = "ce-smb arm packer 22.04 @ ${local.timestamp}"
   associate_public_ip_address = true
   iam_instance_profile        = "XaniaBlog"
@@ -53,7 +40,6 @@ source "amazon-ebs" "jammy" {
   run_volume_tags = {
     Site = "CompilerExplorer"
   }
-  secret_key = "${var.MY_SECRET_KEY}"
   security_group_filter {
     filters = {
       "group-name" = "PackerBuild"

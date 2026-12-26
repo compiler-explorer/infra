@@ -16,6 +16,9 @@ SSM_PLUGIN_DIR:=$(CURDIR)/.session-manager-plugin
 SSM_PLUGIN:=$(SSM_PLUGIN_DIR)/session-manager-plugin
 # Linux images are built over Session Manager (ssh_interface), which needs the plugin on PATH.
 PACKER_SSM = PATH="$(SSM_PLUGIN_DIR):$$PATH" $(PACKER)
+# The local docker images have no instance role, so they get a copy of your current AWS credentials. With SSO those
+# expire within hours. Needs version 2 of the AWS CLI.
+PACKER_LOCAL = creds="$$(aws configure export-credentials --format env)" && eval "$$creds" && $(PACKER)
 
 $(CURDIR)/.uv/uv:
 	@echo "Installing uv..."
@@ -31,52 +34,49 @@ $(UV_BIN):
 	@true
 endif
 
-config.json: make_json.py | $(UV_DEPS)
-	$(UV_BIN) run python make_json.py
-
 .PHONY: packer
-packer: config.json $(SSM_PLUGIN) ## Builds the base image for compiler explorer nodes
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/node.pkr.hcl
+packer: $(SSM_PLUGIN) ## Builds the base image for compiler explorer nodes
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/node.pkr.hcl
 
 .PHONY: packer-local
-packer-local: config.json ## Builds a local docker version of the compiler explorer node image
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/local.pkr.hcl
+packer-local: ## Builds a local docker version of the compiler explorer node image
+	$(PACKER_LOCAL) build -timestamp-ui $(EXTRA_ARGS) packer/local.pkr.hcl
 
 .PHONY: packer-admin
-packer-admin: config.json $(SSM_PLUGIN)  ## Builds the base image for the admin server
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/admin.pkr.hcl
+packer-admin: $(SSM_PLUGIN)  ## Builds the base image for the admin server
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/admin.pkr.hcl
 
 .PHONY: packer-conan
-packer-conan: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE conan-server
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/conan.pkr.hcl
+packer-conan: $(SSM_PLUGIN)  ## Builds the base image for the CE conan-server
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/conan.pkr.hcl
 
 .PHONY: packer-gpu-node
-packer-gpu-node: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE gpu nodes
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/gpu-node.pkr.hcl
+packer-gpu-node: $(SSM_PLUGIN)  ## Builds the base image for the CE gpu nodes
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/gpu-node.pkr.hcl
 
 .PHONY: packer-aarch64-node
-packer-aarch64-node: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE aarch64 nodes
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/aarch64-node.pkr.hcl
+packer-aarch64-node: $(SSM_PLUGIN)  ## Builds the base image for the CE aarch64 nodes
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/aarch64-node.pkr.hcl
 
 .PHONY: packer-smb
-packer-smb: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE smb-server
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/smb.pkr.hcl
+packer-smb: $(SSM_PLUGIN)  ## Builds the base image for the CE smb-server
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/smb.pkr.hcl
 
 .PHONY: packer-smb-local
-packer-smb-local: config.json  ## Builds the base image for the CE smb-server for local testing
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/smb-local.pkr.hcl
+packer-smb-local:  ## Builds the base image for the CE smb-server for local testing
+	$(PACKER_LOCAL) build -timestamp-ui $(EXTRA_ARGS) packer/smb-local.pkr.hcl
 
 .PHONY: packer-win
-packer-win: config.json  ## Builds the base image for the CE windows
-	$(PACKER) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/win.pkr.hcl
+packer-win:  ## Builds the base image for the CE windows
+	$(PACKER) build -timestamp-ui $(EXTRA_ARGS) packer/win.pkr.hcl
 
 .PHONY: packer-lsp
-packer-lsp: config.json $(SSM_PLUGIN)  ## Builds the image for the LSP hosts (needs RELEASE=path/to/ce-lsp.tar.gz)
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json -var "RELEASE=$(RELEASE)" $(EXTRA_ARGS) packer/lsp.pkr.hcl
+packer-lsp: $(SSM_PLUGIN)  ## Builds the image for the LSP hosts (needs RELEASE=path/to/ce-lsp.tar.gz)
+	$(PACKER_SSM) build -timestamp-ui -var "RELEASE=$(RELEASE)" $(EXTRA_ARGS) packer/lsp.pkr.hcl
 
 .PHONY: packer-ce-router
-packer-ce-router: config.json $(SSM_PLUGIN)  ## Builds the base image for the CE router
-	$(PACKER_SSM) build -timestamp-ui -var-file=config.json $(EXTRA_ARGS) packer/ce-router.pkr.hcl
+packer-ce-router: $(SSM_PLUGIN)  ## Builds the base image for the CE router
+	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/ce-router.pkr.hcl
 
 .PHONY: clean
 clean:  ## Cleans up everything
