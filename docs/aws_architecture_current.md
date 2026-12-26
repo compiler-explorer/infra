@@ -103,6 +103,7 @@ graph TB
         SQSBeta[SQS: beta-compilation-queue-blue/green.fifo<br/>Compilation requests]
         SQSStaging[SQS: staging-compilation-queue-blue/green.fifo<br/>Compilation requests]
         SQSRemote[SQS: win*/gpu-compilation-queue-blue/green.fifo<br/>Compilation requests]
+        SQSExec[SQS: prod/staging-execqueue-*.fifo<br/>Execution requests, shared by both colours]
         WSGateway[API Gateway: WebSocket<br/>events.compiler-explorer.com<br/>Result delivery]
     end
 
@@ -207,6 +208,16 @@ graph TB
     EC2Staging --> SQSStaging
     EC2Win --> SQSRemote
     EC2Gpu --> SQSRemote
+
+    %% Executions on ARM and benchmark hosts: beta uses prod's queues
+    EC2Prod --> SQSExec
+    EC2Beta --> SQSExec
+    EC2Staging --> SQSExec
+    EC2AArch --> SQSExec
+    EC2Profile --> SQSExec
+    EC2AArch --> WSGateway
+    EC2Profile --> WSGateway
+
     EC2Prod --> WSGateway
     EC2Beta --> WSGateway
     EC2Staging --> WSGateway

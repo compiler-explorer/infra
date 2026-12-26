@@ -276,7 +276,9 @@ The `./modules/blue_green` module creates:
    ```
 
 4. **Two SQS Queues** for compilation requests, `{environment}-compilation-queue-{color}.fifo`
-   (see [colored-queues-implementation.md](colored-queues-implementation.md))
+   (see [colored-queues-implementation.md](colored-queues-implementation.md)). The execution-only environments
+   (aarch64 and profile) don't use theirs: they read an execution queue such as
+   `prod-execqueue-aarch64-linux-cpu.fifo`, which both colors share
 
 ### ALB Listener Rule Configuration
 

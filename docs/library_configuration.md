@@ -270,8 +270,8 @@ PowerShell variant for Windows builds.
 
 Scripts are lists of shell commands (or PowerShell commands for `_pwsh` variants).
 
-Build-time variable expansion is available in `prebuild_script` (only with
-`build_type: cmake`) and `postbuild_script` (with `cmake` or `make`):
+Build-time variable expansion is available in `prebuild_script` and
+`postbuild_script`, with `build_type: cmake` or `make`:
 
 | Variable | Description |
 |---|---|
@@ -522,8 +522,7 @@ in every target version.
 ### Fortran Libraries
 
 All Fortran libraries use `type: github` and `build_type: fpm`. The
-`requires_tree_copy` key, which existing entries have and `fortran-library add` still
-writes, is no longer read: the builder always copies the source tree, because FPM modifies files in place during builds.
+builder always copies the source tree, because FPM modifies files in place during builds.
 
 ```yaml
 json_fortran:

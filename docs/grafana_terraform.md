@@ -19,8 +19,7 @@ Dashboard **Queue Scaling** (`dashboards.tf`, uid `ce-queue-scaling`) graphs the
 arrival rate per healthy instance for prod and beta. For beta that is the metric its
 arrival-rate policies track (it also has queue-depth policies), so keep its target in step with
 their `target_value` in `../beta-blue-green.tf`.
-Prod scales on queue depth and slot utilisation instead (`../prod-blue-green.tf`), so the
-target drawn for prod no longer matches a policy.
+Prod scales on queue depth and slot utilisation instead (`../prod-blue-green.tf`).
 Dashboard **Queue Latencies** (uid `8QNHEclVk`, `dashboards/queue-latencies.json`) shows
 queue-wait heatmaps from Prometheus plus a CloudWatch row with per-queue SQS depth and
 oldest-message age for prod. Edit the JSON, not the UI.

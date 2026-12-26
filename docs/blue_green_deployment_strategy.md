@@ -105,7 +105,9 @@ For each environment using blue-green:
    - `/compiler-explorer/{env}/active-color`
    - `/compiler-explorer/{env}/active-target-group-arn`
 4. **Two SQS Queues** for compilation requests, one per color (see
-   [colored-queues-implementation.md](colored-queues-implementation.md))
+   [colored-queues-implementation.md](colored-queues-implementation.md)). The execution-only environments
+   (aarch64 and profile) don't use theirs: they read an execution queue such as
+   `prod-execqueue-aarch64-linux-cpu.fifo`, which both colors share
 5. **Auto-scaling Policies** (where applicable): CPU-based scaling. SQS-based policies are defined next to the module
    call, in each environment's own Terraform file
 

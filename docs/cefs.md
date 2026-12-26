@@ -469,8 +469,8 @@ The `ce_install cefs unpack` and `ce_install cefs repack` commands enable in-pla
 ce_install cefs unpack "qt 6.10.0"
 
 # 2. Make modifications (permissions, files, patches, etc.)
-chmod -R a+rX /opt/compiler-explorer/qt-6.10.0
-echo "patched" > /opt/compiler-explorer/qt-6.10.0/VERSION
+chmod -R a+rX /opt/compiler-explorer/libs/qt/6.10.0
+echo "patched" > /opt/compiler-explorer/libs/qt/6.10.0/VERSION
 
 # 3. Repack into a new CEFS image with a new hash
 ce_install cefs repack "qt 6.10.0"
