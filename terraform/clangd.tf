@@ -13,14 +13,24 @@ resource "aws_security_group" "clangd" {
   }
 }
 
-resource "aws_security_group_rule" "clangd_https_out" {
+resource "aws_security_group_rule" "clangd_session_manager_out" {
+  security_group_id        = aws_security_group.clangd.id
+  type                     = "egress"
+  from_port                = 443
+  to_port                  = 443
+  protocol                 = "tcp"
+  source_security_group_id = aws_security_group.clangd_endpoints.id
+  description              = "Session Manager, through private endpoints"
+}
+
+resource "aws_security_group_rule" "clangd_s3_out" {
   security_group_id = aws_security_group.clangd.id
   type              = "egress"
   from_port         = 443
   to_port           = 443
   protocol          = "tcp"
-  cidr_blocks       = ["0.0.0.0/0"]
-  description       = "Session Manager and the public compiler list"
+  prefix_list_ids   = [aws_vpc_endpoint.clangd_s3.prefix_list_id]
+  description       = "The compiler list, through the S3 endpoint"
 }
 
 resource "aws_security_group_rule" "clangd_efs_out" {
@@ -94,9 +104,11 @@ resource "aws_instance" "clangd_test" {
   ami                         = local.clangd_test_image_id
   instance_type               = local.clangd_instance_type
   iam_instance_profile        = aws_iam_instance_profile.clangd.name
-  subnet_id                   = local.admin_subnet
+  subnet_id                   = aws_subnet.clangd["1a"].id
   vpc_security_group_ids      = [aws_security_group.clangd.id]
-  associate_public_ip_address = true
+  associate_public_ip_address = false
+  user_data                   = local.clangd_user_data
+  user_data_replace_on_change = true
   monitoring                  = false
 
   root_block_device {

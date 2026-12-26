@@ -11,7 +11,7 @@ Group=ce-catalogue
 StateDirectory=ce-clangd
 StateDirectoryMode=0755
 Environment=NODE_ENV=production UV_USE_IO_URING=0
-Environment=CATALOGUE_URL=https://godbolt.org CATALOGUE_FILE=/var/lib/ce-clangd/catalogue.json
+Environment=CATALOGUE_URL=https://compiler-explorer.s3.us-east-1.amazonaws.com/public/clangd CATALOGUE_FILE=/var/lib/ce-clangd/catalogue.json
 WorkingDirectory=/opt/ce-clangd
 ExecStart=/opt/node/bin/node /opt/ce-clangd/dist/fetch-catalogue.js
 TimeoutStartSec=150
