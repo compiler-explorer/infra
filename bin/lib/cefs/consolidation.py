@@ -587,6 +587,21 @@ def extract_candidates_from_manifest(
     return candidates
 
 
+def drop_retired_items(candidates: list[ConsolidationCandidate], known_names: set[str]) -> list[ConsolidationCandidate]:
+    """Leave out items that are still on disk but are no longer in the YAML, such as a replaced compiler version.
+
+    The safety check after consolidation can't find these, so it would undo their move to the new image, and the next
+    run would move them again.
+    """
+    kept = []
+    for candidate in candidates:
+        if candidate.name in known_names:
+            kept.append(candidate)
+        else:
+            _LOGGER.info("Leaving %s in its current image, as it is no longer in the YAML", candidate.name)
+    return kept
+
+
 def pack_items_into_groups(
     items: list[ConsolidationCandidate], max_size_bytes: int, min_items: int
 ) -> list[list[ConsolidationCandidate]]:

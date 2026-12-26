@@ -11,6 +11,7 @@ from lib.cefs.consolidation import (
     calculate_image_usage,
     create_group_manifest,
     determine_extraction_path,
+    drop_retired_items,
     extract_candidates_from_manifest,
     get_consolidated_item_status,
     group_images_by_usage,
@@ -950,3 +951,12 @@ def test_prepare_consolidation_items_rejects_duplicate_recon_names(tmp_path):
     # prepare_consolidation_items must raise ValueError to catch this.
     with pytest.raises(ValueError, match="Duplicate subdir name"):
         prepare_consolidation_items(group, Path("/cefs"))
+
+
+def test_drop_retired_items():
+    """A version that has gone from the YAML is still on disk, but can't be checked after a move."""
+    items = [
+        ConsolidationCandidate(name=name, nfs_path=Path(name), squashfs_path=Path("a.sqfs"), size=1)
+        for name in ("compilers/crystal 1.22.0", "compilers/crystal 1.22.1")
+    ]
+    assert drop_retired_items(items, {"compilers/crystal 1.22.1"}) == items[1:]
