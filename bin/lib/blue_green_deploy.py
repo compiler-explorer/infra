@@ -537,7 +537,7 @@ class BlueGreenDeployment:
             print("\nStep 6.5: Clearing router cache")
             self.clear_router_caches()
 
-            self.publish_clangd_catalogue(instances)
+            self.publish_clangd_catalogue()
 
             print(f"\n✅ Blue-green deployment complete! Now serving from {inactive_color}")
             print(f"Old {active_color} ASG remains running for rollback if needed")
@@ -637,20 +637,16 @@ class BlueGreenDeployment:
         print(f"     {router_cache_clear_command(self.env)}")
         print("")
 
-    def publish_clangd_catalogue(self, instance_ids: list[str]) -> None:
-        """Give the clangd hosts the compiler list of the instances now serving prod.
+    def publish_clangd_catalogue(self) -> None:
+        """Give the clangd hosts the compiler list of the release now on prod.
 
-        Asks an instance rather than the site, whose answers CloudFront caches. Not fatal: the clangd hosts keep
-        working with the previous list.
+        Not fatal: the clangd hosts keep working with the previous list.
         """
         if self.env != "prod":
             return
         print("\nPublishing the compiler list for the clangd hosts")
         try:
-            instance_ip = next(filter(None, map(get_instance_private_ip, instance_ids)), None)
-            if not instance_ip:
-                raise ValueError("no instance to ask for the list")
-            publish_catalogue(f"http://{instance_ip}")
+            publish_catalogue()
         except (BotoCoreError, ClientError, requests.RequestException, ValueError) as e:
             LOGGER.warning(f"Failed to publish the compiler list for the clangd hosts: {e}")
             print("  Run `ce clangd publish-catalogue` by hand, or clangd will not know about new compilers")
@@ -681,8 +677,6 @@ class BlueGreenDeployment:
         # are stored colour-agnostically, so a colour switch cannot invalidate them.
         print("\nClearing router cache")
         self.clear_router_caches()
-
-        self.publish_clangd_catalogue([instance["InstanceId"] for instance in asg_info["Instances"]])
 
         print(f"Rollback complete! Now serving from {previous_color}")
 

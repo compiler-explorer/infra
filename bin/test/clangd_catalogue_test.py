@@ -1,7 +1,8 @@
-"""Tests for publishing the compiler list to the clangd hosts."""
+"""Tests for publishing the compiler and library lists to the clangd hosts."""
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from pathlib import Path
@@ -10,54 +11,114 @@ from urllib.parse import unquote_plus
 
 import pytest
 import requests
-from lib.clangd_catalogue import BUCKET, PREFIX, RESOURCES, SITE_URL, get_object_key, publish_catalogue
+from lib.clangd_catalogue import (
+    BUCKET,
+    PREFIX,
+    PROPERTIES_URL,
+    get_object_key,
+    get_prod_version,
+    publish_catalogue,
+    read_libraries,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-COMPILERS = [{"id": "g151", "exe": "/opt/compiler-explorer/gcc-15.1.0/bin/g++"}]
-LIBRARIES = [{"id": "fmt", "versions": []}]
+GCC = {"id": "g151", "lang": "c++", "exe": "/opt/compiler-explorer/gcc-15.1.0/bin/g++", "semver": "15.1"}
+DISCOVERY = {"compilers": [{**GCC, "objdumper": "/usr/bin/objdump"}, {"id": "cg151", "lang": "c", "exe": "gcc"}]}
+PROPERTIES = """
+compilers=&gcc86
+libs.fmt.name={fmt}
+libs.fmt.versions=1000:trunk
+libs.fmt.options=-DSHARED
+libs.fmt.lookupname=fmtlib
+libs.fmt.versions.1000.version=10.0.0
+libs.fmt.versions.1000.path=/opt/libs/fmt/10.0.0/include:/opt/libs/fmt/extra
+libs.fmt.versions.1000.options=-DA=1 -DB
+libs.fmt.versions.trunk.version=trunk
+libs.fmt.versions.trunk.alias=main:latest
+libs.fmt.versions.trunk.packagedheaders=true
+"""
 
 
-@pytest.mark.parametrize("resource", RESOURCES)
+@pytest.fixture(name="s3")
+def fixture_s3():
+    with patch("lib.clangd_catalogue.s3_client") as s3:
+        s3.get_object.side_effect = lambda **_: {"Body": io.BytesIO(json.dumps(DISCOVERY).encode())}
+        yield s3
+
+
+@pytest.mark.parametrize("resource", ["compilers/c++", "libraries/c++"])
 def test_key_is_what_s3_makes_of_the_url(resource: str):
     assert get_object_key(resource) == unquote_plus(f"{PREFIX}/api/{resource}")
 
 
-@patch("lib.clangd_catalogue.s3_client")
-def test_publishes_both_lists(mock_s3, requests_mock):
-    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=LIBRARIES)
-    publish_catalogue()
-    uploads = {call.kwargs["Key"]: json.loads(call.kwargs["Body"]) for call in mock_s3.put_object.call_args_list}
+def test_reads_libraries():
+    assert read_libraries(PROPERTIES) == [
+        {
+            "id": "fmt",
+            "versions": [
+                {
+                    "id": "1000",
+                    "path": ["/opt/libs/fmt/10.0.0/include", "/opt/libs/fmt/extra"],
+                    "alias": [],
+                    "options": ["-DA=1", "-DB"],
+                    "packagedheaders": False,
+                    "version": "10.0.0",
+                    "lookupname": "fmtlib",
+                },
+                {
+                    "id": "trunk",
+                    "path": [],
+                    "alias": ["main", "latest"],
+                    "options": ["-DSHARED"],
+                    "packagedheaders": True,
+                    "version": "trunk",
+                    "lookupname": "fmtlib",
+                },
+            ],
+        }
+    ]
+
+
+def test_publishes_both_lists_of_a_release(s3, requests_mock):
+    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text=PROPERTIES)
+    publish_catalogue("gh-1")
+    s3.get_object.assert_called_once_with(Bucket=BUCKET, Key="dist/discovery/release/gh-1.json")
+    uploads = {call.kwargs["Key"]: json.loads(call.kwargs["Body"]) for call in s3.put_object.call_args_list}
     assert uploads == {
-        "public/clangd/api/compilers/c  ": COMPILERS,
-        "public/clangd/api/libraries/c  ": LIBRARIES,
+        "public/clangd/api/compilers/c  ": [GCC],
+        "public/clangd/api/libraries/c  ": read_libraries(PROPERTIES),
     }
 
 
-@patch("lib.clangd_catalogue.s3_client")
-def test_dry_run_uploads_nothing(mock_s3, requests_mock):
-    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=LIBRARIES)
-    publish_catalogue(dry_run=True)
-    mock_s3.put_object.assert_not_called()
+def test_dry_run_uploads_nothing(s3, requests_mock):
+    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text=PROPERTIES)
+    publish_catalogue("gh-1", dry_run=True)
+    s3.put_object.assert_not_called()
 
 
-@pytest.mark.parametrize("bad", [[], {"error": "no"}])
-@patch("lib.clangd_catalogue.s3_client")
-def test_bad_list_publishes_nothing(mock_s3, requests_mock, bad):
-    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=bad)
+def test_empty_list_publishes_nothing(s3, requests_mock):
+    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), text="compilers=&gcc86\n")
     with pytest.raises(ValueError, match="libraries"):
-        publish_catalogue()
-    mock_s3.put_object.assert_not_called()
+        publish_catalogue("gh-1")
+    s3.put_object.assert_not_called()
 
 
-@patch("lib.clangd_catalogue.s3_client")
-def test_failed_fetch_publishes_nothing(mock_s3, requests_mock):
-    requests_mock.get(f"{SITE_URL}/api/compilers/c++", status_code=503)
+def test_failed_fetch_publishes_nothing(s3, requests_mock):
+    requests_mock.get(PROPERTIES_URL.format(version="gh-1"), status_code=404)
     with pytest.raises(requests.HTTPError):
-        publish_catalogue()
-    mock_s3.put_object.assert_not_called()
+        publish_catalogue("gh-1")
+    s3.put_object.assert_not_called()
+
+
+@patch("lib.clangd_catalogue.get_current_key", return_value="dist/gh/main/22942.tar.xz")
+def test_prod_version(_mock_key):
+    assert get_prod_version() == "gh-22942"
+
+
+@pytest.mark.parametrize("key", [None, "dist/something-else.tar.xz"])
+def test_unknown_prod_version_is_an_error(key: str | None):
+    with patch("lib.clangd_catalogue.get_current_key", return_value=key), pytest.raises(ValueError, match="release"):
+        get_prod_version()
 
 
 def test_hosts_read_from_where_we_publish():

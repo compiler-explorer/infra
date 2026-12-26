@@ -26,10 +26,13 @@ Two rules come before everything else:
 the service does not start, so the load balancer sends it nobody.
 
 The compiler list is fetched by a separate unit, `ce-clangd-catalogue`, under another user. The service can read the
-list but not change it. The hosts can't reach godbolt.org, so a blue-green deploy or rollback of prod copies the list to
-`s3://compiler-explorer/public/clangd/`, and the hosts look there every ten minutes. The names there end in two spaces
-instead of `++`, because that is how S3 reads the address the hosts ask for. If the copy fails, the deploy goes on with a
-warning and the hosts keep the previous list. `ce clangd publish-catalogue` does it by hand.
+list but not change it. The hosts can't reach godbolt.org, so a blue-green deploy of prod writes the list to
+`s3://compiler-explorer/public/clangd/`, and the hosts look there every ten minutes. The compilers come from the
+discovery file of that release and the libraries from its `c++.amazon.properties`, so a new library setting in Compiler
+Explorer that clangd needs has to be added to `bin/lib/clangd_catalogue.py` as well. The names there end in two spaces
+instead of `++`, because that is how S3 reads the address the hosts ask for. If this fails, the deploy goes on with a
+warning and the hosts keep the previous list. A rollback leaves the list alone: the newer one still works. `ce clangd
+publish-catalogue` writes it by hand, for any release with `--version`.
 
 Session Manager works through private endpoints, which only exist while one of the two image settings is filled in. They
 have no private DNS, because that would change how every other machine in the VPC reaches AWS. The hosts get the names of
