@@ -1,11 +1,12 @@
-# Plots the arrival-rate scaling metric exactly as the ASG target-tracking policies compute it
-# (../prod-blue-green.tf, ../beta-blue-green.tf), so the graph and the scaler agree.
+# Plots the arrival-rate scaling metric exactly as beta's ASG target-tracking policies compute it
+# (../beta-blue-green.tf), so the graph and the scaler agree. Prod scales on other metrics
+# (../prod-blue-green.tf), so its graph has no target.
 locals {
   cloudwatch_datasource = { type = "cloudwatch", uid = "0sq-lf5Gz" }
   queue_scaling_colours = ["blue", "green"]
-  # target mirrors target_value on each environment's arrival-rate policy.
+  # target mirrors target_value on the environment's arrival-rate policy, and is null if it has none.
   queue_scaling_envs = [
-    { name = "prod", title = "Prod", target = 25 },
+    { name = "prod", title = "Prod", target = null },
     { name = "beta", title = "Beta", target = 20 },
   ]
   queue_scaling_env_colours = {
@@ -108,9 +109,12 @@ locals {
         panels    = []
       },
       merge(local.queue_scaling_timeseries_defaults, {
-        title       = "Arrivals per minute per healthy instance (target ${env.target})"
-        description = "The metric ${env.name}'s arrival-rate policy tracks: NumberOfMessagesSent on the colour's queue divided by its healthy target count, or the raw arrival rate when the colour has none. The ASG scales out while this sits above the dashed line."
-        gridPos     = { h = local.queue_scaling_panel_height, w = 8, x = 0, y = i * local.queue_scaling_row_height + 1 }
+        title = "Arrivals per minute per healthy instance${env.target == null ? "" : " (target ${env.target})"}"
+        description = join(" ", concat(
+          ["NumberOfMessagesSent on the colour's queue divided by its healthy target count, or the raw arrival rate when the colour has none."],
+          env.target == null ? [] : ["${env.name}'s arrival-rate policy tracks this: the ASG scales out while it sits above the dashed line."],
+        ))
+        gridPos = { h = local.queue_scaling_panel_height, w = 8, x = 0, y = i * local.queue_scaling_row_height + 1 }
         targets = flatten([
           for colour in local.queue_scaling_colours : [
             merge(local.queue_scaling_sent_queries["${env.name}-${colour}"], { hide = true }),
@@ -125,10 +129,10 @@ locals {
             custom = { thresholdsStyle = { mode = "dashed" } }
             thresholds = {
               mode = "absolute"
-              steps = [
-                { color = "transparent", value = null },
-                { color = "red", value = env.target },
-              ]
+              steps = concat(
+                [{ color = "transparent", value = null }],
+                [for target in [env.target] : { color = "red", value = target } if target != null],
+              )
             }
           }
           overrides = concat(local.queue_scaling_colour_overrides, local.queue_scaling_hidden_input_overrides)
@@ -146,7 +150,7 @@ locals {
       }),
       merge(local.queue_scaling_timeseries_defaults, {
         title       = "Healthy instances"
-        description = "HealthyHostCount (Maximum) per colour's target group; the divisor of the scaling metric."
+        description = "HealthyHostCount (Maximum) per colour's target group; the divisor of the arrivals per instance."
         gridPos     = { h = local.queue_scaling_panel_height, w = 8, x = 16, y = i * local.queue_scaling_row_height + 1 }
         targets     = [for colour in local.queue_scaling_colours : local.queue_scaling_healthy_queries["${env.name}-${colour}"]]
         fieldConfig = {
