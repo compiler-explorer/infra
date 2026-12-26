@@ -7,7 +7,8 @@ import signal
 import sys
 from typing import Any
 
-from botocore.exceptions import ClientError
+import requests
+from botocore.exceptions import BotoCoreError, ClientError
 
 from lib.amazon import elb_client, get_current_key, set_current_key, ssm_client
 from lib.aws_utils import (
@@ -25,6 +26,7 @@ from lib.builds_core import (
     set_version_for_deployment,
 )
 from lib.ce_utils import is_running_on_admin_node
+from lib.clangd_catalogue import publish_catalogue
 from lib.compiler_routing import CompilerRoutingError, update_compiler_routing_table
 from lib.deployment_utils import (
     check_instance_health,
@@ -535,6 +537,8 @@ class BlueGreenDeployment:
             print("\nStep 6.5: Clearing router cache")
             self.clear_router_caches()
 
+            self.publish_clangd_catalogue(instances)
+
             print(f"\n✅ Blue-green deployment complete! Now serving from {inactive_color}")
             print(f"Old {active_color} ASG remains running for rollback if needed")
 
@@ -633,6 +637,24 @@ class BlueGreenDeployment:
         print(f"     {router_cache_clear_command(self.env)}")
         print("")
 
+    def publish_clangd_catalogue(self, instance_ids: list[str]) -> None:
+        """Give the clangd hosts the compiler list of the instances now serving prod.
+
+        Asks an instance rather than the site, whose answers CloudFront caches. Not fatal: the clangd hosts keep
+        working with the previous list.
+        """
+        if self.env != "prod":
+            return
+        print("\nPublishing the compiler list for the clangd hosts")
+        try:
+            instance_ip = next(filter(None, map(get_instance_private_ip, instance_ids)), None)
+            if not instance_ip:
+                raise ValueError("no instance to ask for the list")
+            publish_catalogue(f"http://{instance_ip}")
+        except (BotoCoreError, ClientError, requests.RequestException, ValueError) as e:
+            LOGGER.warning(f"Failed to publish the compiler list for the clangd hosts: {e}")
+            print("  Run `ce clangd publish-catalogue` by hand, or clangd will not know about new compilers")
+
     def rollback(self) -> None:
         """Rollback to the previous color."""
         current_color = self.get_active_color()
@@ -659,6 +681,8 @@ class BlueGreenDeployment:
         # are stored colour-agnostically, so a colour switch cannot invalidate them.
         print("\nClearing router cache")
         self.clear_router_caches()
+
+        self.publish_clangd_catalogue([instance["InstanceId"] for instance in asg_info["Instances"]])
 
         print(f"Rollback complete! Now serving from {previous_color}")
 

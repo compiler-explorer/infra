@@ -16,5 +16,5 @@ def clangd():
 def clangd_publish_catalogue(dry_run: bool):
     """Copy the public compiler and library lists to where the clangd hosts can read them."""
     action = "Would publish" if dry_run else "Published"
-    for key, count in publish_catalogue(dry_run).items():
+    for key, count in publish_catalogue(dry_run=dry_run).items():
         print(f"{action} {count} entries to s3://{BUCKET}/{key!r}")

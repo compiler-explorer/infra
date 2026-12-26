@@ -10,7 +10,7 @@ from urllib.parse import unquote_plus
 
 import pytest
 import requests
-from lib.clangd_catalogue import API_URL, BUCKET, PREFIX, RESOURCES, get_object_key, publish_catalogue
+from lib.clangd_catalogue import BUCKET, PREFIX, RESOURCES, SITE_URL, get_object_key, publish_catalogue
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPILERS = [{"id": "g151", "exe": "/opt/compiler-explorer/gcc-15.1.0/bin/g++"}]
@@ -24,8 +24,8 @@ def test_key_is_what_s3_makes_of_the_url(resource: str):
 
 @patch("lib.clangd_catalogue.s3_client")
 def test_publishes_both_lists(mock_s3, requests_mock):
-    requests_mock.get(f"{API_URL}/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{API_URL}/libraries/c++", json=LIBRARIES)
+    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
+    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=LIBRARIES)
     publish_catalogue()
     uploads = {call.kwargs["Key"]: json.loads(call.kwargs["Body"]) for call in mock_s3.put_object.call_args_list}
     assert uploads == {
@@ -36,8 +36,8 @@ def test_publishes_both_lists(mock_s3, requests_mock):
 
 @patch("lib.clangd_catalogue.s3_client")
 def test_dry_run_uploads_nothing(mock_s3, requests_mock):
-    requests_mock.get(f"{API_URL}/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{API_URL}/libraries/c++", json=LIBRARIES)
+    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
+    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=LIBRARIES)
     publish_catalogue(dry_run=True)
     mock_s3.put_object.assert_not_called()
 
@@ -45,8 +45,8 @@ def test_dry_run_uploads_nothing(mock_s3, requests_mock):
 @pytest.mark.parametrize("bad", [[], {"error": "no"}])
 @patch("lib.clangd_catalogue.s3_client")
 def test_bad_list_publishes_nothing(mock_s3, requests_mock, bad):
-    requests_mock.get(f"{API_URL}/compilers/c++", json=COMPILERS)
-    requests_mock.get(f"{API_URL}/libraries/c++", json=bad)
+    requests_mock.get(f"{SITE_URL}/api/compilers/c++", json=COMPILERS)
+    requests_mock.get(f"{SITE_URL}/api/libraries/c++", json=bad)
     with pytest.raises(ValueError, match="libraries"):
         publish_catalogue()
     mock_s3.put_object.assert_not_called()
@@ -54,7 +54,7 @@ def test_bad_list_publishes_nothing(mock_s3, requests_mock, bad):
 
 @patch("lib.clangd_catalogue.s3_client")
 def test_failed_fetch_publishes_nothing(mock_s3, requests_mock):
-    requests_mock.get(f"{API_URL}/compilers/c++", status_code=503)
+    requests_mock.get(f"{SITE_URL}/api/compilers/c++", status_code=503)
     with pytest.raises(requests.HTTPError):
         publish_catalogue()
     mock_s3.put_object.assert_not_called()

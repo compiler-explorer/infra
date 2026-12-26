@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 
 import lib.cli  # noqa: F401 (must import before blue_green_deploy to avoid circular import)
+import requests
 from botocore.exceptions import ClientError
 from lib.blue_green_deploy import BlueGreenDeployment
 from lib.compiler_routing import CompilerRoutingError
@@ -100,6 +101,71 @@ class TestRouterCacheOrdering(unittest.TestCase):
         clear.assert_called_once_with("staging")
         called = self._called_names()
         self.assertLess(called.index("switch_target_group"), called.index("clear_router_cache"))
+
+
+class TestClangdCatalogue(unittest.TestCase):
+    """The clangd hosts get their compiler list from whatever now serves prod."""
+
+    def _publish(self, env: Environment, instance_ids: list[str], **kwargs):
+        with patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
+            deployment = BlueGreenDeployment(Config(env=env))
+        with (
+            patch("lib.blue_green_deploy.get_instance_private_ip", side_effect=[None, "172.30.0.9"]),
+            patch("lib.blue_green_deploy.publish_catalogue", **kwargs) as publish,
+        ):
+            deployment.publish_clangd_catalogue(instance_ids)
+        return publish
+
+    def test_prod_asks_the_first_reachable_instance(self):
+        self._publish(Environment.PROD, ["i-1", "i-2"]).assert_called_once_with("http://172.30.0.9")
+
+    def test_other_environments_publish_nothing(self):
+        self._publish(Environment.STAGING, ["i-1", "i-2"]).assert_not_called()
+
+    def test_failures_do_not_fail_the_deploy(self):
+        for error in (ValueError("empty"), requests.ConnectionError("down")):
+            self._publish(Environment.PROD, ["i-1", "i-2"], side_effect=error).assert_called_once()
+
+    def test_without_instances_nothing_is_published(self):
+        self._publish(Environment.PROD, []).assert_not_called()
+
+    def test_deploy_and_rollback_publish_after_the_switch(self):
+        for action in ("deploy", "rollback"):
+            with self.subTest(action), patch("lib.blue_green_deploy.is_running_on_admin_node", return_value=False):
+                deployment = BlueGreenDeployment(Config(env=Environment.STAGING))
+                calls = MagicMock()
+                info = {"DesiredCapacity": 1 if action == "rollback" else 0, "Instances": [{"InstanceId": "i-1"}]}
+                with (
+                    patch.multiple(
+                        deployment,
+                        get_active_color=MagicMock(return_value="blue"),
+                        get_inactive_color=MagicMock(return_value="green"),
+                        get_asg_name=MagicMock(return_value="asg"),
+                        switch_target_group=calls.switch,
+                        publish_clangd_catalogue=calls.publish,
+                        clear_router_caches=MagicMock(),
+                        _display_discovery_status=MagicMock(),
+                    ),
+                    patch.multiple(
+                        "lib.blue_green_deploy",
+                        get_asg_info=MagicMock(return_value=info),
+                        get_current_key=MagicMock(return_value="gh-100"),
+                        protect_asg_capacity=MagicMock(return_value=(0, 4)),
+                        restore_asg_capacity_protection=MagicMock(),
+                        reset_asg_min_size=MagicMock(),
+                        scale_asg=MagicMock(),
+                        wait_for_instances_healthy=MagicMock(return_value=["i-1"]),
+                        wait_for_http_health=MagicMock(return_value=["i-1"]),
+                        get_instance_private_ip=MagicMock(return_value=None),
+                        update_compiler_routing_table=MagicMock(return_value={"added": 0, "updated": 0, "deleted": 0}),
+                    ),
+                ):
+                    if action == "deploy":
+                        deployment.deploy(target_capacity=1, skip_confirmation=True, skip_compiler_check=True)
+                    else:
+                        deployment.rollback()
+                self.assertEqual([c[0] for c in calls.mock_calls], ["switch", "publish"])
+                calls.publish.assert_called_once_with(["i-1"])
 
 
 class TestDeploymentFailureCleanup(unittest.TestCase):

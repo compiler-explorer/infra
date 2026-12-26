@@ -8,7 +8,7 @@ import requests
 
 from lib.amazon import s3_client
 
-API_URL = "https://godbolt.org/api"
+SITE_URL = "https://godbolt.org"
 BUCKET = "compiler-explorer"
 PREFIX = "public/clangd"
 COMPILER_FIELDS = "id,lang,exe,options,compilerType,instructionSet,semver,includeFlag"
@@ -20,8 +20,10 @@ def get_object_key(resource: str) -> str:
     return f"{PREFIX}/api/{resource}".replace("+", " ")
 
 
-def fetch_list(resource: str, params: dict[str, str]) -> list[dict]:
-    response = requests.get(f"{API_URL}/{resource}", params=params, headers={"Accept": "application/json"}, timeout=60)
+def fetch_list(base_url: str, resource: str, params: dict[str, str]) -> list[dict]:
+    response = requests.get(
+        f"{base_url}/api/{resource}", params=params, headers={"Accept": "application/json"}, timeout=60
+    )
     response.raise_for_status()
     entries = response.json()
     if not isinstance(entries, list) or not entries:
@@ -29,9 +31,9 @@ def fetch_list(resource: str, params: dict[str, str]) -> list[dict]:
     return entries
 
 
-def publish_catalogue(dry_run: bool = False) -> dict[str, int]:
+def publish_catalogue(base_url: str = SITE_URL, dry_run: bool = False) -> dict[str, int]:
     """Publishes nothing unless every list could be fetched. Returns the number of entries per object key."""
-    lists = {get_object_key(resource): fetch_list(resource, params) for resource, params in RESOURCES.items()}
+    lists = {get_object_key(resource): fetch_list(base_url, resource, params) for resource, params in RESOURCES.items()}
     if not dry_run:
         for key, entries in lists.items():
             body = json.dumps(entries).encode("utf-8")
