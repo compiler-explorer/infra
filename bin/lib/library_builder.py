@@ -80,6 +80,8 @@ disable_compiler_ids = [
     "icc202190",
     "icc2021100",
     "g127",
+    # ftlc can't link prebuilt libraries
+    "ftlc0424",
 ]
 
 _propsandlibs: dict[str, Any] = defaultdict(lambda: [])
