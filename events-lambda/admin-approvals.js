@@ -29,6 +29,10 @@ const DISCORD_PARAM = '/admin/approvals_discord_app';
 // From SSO username to Discord user id.
 const DISCORD_IDS_PARAM = '/admin/discord_user_ids';
 const EXPIRY_SECONDS = 60 * 60;
+// An Approve pressed at the last second may still be on its way to the table.
+const EXPIRY_GRACE_SECONDS = 60;
+// Stop trying to edit a post after a day, as someone may have deleted it.
+const EXPIRE_FOR_SECONDS = 24 * 60 * 60;
 // All of it has to fit in a Discord message, which can have 2,000 characters.
 const MAX_COMMAND = 1500;
 const MAX_LINES = 30;
@@ -345,28 +349,35 @@ async function finished({'command-id': commandId}) {
 }
 
 async function expireOld() {
+    const now = Math.floor(Date.now() / 1000);
     const pages = paginateScan(
         {client: dynamodb},
         {
             TableName: TABLE,
             ConsistentRead: true,
             FilterExpression:
-                '#state = :pending AND expires_at <= :now AND attribute_exists(message_id) ' +
-                'AND attribute_not_exists(post)',
+                '#state = :pending AND expires_at BETWEEN :oldest AND :newest ' +
+                'AND attribute_exists(message_id) AND attribute_not_exists(post)',
             ExpressionAttributeNames: {'#state': 'state'},
             ExpressionAttributeValues: {
                 ':pending': {S: 'pending'},
-                ':now': {N: String(Math.floor(Date.now() / 1000))},
+                ':oldest': {N: String(now - EXPIRE_FOR_SECONDS)},
+                ':newest': {N: String(now - EXPIRY_GRACE_SECONDS)},
             },
         },
     );
     const {app, ids} = await discordSettings();
     for await (const {Items: items} of pages) {
         for (const item of items) {
-            // First, so that a post which can't be edited, such as a deleted one, doesn't hold up the others for good.
-            await update(item.id.S, {post: 'expired'});
             const path = `/channels/${item.channel_id.S}/messages/${item.message_id.S}`;
-            await callDiscord(app, 'PATCH', path, expired(item, ids));
+            try {
+                await callDiscord(app, 'PATCH', path, expired(item, ids));
+                await update(item.id.S, {post: 'expired'});
+            } catch (error) {
+                // The next call tries again, and the others needn't wait for that.
+                // eslint-disable-next-line no-console
+                console.error(error);
+            }
         }
     }
 }

@@ -34,9 +34,9 @@ beforeEach(t => {
     };
     t.mock.method(DynamoDBClient.prototype, 'send', async ({constructor, input}) => {
         if (constructor.name === 'ScanCommand') {
-            assert.match(input.FilterExpression, /^#state = :pending AND expires_at <= :now AND attribute_exists/);
-            const now = Number(input.ExpressionAttributeValues[':now'].N);
-            const old = item => item.state.S === 'pending' && Number(item.expires_at.N) <= now;
+            assert.match(input.FilterExpression, /^#state = :pending AND expires_at BETWEEN :oldest AND :newest AND/);
+            const [oldest, newest] = [':oldest', ':newest'].map(name => input.ExpressionAttributeValues[name].N);
+            const old = ({state, expires_at: {N: at}}) => state.S === 'pending' && at >= oldest && at <= newest;
             return {Items: Object.values(aws.items).filter(item => old(item) && item.message_id && !item.post)};
         }
         if (constructor.name === 'PutItemCommand') return void (aws.items[input.Item.id.S] = input.Item);
@@ -122,6 +122,7 @@ async function status(event) {
     return statusCode;
 }
 
+const secondsAgo = seconds => String(Math.floor(Date.now() / 1000) - seconds);
 const ask = (command = 'uptime') => request({command, reason: 'a test', where: 'cloud'}, CONTEXT);
 
 test("a request shows the whole command, pings only the agent's owner and runs nothing", async () => {
@@ -306,8 +307,11 @@ test('only requests that nobody decided in time lose their buttons, once', async
     const {id: old} = await ask();
     const {id: denied} = await ask('ls');
     await decide(press(`deny:${denied}`));
-    await ask('date');
-    for (const id of [old, denied]) aws.items[id].expires_at.N = '1000';
+    const {id: justNow} = await ask('date');
+    const {id: ancient} = await ask('who');
+    for (const id of [old, denied]) aws.items[id].expires_at.N = secondsAgo(100);
+    aws.items[justNow].expires_at.N = secondsAgo(10);
+    aws.items[ancient].expires_at.N = secondsAgo(100_000);
     aws.discord = [];
     await decide({source: 'aws.events'});
     await decide({source: 'aws.events'});
@@ -319,14 +323,17 @@ test('only requests that nobody decided in time lose their buttons, once', async
     assert.deepEqual(edit.components, []);
 });
 
-test("a post that can't be edited doesn't hold up the others", async () => {
-    for (const {id} of [await ask(), await ask()]) aws.items[id].expires_at.N = '1000';
+test('an edit that fails is tried again later, and does not hold up the others', async t => {
+    t.mock.method(console, 'error', () => {});
+    for (const {id} of [await ask(), await ask()]) aws.items[id].expires_at.N = secondsAgo(100);
     aws.discord = [];
-    aws.discordStatus = 404;
-    await assert.rejects(decide({source: 'aws.events'}), /HTTP 404/);
-    aws.discordStatus = 200;
+    aws.discordStatus = 429;
     await decide({source: 'aws.events'});
     assert.equal(aws.discord.length, 2);
+    aws.discordStatus = 200;
+    await decide({source: 'aws.events'});
+    await decide({source: 'aws.events'});
+    assert.equal(aws.discord.length, 4);
 });
 
 test("Discord's own check gets its answer", async () => {

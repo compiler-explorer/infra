@@ -44,8 +44,8 @@ permissions let it ask for a command, but not run one:
 
 1. `ce admin run '<command>' --reason '<why>'` posts the whole command on Discord, with Approve and Deny buttons.
 2. Someone in the SSO group `admin` (see `docs/aws_sso.md`) presses one within an hour. Nobody else's press counts, and
-   leaving the group ends it at once. Only the agent's owner is pinged. Within five minutes of the hour ending, the
-   post says that the request expired, and loses its buttons.
+   leaving the group ends it at once. Only the agent's owner is pinged. A few minutes after the hour, the post says
+   that the request expired, and loses its buttons.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
    post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running". If Discord
    says that the interaction failed, the command may still have started: the post says so once it ends, and pressing
