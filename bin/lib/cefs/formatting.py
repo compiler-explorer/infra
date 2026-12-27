@@ -194,7 +194,7 @@ def format_usage_statistics(stats, state: CEFSState, verbose: bool, cefs_mount_p
         lines.append(f"  Potential consolidation: {len(small_consolidated)} small consolidated images could be merged")
 
     if verbose:
-        lines.append("\nRun 'ce cefs consolidate --reconsolidate' to optimize partially used images")
+        lines.append("\nRun 'ce_install cefs consolidate --reconsolidate' to optimize partially used images")
 
     return lines
 

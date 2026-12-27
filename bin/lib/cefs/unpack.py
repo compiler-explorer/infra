@@ -162,7 +162,7 @@ def repack_cefs_item(
     """
     # Verify it's a directory (not a symlink)
     if nfs_path.is_symlink():
-        raise RuntimeError(f"{nfs_path} is a symlink (not unpacked, use 'ce install' instead)")
+        raise RuntimeError(f"{nfs_path} is a symlink (not unpacked, use 'ce_install install' instead)")
 
     if not nfs_path.is_dir():
         raise RuntimeError(f"{nfs_path} is not a directory")

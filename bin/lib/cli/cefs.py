@@ -132,9 +132,9 @@ def _show_broken_installations(state: CEFSState, context: CliContext) -> None:
 
     click.echo("\n" + "=" * 60)
     click.echo("\nRecommendations:")
-    click.echo("  • For installations with backups: use 'ce cefs rollback FILTER' to restore")
-    click.echo("  • For installations without backups: reinstall with 'ce install FILTER'")
-    click.echo("  • After fixing all references, run 'ce cefs gc --include-broken' to clean up")
+    click.echo("  • For installations with backups: use 'ce_install cefs rollback FILTER' to restore")
+    click.echo("  • For installations without backups: reinstall with 'ce_install install --force FILTER'")
+    click.echo("  • After fixing all references, run 'ce_install cefs gc --include-broken' to clean up")
 
 
 @cefs.command()
@@ -185,7 +185,7 @@ def status(context, show_usage: bool, verbose: bool, show_broken: bool):
 def convert(context: CliContext, filter_: list[str], force: bool, defer_backup_cleanup: bool):
     """Convert squashfs images to CEFS format for targets matching FILTER."""
     if not validate_cefs_mount_point(context.config.cefs.mount_point):
-        _LOGGER.error("CEFS mount point validation failed. Run 'ce cefs setup' first.")
+        _LOGGER.error("CEFS mount point validation failed. Run 'ce_install cefs setup' first.")
         raise click.ClickException("CEFS not properly configured")
 
     installables = context.get_installables(filter_)
@@ -517,7 +517,7 @@ def consolidate(
     FILTER can be used to select which items to consolidate (e.g., 'arm' for ARM compilers).
     """
     if not validate_cefs_mount_point(context.config.cefs.mount_point):
-        _LOGGER.error("CEFS mount point validation failed. Run 'ce cefs setup' first.")
+        _LOGGER.error("CEFS mount point validation failed. Run 'ce_install cefs setup' first.")
         raise click.ClickException("CEFS not properly configured")
 
     try:
@@ -1198,7 +1198,7 @@ def display_fsck_results(results: FSCKResults, verbose: bool, state: CEFSState) 
             if len(referenced_broken) > 3:
                 click.echo(f"    ... and {len(referenced_broken) - 3} more")
             click.echo("  • Compilers using these images work normally but cannot be reconsolidated")
-            click.echo("  • To fix: reinstall affected compilers, then run 'ce cefs gc --include-broken'")
+            click.echo("  • To fix: reinstall affected compilers, then run 'ce_install cefs gc --include-broken'")
 
         if unreferenced_broken:
             click.echo("  • These images have broken manifests and are NOT currently referenced:")
@@ -1207,7 +1207,7 @@ def display_fsck_results(results: FSCKResults, verbose: bool, state: CEFSState) 
             if len(unreferenced_broken) > 3:
                 click.echo(f"    ... and {len(unreferenced_broken) - 3} more")
             click.echo("  • These images can be safely deleted")
-            click.echo("  • Run 'ce cefs gc --include-broken' to remove them")
+            click.echo("  • Run 'ce_install cefs gc --include-broken' to remove them")
 
     if results.missing_manifests:
         click.echo("  • Images without manifests cannot be reconsolidated")
@@ -1225,7 +1225,7 @@ def display_fsck_results(results: FSCKResults, verbose: bool, state: CEFSState) 
         click.echo("  • .bak items: remnants from CEFS conversions (can be directories or symlinks)")
         click.echo("  • .DELETE_ME items: marked for deletion by previous operations")
         click.echo("  • These require manual cleanup (e.g., rm -rf *.bak *.DELETE_ME_*)")
-        click.echo("  • Note: 'ce cefs gc' only removes unreferenced CEFS images, not these items")
+        click.echo("  • Note: 'ce_install cefs gc' only removes unreferenced CEFS images, not these items")
 
     if not verbose:
         click.echo("\n📝 Run with --verbose for detailed file-by-file output")
@@ -1397,16 +1397,16 @@ def unpack(context: CliContext, defer_backup_cleanup: bool, filter_: list[str]):
 
     This is useful when you need to modify files in a CEFS image but cannot
     reinstall (e.g., upstream tarballs are gone). After unpacking, you can
-    modify the directory contents, then use 'ce cefs repack' to create a new
+    modify the directory contents, then use 'ce_install cefs repack' to create a new
     CEFS image with your changes.
 
     Example:
-        ce cefs unpack qt-6.10
-        chmod -R a+rX /opt/compiler-explorer/qt-6.10.0
-        ce cefs repack qt-6.10
+        ce_install cefs unpack "qt 6.10.0"
+        chmod -R a+rX /opt/compiler-explorer/libs/qt/6.10.0
+        ce_install cefs repack "qt 6.10.0"
     """
     if not validate_cefs_mount_point(context.config.cefs.mount_point):
-        _LOGGER.error("CEFS mount point validation failed. Run 'ce cefs setup' first.")
+        _LOGGER.error("CEFS mount point validation failed. Run 'ce_install cefs setup' first.")
         raise click.ClickException("CEFS not properly configured")
 
     if not filter_:
@@ -1474,18 +1474,18 @@ def repack(context: CliContext, defer_backup_cleanup: bool, filter_: list[str]):
     to CEFS with a new hash. The directory is replaced with a symlink to the
     new CEFS image.
 
-    Use this after you've unpacked a CEFS image with 'ce cefs unpack' and
+    Use this after you've unpacked a CEFS image with 'ce_install cefs unpack' and
     made modifications to the directory contents. The old CEFS image will
-    become unreferenced and can be removed with 'ce cefs gc'.
+    become unreferenced and can be removed with 'ce_install cefs gc'.
 
     Example:
-        ce cefs unpack qt-6.10
-        chmod -R a+rX /opt/compiler-explorer/qt-6.10.0
-        ce cefs repack qt-6.10
-        ce cefs gc
+        ce_install cefs unpack "qt 6.10.0"
+        chmod -R a+rX /opt/compiler-explorer/libs/qt/6.10.0
+        ce_install cefs repack "qt 6.10.0"
+        ce_install cefs gc
     """
     if not validate_cefs_mount_point(context.config.cefs.mount_point):
-        _LOGGER.error("CEFS mount point validation failed. Run 'ce cefs setup' first.")
+        _LOGGER.error("CEFS mount point validation failed. Run 'ce_install cefs setup' first.")
         raise click.ClickException("CEFS not properly configured")
 
     if not filter_:
