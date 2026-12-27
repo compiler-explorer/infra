@@ -466,7 +466,7 @@ class BlueGreenDeployment:
                 if response not in ["yes", "y"]:
                     print("Deployment cancelled. Traffic remains on current instances.")
                     # Cleanup will happen in finally block
-                    return
+                    raise DeploymentCancelledException("Deployment cancelled by user")
 
             # Step 3.5: Check compiler registration (unless skipped)
             if not skip_compiler_check:
@@ -486,7 +486,7 @@ class BlueGreenDeployment:
                         response = input("Continue with deployment? (yes/no): ").strip().lower()
                         if response not in ["yes", "y"]:
                             print("Deployment cancelled due to compiler registration issues.")
-                            return
+                            raise DeploymentCancelledException("Deployment cancelled by user") from None
             else:
                 print("\nStep 3.5: Skipping compiler registration check (--skip-compiler-check)")
 

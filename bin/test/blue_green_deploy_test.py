@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, call, patch
 
 import lib.cli  # noqa: F401 (must import before blue_green_deploy to avoid circular import)
 from botocore.exceptions import ClientError
-from lib.blue_green_deploy import BlueGreenDeployment
+from lib.blue_green_deploy import BlueGreenDeployment, DeploymentCancelledException
 from lib.compiler_routing import CompilerRoutingError
 from lib.deployment_utils import RouterCacheClearResult
 from lib.env import Config, Environment
@@ -169,6 +169,23 @@ class TestDeploymentFailureCleanup(unittest.TestCase):
 
         self.scale.assert_called_with("staging-green", 0, set_min_size=True)
         self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+
+    def test_declining_the_traffic_switch_cancels_and_cleans_up(self):
+        with patch("builtins.input", return_value="no"), self.assertRaises(DeploymentCancelledException):
+            self.deployment.deploy(target_capacity=1, version="gh-101", skip_compiler_check=True)
+
+        self.switch.assert_not_called()
+        self.scale.assert_called_with("staging-green", 0, set_min_size=True)
+        self.set_key.assert_called_once_with(self.deployment.cfg, "gh-100")
+
+    def test_declining_after_a_compiler_registration_timeout_cancels_and_cleans_up(self):
+        self._patch("wait_for_compiler_registration", side_effect=TimeoutError)
+
+        with patch("builtins.input", side_effect=["yes", "no"]), self.assertRaises(DeploymentCancelledException):
+            self.deployment.deploy(target_capacity=1, version="gh-101")
+
+        self.switch.assert_not_called()
+        self.scale.assert_called_with("staging-green", 0, set_min_size=True)
 
     def test_routing_update_failure_does_not_fail_the_deploy(self):
         self.wait.return_value = ["i-new1", "i-new2"]
