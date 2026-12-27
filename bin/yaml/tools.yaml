@@ -223,14 +223,12 @@ tools:
       - trunk
   fpm:
     type: singleFile
-    url: https://github.com/fortran-lang/fpm/releases/download/v{{name}}/fpm-{{name}}-linux-x86_64
+    url: https://github.com/fortran-lang/fpm/releases/download/v{{name}}/fpm-{{name}}-linux-x86_64-gcc-12
     dir: fpm-{{name}}
     check_exe: fpm --version
     filename: fpm
-    after_stage_script:
-    - chmod +x fpm
     targets:
-    - 0.9.0
+    - 0.13.0
   baksmali:
     type: singleFile
     dir: baksmali-{{name}}

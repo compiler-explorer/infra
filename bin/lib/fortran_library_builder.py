@@ -26,18 +26,26 @@ class FortranLibraryBuilder(LibraryBuilder):
         with open_script(Path(buildfolder) / self.script_filename) as f:
             f.write("#!/bin/sh\n\n")
 
+            # fpm ignores CC and CXX, and without these it looks for a C compiler on the PATH.
             if compilerexe.endswith("gfortran"):
                 compilerexecc = compilerexe[:-7] + "cc"
                 compilerexecxx = compilerexe[:-7] + "++"
 
-                f.write(f"export CC={compilerexecc}\n")
-                f.write(f"export CXX={compilerexecxx}\n")
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
+            elif compilerexe.endswith(("/flang", "/flang-new")):
+                # flang is always installed together with the clang it was built with.
+                compilerexecc = os.path.dirname(compilerexe) + "/clang"
+                compilerexecxx = os.path.dirname(compilerexe) + "/clang++"
+
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
             elif (compilerexe.endswith("ifort") or compilerexe.endswith("ifx")) and toolchain:
                 compilerexecc = toolchain + "/bin/gcc"
                 compilerexecxx = toolchain + "/bin/g++"
 
-                f.write(f"export CC={compilerexecc}\n")
-                f.write(f"export CXX={compilerexecxx}\n")
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
 
             libparampaths = ["./lib"]
 
@@ -65,13 +73,22 @@ class FortranLibraryBuilder(LibraryBuilder):
                 for line in self.buildconfig.prebuild_script:
                     f.write(f"{line}\n")
 
-                f.write(f'export FPM_FC="{compilerexe}"\n')
+                if "/aocc-" in compilerexe:
+                    # fpm tells the old flang that AOCC has from LLVM's, which takes other options, by this file name.
+                    # A symlink won't do, because flang looks for its modules next to the name it is run as.
+                    f.write(f"printf '#!/bin/sh\\nexec {compilerexe} \"$@\"\\n' > flang-classic\n")
+                    f.write("chmod +x flang-classic\n")
+                    f.write('export FPM_FC="$PWD/flang-classic"\n')
+                else:
+                    f.write(f'export FPM_FC="{compilerexe}"\n')
                 f.write(f'export FPM_FFLAGS="{fortran_flags}"\n')
                 f.write(f'export FPM_LDFLAGS="{ldflags} {rpathflags}"\n')
 
                 f.write(
                     self.script_run_logged(
-                        "/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose", "cefpmbuildlog.txt", "fpm build failed:"
+                        "/opt/compiler-explorer/fpm-0.13.0/fpm build --verbose",
+                        "cefpmbuildlog.txt",
+                        "fpm build failed:",
                     )
                 )
 
