@@ -167,6 +167,33 @@ class BlueGreenDeployment:
         # Update SSM parameters
         self._update_ssm_parameters(new_color, new_tg_arn)
 
+    def serve_shut_down_page(self) -> None:
+        """Have the load balancer answer for this environment itself, until the next deploy or switch.
+
+        With no servers behind it, the load balancer would answer 503, which sets off the site-wide
+        5xx alarm whenever somebody crawls the pages of an environment we shut down on purpose.
+        """
+        if not self.cfg.env.path_pattern:
+            raise ValueError(f"{self.env} is the load balancer's default, so it can't be replaced by a page")
+        rule_arn = self.get_listener_rule_arn()
+        if not rule_arn:
+            raise ValueError(f"No listener rule found for environment {self.env}")
+
+        print(f"Answering requests for {self.env} with a 'not running' page")
+        elb_client.modify_rule(
+            RuleArn=rule_arn,
+            Actions=[
+                {
+                    "Type": "fixed-response",
+                    "FixedResponseConfig": {
+                        "StatusCode": "404",
+                        "ContentType": "text/plain",
+                        "MessageBody": f"The Compiler Explorer {self.env} environment is not running at the moment.\n",
+                    },
+                }
+            ],
+        )
+
     def get_current_capacity(self) -> int:
         """Get the current capacity of the active ASG."""
         active_color = self.get_active_color()

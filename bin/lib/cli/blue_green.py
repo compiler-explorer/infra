@@ -514,6 +514,8 @@ def blue_green_shutdown(cfg: Config, skip_confirmation: bool):
         print(
             f"{cfg.env.value.capitalize()} environment is already shut down (active {active_color} ASG has 0 instances)"
         )
+        if cfg.env.path_pattern:
+            deployment.serve_shut_down_page()
         return
 
     current_capacity = asg_info["DesiredCapacity"]
@@ -533,8 +535,10 @@ def blue_green_shutdown(cfg: Config, skip_confirmation: bool):
         # Need to set minimum size to 0 first, then scale down
         reset_asg_min_size(active_asg, 0)
         scale_asg(active_asg, 0)
+        if cfg.env.path_pattern:
+            deployment.serve_shut_down_page()
         print(f"✅ {cfg.env.value.capitalize()} environment shut down successfully")
-        print(f"To restart: run 'ce --env {cfg.env.value} blue-green deploy' or scale up manually")
+        print(f"To restart: run 'ce --env {cfg.env.value} blue-green deploy'")
     except ClientError as e:
         print(f"Shutdown failed: {e}")
         raise
