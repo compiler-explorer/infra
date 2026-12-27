@@ -26,14 +26,16 @@ LOG_GROUP=/ce/admin-run
 
 copy_to_cloudwatch() {
   local stream
+  local -a logs=(aws logs --region us-east-1 --cli-connect-timeout 10 --cli-read-timeout 10)
   stream=cron-$(basename "${LOG}")
-  aws logs create-log-stream --region us-east-1 --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" || return 1
-  # Our install scripts print signed download links, so remove what follows the ? in any address. Do that before
-  # shortening the output, which could cut an address in half. CloudWatch refuses an event over 256 kB.
-  sed -E "s#(https?://[^? ]*)\?[^ '\"]*#\1?REMOVED#g" "${LOG}" | tail -c 100000 |
+  "${logs[@]}" create-log-stream --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" || return 1
+  # Our install scripts print signed download links, so remove the parameters from anything like an address. Do that
+  # before shortening the output, which could cut an address in half. CloudWatch refuses an event over 256 kB.
+  # The C locale lets sed match bytes that aren't valid UTF-8, and the timeout is for a job that left something writing.
+  LC_ALL=C timeout 20 sed -E "s#\?[^ '\"]*=[^ '\"]*#?REMOVED#g" "${LOG}" | tail -c 100000 |
     jq -Rs --arg title "Cron job failed with exit code ${STATUS}: ${COMMAND}" \
       '[{timestamp: (now * 1000 | floor), message: ($title + "\n" + .)}]' |
-    aws logs put-log-events --region us-east-1 --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" \
+    "${logs[@]}" put-log-events --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" \
       --log-events file:///dev/stdin >/dev/null
 }
 
