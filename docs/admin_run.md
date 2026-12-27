@@ -32,7 +32,7 @@ permission to change production, and every command as a production change.
 
 To watch the output of running commands, use `ce admin log` (it needs version 2 of the AWS CLI). It shows the last 10
 minutes and then follows; `--since 2h` goes further back and `--no-follow` stops at the end. It only reads, so it needs
-nobody's OK.
+nobody's OK. It also shows the output of any job in the admin crontabs that failed: see `bin/cron_job`.
 
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
 prints secrets. Don't put a secret in the command or the reason either, as both also go to Discord.

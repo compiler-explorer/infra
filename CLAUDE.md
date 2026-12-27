@@ -278,7 +278,8 @@ The `ce workflows` command group provides functionality to trigger GitHub Action
   - Use `--dry-run` to print the message instead
 
 Jobs that run directly from the admin crontabs go through `bin/cron_job`, which posts to the same Discord channel if one
-fails and saves its output in `~/cron-logs` on the admin node (`/root/cron-logs` for root's jobs).
+fails. `ce admin log --since 1d --no-follow` shows the end of its output, and all of it is in `~/cron-logs` on the admin
+node (`/root/cron-logs` for root's jobs).
 
 - **`ce workflows list`** - List available workflows across repositories
 

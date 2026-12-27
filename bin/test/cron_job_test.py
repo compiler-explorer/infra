@@ -20,7 +20,14 @@ def fixture_run_job(tmp_path):
         (commands / name).write_text(f"#!/bin/bash\n{script}\n")
         (commands / name).chmod(0o755)
 
-    write_command("aws", "echo https://webhook")
+    write_command(
+        "aws",
+        f"""case "$*" in
+          *get-parameter*) echo https://webhook ;;
+          *create-log-stream*) exit "${{LOGS_STATUS:-0}}" ;;
+          *put-log-events*) cat >{tmp_path}/events; exit "${{LOGS_STATUS:-0}}" ;;
+        esac""",
+    )
     write_command("curl", f'cat >{tmp_path}/posted; cat "${{@: -1}}" >{tmp_path}/config; exit "${{CURL_STATUS:-0}}"')
 
     def run(command: str, **env: str) -> subprocess.CompletedProcess:
@@ -48,6 +55,23 @@ def test_a_job_that_fails_is_posted_without_its_output(run_job, tmp_path):
     assert str(log) in posted["content"]
     assert "\na secret" not in posted["content"]
     assert (tmp_path / "config").read_text() == 'url = "https://webhook"\n'
+
+
+def test_the_output_of_a_failure_is_copied_without_signed_links(run_job, tmp_path):
+    run_job(
+        """echo "+ PRESIGNED_URL='https://bucket/file.tgz?X-Amz-Signature=secret&x=1'"; echo 'url: /f.tgz?sig=a (failed)'; echo 'what? why'; exit 2"""
+    )
+    [event] = json.loads((tmp_path / "events").read_text())
+    title, *output = event["message"].splitlines()
+    assert title.startswith("Cron job failed with exit code 2: echo ")
+    assert output == ["+ PRESIGNED_URL='https://bucket/file.tgz?REMOVED'", "url: /f.tgz?REMOVED (failed)", "what? why"]
+    assert "ce admin log" in json.loads((tmp_path / "posted").read_text())["content"]
+
+
+def test_a_failure_is_posted_even_if_its_output_cannot_be_copied(run_job, tmp_path):
+    result = run_job("exit 3", LOGS_STATUS="1")
+    assert (result.returncode, result.stdout, result.stderr) == (3, "", "")
+    assert "couldn't be copied to CloudWatch" in json.loads((tmp_path / "posted").read_text())["content"]
 
 
 def test_a_failure_that_cannot_be_posted_is_printed_for_cron_to_mail(run_job):

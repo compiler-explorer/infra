@@ -133,7 +133,10 @@ def admin_run_result(request: bool, id_: str):
 @click.option("--since", default="10m", show_default=True, help="How far back to start, such as 30m, 2h or 1d")
 @click.option("--follow/--no-follow", default=True, show_default=True, help="Keep showing new output until Ctrl-C")
 def admin_log(since: str, follow: bool):
-    """Show the output of `ce admin run` commands, live. This only reads the log. Needs version 2 of the AWS CLI."""
+    """Show the output of `ce admin run` commands, live, and of failed cron jobs.
+
+    This only reads the log. Needs version 2 of the AWS CLI.
+    """
     try:
         aws = find_aws_cli()
     except RuntimeError as e:
