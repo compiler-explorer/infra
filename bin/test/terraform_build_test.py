@@ -16,13 +16,23 @@ def fixture_codebuild():
 
 
 @pytest.mark.parametrize(
-    "plan_id, variables", [(None, []), ("1-abc", [{"name": "PLAN_ID", "value": "1-abc", "type": "PLAINTEXT"}])]
+    "plan_id, expected",
+    [
+        (None, {"projectName": "ce-terraform-plan"}),
+        (
+            "1-abc",
+            {
+                "projectName": "ce-terraform",
+                "environmentVariablesOverride": [{"name": "PLAN_ID", "value": "1-abc", "type": "PLAINTEXT"}],
+            },
+        ),
+    ],
 )
-def test_start_build_overrides_nothing_but_the_plan_id(codebuild, plan_id, variables):
+def test_start_build_overrides_nothing_but_the_plan_id(codebuild, plan_id, expected):
     assert start_build(plan_id) == "ce-terraform:1"
     sent = codebuild.start_build.call_args.kwargs
     assert sent.pop("idempotencyToken")
-    assert sent == {"projectName": "ce-terraform", "environmentVariablesOverride": variables}
+    assert sent == expected
 
 
 def test_wait_for_build_polls_until_complete(codebuild):

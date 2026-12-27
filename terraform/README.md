@@ -21,12 +21,17 @@ In either directory:
 On the admin node, for the main root only:
 
 * `ce terraform plan` -> plans what is on `main`, prints the plan and saves it
-* `ce terraform apply ID` -> applies exactly that plan, within an hour. Terraform refuses it if someone has applied
-  something else in the meantime
+* `ce terraform apply ID` -> applies exactly that plan, within an hour. It plans again first, and refuses if that gives
+  anything different
 
-They run in CodeBuild (`codebuild.tf`, `codebuild.sh`) under a role with full access to the account. The admin node
-can start the build but not change what it runs, so what's on `main` is what counts. The output is kept for a year in the log
-group `/ce/terraform`. Don't stop a running apply: it leaves the state locked and the change half made.
+They run in CodeBuild (`codebuild.tf`, `codebuild.sh`). A plan runs the code on `main`, under a role that can read the
+account but change nothing apart from uploading new Lambda packages. An apply has full access to the account, and runs the
+commit in its ID, so check that commit as well as the plan. The admin node can start the builds but not change what they
+run. The output is kept for a year in the log group `/ce/terraform`. Don't stop a running apply: it leaves the state
+locked and the change half made.
+
+If a new kind of resource makes the plan fail with a permission error, add what it needs to read to `ce_terraform_plan`
+in `codebuild.tf`, and apply that by hand.
 
 An AI agent runs both through `ce admin run`, and each waits for approval on Discord: see `docs/admin_run.md`.
 

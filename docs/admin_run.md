@@ -53,7 +53,8 @@ permissions let it ask for a command, but not run one:
 
 A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`). It approves the command,
 not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs. Even
-`ce terraform plan` runs the build steps from `main` before there's a plan to read. Commands that Discord couldn't show
+`ce terraform plan` runs the build steps from `main` before there's a plan to read, though it can't change anything
+that's live. Commands that Discord couldn't show
 exactly are refused: over 1,500 characters or 30 lines, or with anything but printable ASCII. Every request and decision
 is kept in the DynamoDB table `admin-approvals`.
 
