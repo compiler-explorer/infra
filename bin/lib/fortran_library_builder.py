@@ -19,6 +19,13 @@ class FortranLibraryBuilder(LibraryBuilder):
             self.buildconfig.lib_type = "static"
         super().completeBuildConfig()
 
+    def can_target(self, compiler: str, arch: str) -> bool:
+        # Only gfortran is asked which targets it has. CE's other Fortran compilers are all for x86_64, and CE looks
+        # for their packages under that name.
+        if self.compilerprops[compiler]["exe"].endswith("gfortran"):
+            return super().can_target(compiler, arch)
+        return arch == "x86_64"
+
     def writebuildscript(self, buildfolder, installfolder, build: CompilerBuild):
         compilerexe = build.exe
         toolchain = build.toolchain

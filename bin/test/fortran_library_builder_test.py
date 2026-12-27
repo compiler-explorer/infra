@@ -117,6 +117,34 @@ def test_writebuildscript_runs_llvm_flang_directly(tmp_path, requests_mock):
     assert 'export FPM_FC="/opt/llvm/bin/flang"\n' in script
 
 
+@pytest.mark.parametrize(
+    "exe, target_help, expected",
+    [
+        ("/opt/gcc/bin/gfortran", "x86-64 x86_64", ["x86_64"]),
+        ("/opt/hppa/bin/hppa-unknown-linux-gnu-gfortran", "hppa", [""]),
+        ("/opt/llvm/bin/flang", None, ["x86_64"]),
+        ("/opt/intel/bin/ifx", None, ["x86_64"]),
+        ("/opt/lfortran/bin/lfortran", None, ["x86_64"]),
+    ],
+)
+def test_archs_for_names_the_arch_compiler_explorer_looks_for(requests_mock, exe, target_help, expected):
+    requests_mock.get(f"{BASE}fortran.amazon.properties", text="")
+    builder = FortranLibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "fortran",
+        "fortranlib",
+        "2.0.0",
+        "/tmp/source",
+        mock.Mock(spec_set=InstallationContext),
+        create_fortran_test_build_config(),
+        False,
+    )
+    builder.compilerprops = {"compiler": {"exe": exe, "compilerType": "", "options": "", "ldPath": ""}}
+    with patch.object(builder, "get_compiler_support_output", return_value=target_help) as support_output:
+        assert builder.archs_for("compiler", builder.supported_archs, "") == expected
+    assert support_output.called == (target_help is not None)
+
+
 CONAN = "https://conan.compiler-explorer.com"
 
 
