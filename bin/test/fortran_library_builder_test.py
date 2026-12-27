@@ -96,8 +96,9 @@ def test_writebuildscript_tells_fpm_which_c_compiler_to_use(tmp_path, requests_m
     assert f"export FPM_CXX={cxx}\n" in script
 
 
-def test_writebuildscript_runs_aocc_flang_as_flang_classic(tmp_path, requests_mock):
-    flang = tmp_path / "aocc-5.0.0" / "bin" / "flang"
+@pytest.mark.parametrize("exe_name, fpm_name", [("flang", "flang-classic"), ("aof", "flang")])
+def test_writebuildscript_runs_aocc_compilers_by_the_names_fpm_knows(tmp_path, requests_mock, exe_name, fpm_name):
+    flang = tmp_path / "aocc-6.0.0" / "bin" / exe_name
     flang.parent.mkdir(parents=True)
     flang.write_text('#!/bin/sh\necho "ran with $# arguments: $*"\n', encoding="utf-8")
     flang.chmod(0o755)
@@ -108,7 +109,8 @@ def test_writebuildscript_runs_aocc_flang_as_flang_classic(tmp_path, requests_mo
         ["sh", "-c", f'{setup}\n"$FPM_FC" -c "a b.f90"'], cwd=tmp_path, capture_output=True, text=True, check=True
     )
 
-    assert 'export FPM_FC="$PWD/flang-classic"\n' in script
+    assert f'export FPM_FC="$PWD/{fpm_name}"\n' in script
+    assert f"export FPM_CC={flang.parent}/clang\n" in script
     assert "ran with 2 arguments: -c a b.f90\n" in result.stdout
 
 
