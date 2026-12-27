@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import subprocess
 from logging import Logger
 from unittest import mock
 from unittest.mock import patch
 
+import pytest
 from lib.fortran_library_builder import FortranLibraryBuilder
 from lib.installation_context import InstallationContext
 from lib.library_build_config import LibraryBuildConfig
@@ -55,31 +57,64 @@ def test_execute_build_script_success(mock_subprocess, requests_mock):
     mock_subprocess.assert_called_once_with(["./cebuild.sh"], cwd="/tmp/buildfolder", timeout=600)
 
 
-def test_writebuildscript_fpm_shows_log_tail_on_failure(tmp_path, requests_mock):
+def write_fpm_build_script(tmp_path, requests_mock, exe: str, toolchain: str) -> str:
     requests_mock.get(f"{BASE}fortran.amazon.properties", text="")
-    logger = mock.Mock(spec_set=Logger)
-    install_context = mock.Mock(spec_set=InstallationContext)
-    build_config = create_fortran_test_build_config()
     builder = FortranLibraryBuilder(
-        logger, "fortran", "fortranlib", "2.0.0", "/tmp/source", install_context, build_config, False
+        mock.Mock(spec_set=Logger),
+        "fortran",
+        "fortranlib",
+        "2.0.0",
+        "/tmp/source",
+        mock.Mock(spec_set=InstallationContext),
+        create_fortran_test_build_config(),
+        False,
     )
+    props = {"exe": exe, "options": "", "ldPath": ""}
+    build = CompilerBuild("compiler", "", props, toolchain, "Debug", "x86_64")
+    builder.writebuildscript(str(tmp_path), str(tmp_path / "install"), build)
+    return (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
 
-    builder.writebuildscript(
-        str(tmp_path),
-        str(tmp_path / "install"),
-        CompilerBuild(
-            "gfortran152",
-            "",
-            {"exe": "/opt/gcc/bin/gfortran", "options": "", "ldPath": ""},
-            "/opt/gcc",
-            "Debug",
-            "x86_64",
-        ),
-    )
 
-    script = (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
+def test_writebuildscript_fpm_shows_log_tail_on_failure(tmp_path, requests_mock):
+    script = write_fpm_build_script(tmp_path, requests_mock, "/opt/gcc/bin/gfortran", "/opt/gcc")
     assert "fpm build --verbose > cefpmbuildlog.txt 2>&1 || " in script
     assert "tail -200 cefpmbuildlog.txt >&2; exit 1;" in script
+
+
+@pytest.mark.parametrize(
+    "exe, toolchain, cc, cxx",
+    [
+        ("/opt/gcc/bin/gfortran", "/opt/gcc", "/opt/gcc/bin/gcc", "/opt/gcc/bin/g++"),
+        ("/opt/llvm/bin/flang", "/opt/llvm", "/opt/llvm/bin/clang", "/opt/llvm/bin/clang++"),
+        ("/opt/llvm/bin/flang-new", "/opt/llvm", "/opt/llvm/bin/clang", "/opt/llvm/bin/clang++"),
+        ("/opt/intel/bin/ifx", "/opt/gcc", "/opt/gcc/bin/gcc", "/opt/gcc/bin/g++"),
+    ],
+)
+def test_writebuildscript_tells_fpm_which_c_compiler_to_use(tmp_path, requests_mock, exe, toolchain, cc, cxx):
+    script = write_fpm_build_script(tmp_path, requests_mock, exe, toolchain)
+    assert f"export FPM_CC={cc}\n" in script
+    assert f"export FPM_CXX={cxx}\n" in script
+
+
+def test_writebuildscript_runs_aocc_flang_as_flang_classic(tmp_path, requests_mock):
+    flang = tmp_path / "aocc-5.0.0" / "bin" / "flang"
+    flang.parent.mkdir(parents=True)
+    flang.write_text('#!/bin/sh\necho "ran with $# arguments: $*"\n', encoding="utf-8")
+    flang.chmod(0o755)
+    script = write_fpm_build_script(tmp_path, requests_mock, str(flang), str(flang.parent.parent))
+    setup = script[: script.index("/opt/compiler-explorer/fpm-")]
+
+    result = subprocess.run(
+        ["sh", "-c", f'{setup}\n"$FPM_FC" -c "a b.f90"'], cwd=tmp_path, capture_output=True, text=True, check=True
+    )
+
+    assert 'export FPM_FC="$PWD/flang-classic"\n' in script
+    assert "ran with 2 arguments: -c a b.f90\n" in result.stdout
+
+
+def test_writebuildscript_runs_llvm_flang_directly(tmp_path, requests_mock):
+    script = write_fpm_build_script(tmp_path, requests_mock, "/opt/llvm/bin/flang", "/opt/llvm")
+    assert 'export FPM_FC="/opt/llvm/bin/flang"\n' in script
 
 
 CONAN = "https://conan.compiler-explorer.com"
