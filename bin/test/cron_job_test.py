@@ -58,7 +58,9 @@ def test_a_job_that_fails_is_posted_without_its_output(run_job, tmp_path):
 
 
 def test_the_output_of_a_failure_is_copied_without_signed_links(run_job, tmp_path):
-    run_job("""echo "+ PRESIGNED_URL='https://bucket/file.tgz?X-Amz-Signature=secret&x=1'"; echo 'url: /f.tgz?sig=a (failed)'; echo 'what? why'; exit 2""")
+    run_job(
+        """echo "+ PRESIGNED_URL='https://bucket/file.tgz?X-Amz-Signature=secret&x=1'"; echo 'url: /f.tgz?sig=a (failed)'; echo 'what? why'; exit 2"""
+    )
     [event] = json.loads((tmp_path / "events").read_text())
     title, *output = event["message"].splitlines()
     assert title.startswith("Cron job failed with exit code 2: echo ")
