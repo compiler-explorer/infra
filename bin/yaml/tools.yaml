@@ -119,7 +119,7 @@ tools:
       - nightly
     install_always: true
     type: tarballs
-    url: https://files.viva64.com/pvs-studio-latest.tgz
+    url: https://files.pvs-studio.com/pvs-studio-latest.tgz
     compression: gz
     create_untar_dir: true
     dir: pvs-studio-latest
@@ -252,7 +252,8 @@ tools:
     compression: gz
     strip_components: 1
     dir: goldengate-{{name}}
-    check_exe: bin/iix --version
+    # iix exits with an error unless it finds an ORCA installation, which is a separate installable
+    check_file: bin/iix
     targets:
       - 2.0.9
   brontosource:
