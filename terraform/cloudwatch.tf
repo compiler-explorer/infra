@@ -319,9 +319,16 @@ resource "aws_cloudwatch_metric_alarm" "efs_burst_credit" {
 # robust than conditional expressions for handling CloudWatch's quirky missing data
 # behavior while still detecting genuine issues when both ASGs persistently stop
 # reporting (since REPEAT will eventually become stale and indicate a real problem).
-resource "aws_cloudwatch_metric_alarm" "no_prod_nodes_blue_green" {
-  alarm_name          = "NoHealthyProdNodes"
-  alarm_description   = "Ensure there's at least one healthy node in production (blue-green)"
+resource "aws_cloudwatch_metric_alarm" "no_nodes_blue_green" {
+  for_each = {
+    "Prod"        = module.prod_blue_green.asg_names
+    "WinProd"     = module.winprod_blue_green.asg_names
+    "Gpu"         = module.gpu_blue_green.asg_names
+    "Aarch64Prod" = module.aarch64prod_blue_green.asg_names
+    "ProfileProd" = module.profileprod_blue_green.asg_names
+  }
+  alarm_name          = "NoHealthy${each.key}Nodes"
+  alarm_description   = "Ensure there's at least one healthy node in ${lower(each.key)} (blue-green)"
   evaluation_periods  = 1
   threshold           = 1
   comparison_operator = "LessThanThreshold"
@@ -342,7 +349,7 @@ resource "aws_cloudwatch_metric_alarm" "no_prod_nodes_blue_green" {
       stat        = "Minimum"
       period      = 60
       dimensions = {
-        AutoScalingGroupName = module.prod_blue_green.asg_names["blue"]
+        AutoScalingGroupName = each.value["blue"]
       }
     }
   }
@@ -355,10 +362,15 @@ resource "aws_cloudwatch_metric_alarm" "no_prod_nodes_blue_green" {
       stat        = "Minimum"
       period      = 60
       dimensions = {
-        AutoScalingGroupName = module.prod_blue_green.asg_names["green"]
+        AutoScalingGroupName = each.value["green"]
       }
     }
   }
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.no_prod_nodes_blue_green
+  to   = aws_cloudwatch_metric_alarm.no_nodes_blue_green["Prod"]
 }
 
 # The non-browser rate limit exempts HTTP libraries, so this should never fire.
