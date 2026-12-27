@@ -510,7 +510,9 @@ def blue_green_shutdown(cfg: Config, skip_confirmation: bool):
 
     # Check if active ASG has any instances
     asg_info = get_asg_info(active_asg)
-    if not asg_info or asg_info["DesiredCapacity"] == 0:
+    if not asg_info:
+        raise click.ClickException(f"Could not look up {active_asg}, so nothing has been changed")
+    if asg_info["DesiredCapacity"] == 0:
         print(
             f"{cfg.env.value.capitalize()} environment is already shut down (active {active_color} ASG has 0 instances)"
         )

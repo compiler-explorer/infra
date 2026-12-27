@@ -72,6 +72,14 @@ def test_a_shutdown_that_cannot_scale_down_keeps_serving(calls):
     assert "elb.modify_rule" not in changes(calls)
 
 
+def test_a_failed_lookup_is_not_taken_for_a_stopped_environment(calls):
+    calls.get_asg_info.return_value = None
+
+    assert shut_down(Environment.STAGING).exit_code != 0
+
+    assert changes(calls) == []
+
+
 def test_shutdown_never_touches_prods_default_rule(calls):
     calls.get_asg_info.return_value = {"DesiredCapacity": 2}
 
