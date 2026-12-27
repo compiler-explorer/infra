@@ -109,7 +109,7 @@ install_cuda() {
     local DIR
     DIR=$(pwd)/$2
     if [[ ! -d ${DIR} ]]; then
-        rm -rf" ${OPT}/tmp/cuda"
+        rm -rf "${OPT}/tmp/cuda"
         mkdir -p "${OPT}/tmp/cuda"
         fetch "${URL}" >"${OPT}/tmp/cuda/combined.sh"
         sh "${OPT}/tmp/cuda/combined.sh" --extract="${OPT}/tmp/cuda"
