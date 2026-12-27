@@ -33,7 +33,7 @@ def run_generic(cfg: Config, repo: str, workflow: str, field: tuple, dry_run: bo
     WORKFLOW: Workflow file name (e.g., 'deploy-win.yml')
 
     Example:
-        ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 -f branch=main
+        ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345
     """
     _trigger_workflow(repo, workflow, list(field), dry_run, wait, f"Triggering workflow {workflow} in {repo}")
 
@@ -179,11 +179,10 @@ def run_win_discovery(
 
 @workflows.command("deploy-win")
 @click.argument("buildnumber")
-@click.option("--branch", default="main", help="Branch to deploy (default: main)")
 @click.option("--dry-run", is_flag=True, help="Print the command without executing")
 @click.option("--wait", is_flag=True, help="Wait for workflow to complete")
 @click.pass_obj
-def deploy_win(cfg: Config, buildnumber: str, branch: str, dry_run: bool, wait: bool):
+def deploy_win(cfg: Config, buildnumber: str, dry_run: bool, wait: bool):
     """Trigger Windows deployment in the main compiler-explorer repository.
 
     BUILDNUMBER: The build number to deploy (e.g., gh-12345)
@@ -191,10 +190,10 @@ def deploy_win(cfg: Config, buildnumber: str, branch: str, dry_run: bool, wait: 
     _trigger_workflow(
         "compiler-explorer",
         "deploy-win.yml",
-        [f"buildnumber={buildnumber}", f"branch={branch}"],
+        [f"buildnumber={buildnumber}"],
         dry_run,
         wait,
-        f"Triggering Windows deployment for build {buildnumber}, branch {branch}",
+        f"Triggering Windows deployment for build {buildnumber}",
     )
 
 

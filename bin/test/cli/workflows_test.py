@@ -166,21 +166,20 @@ class TestWorkflowsCommands(unittest.TestCase):
 
         args = mock_run.call_args[0][0]
         self.assertIn("deploy-win.yml", args)
-        self.assertIn("buildnumber=gh-12345", args)
-        self.assertIn("branch=main", args)
+        # GitHub refuses a dispatch with an input the workflow doesn't have.
+        self.assertEqual([arg for arg in args if "=" in arg], ["buildnumber=gh-12345"])
         self.assertIn("github.com/compiler-explorer/compiler-explorer", args)
 
     def test_deploy_win_dry_run(self):
         result = self.runner.invoke(
             deploy_win,
-            ["gh-12345", "--branch", "release", "--dry-run"],
+            ["gh-12345", "--dry-run"],
             obj=self.cfg,
         )
 
         self.assertEqual(result.exit_code, 0)
         self.assertIn("gh workflow run deploy-win.yml", result.output)
         self.assertIn("buildnumber=gh-12345", result.output)
-        self.assertIn("branch=release", result.output)
         self.assertIn("github.com/compiler-explorer/compiler-explorer", result.output)
 
     @patch("subprocess.run")
