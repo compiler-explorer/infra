@@ -41,6 +41,21 @@ from lib.env import Config
 LOGGER = logging.getLogger(__name__)
 
 
+# What a shut-down environment answers with. The load balancer allows 1024 bytes, so this loads the page CloudFront
+# shows for a 503, which says that the environment in the address is offline.
+SHUT_DOWN_PAGE = """<!doctype html>
+<title>Compiler Explorer</title>
+<noscript>This Compiler Explorer environment is currently offline.</noscript>
+<script>
+fetch('/admin/503.html').then(r => r.text()).then(page => {
+    document.open();
+    document.write(page);
+    document.close();
+});
+</script>
+"""
+
+
 class DeploymentCancelledException(Exception):
     """Exception raised when a deployment is cancelled by the user."""
 
@@ -179,7 +194,7 @@ class BlueGreenDeployment:
         if not rule_arn:
             raise ValueError(f"No listener rule found for environment {self.env}")
 
-        print(f"Answering requests for {self.env} with a 'not running' page")
+        print(f"Answering requests for {self.env} with the offline page and a 404")
         elb_client.modify_rule(
             RuleArn=rule_arn,
             Actions=[
@@ -187,8 +202,8 @@ class BlueGreenDeployment:
                     "Type": "fixed-response",
                     "FixedResponseConfig": {
                         "StatusCode": "404",
-                        "ContentType": "text/plain",
-                        "MessageBody": f"The Compiler Explorer {self.env} environment is not running at the moment.\n",
+                        "ContentType": "text/html",
+                        "MessageBody": SHUT_DOWN_PAGE,
                     },
                 }
             ],

@@ -51,7 +51,8 @@ def test_shutdown_stops_the_environment_then_answers_404(calls):
     (action,) = rule["Actions"]
     assert action["Type"] == "fixed-response"
     assert action["FixedResponseConfig"]["StatusCode"] == "404"
-    assert "staging" in action["FixedResponseConfig"]["MessageBody"]
+    assert action["FixedResponseConfig"]["ContentType"] == "text/html"
+    assert len(action["FixedResponseConfig"]["MessageBody"].encode()) <= 1024, "the load balancer's limit"
 
 
 def test_shutdown_of_a_stopped_environment_still_sets_the_page(calls):
