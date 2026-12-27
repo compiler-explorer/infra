@@ -24,7 +24,6 @@ Classify each PR by its `files`:
 - **events lambda**: anything under `events-lambda/`
 - **github-actions**: only `.github/workflows/*` (the monthly grouped PR)
 - **root python**: `pyproject.toml`/`uv.lock` at the repo root (the `bin/` CLI and tooling)
-- **analytics**: `analytics/`, a manually run script on the admin node, never deployed
 
 A PR touching more than one area goes through the gates of every area it touches.
 
@@ -59,7 +58,7 @@ The most important checks, in order:
    extension, a newly required system library, or new wheels built against a newer glibc/manylinux tag.
 
 Then use judgement about what we actually use from the package: grep for its imports and usage (`bin/lib/`,
-`lambda/`, `events-lambda/`, `analytics/`, workflow files) and decide whether a change affects us and whether I
+`lambda/`, `events-lambda/`, workflow files) and decide whether a change affects us and whether I
 should know about it. Say nothing about changes that don't affect us.
 
 For github-actions, check each bumped action's release notes for changed inputs/outputs or a new required
@@ -104,9 +103,6 @@ Run the checks for whatever the PR touches:
 - **events lambda**: in `events-lambda/`, `npm ci`, `npm run lint`, `npm test`, then `make events-lambda-package`
   from the worktree root
 - **root python**: `make test` and `make static-checks`, then `uv run bin/ce --help` to check the CLI still imports
-- **analytics**: in `analytics/`, `npm ci`, then `node -e "require('<package>')"` to check the bumped package
-  loads. Don't run `compilestats.js`: it talks to Google Analytics and S3. Grep it and `lib/` for the APIs we call
-  instead
 - **github-actions**: CI on the PR is the test, so nothing extra locally
 
 Remove the worktree afterwards with `git worktree remove --force ../infra-dependabot-<N>`. `--force` is needed
