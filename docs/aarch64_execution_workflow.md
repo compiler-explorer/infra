@@ -73,7 +73,7 @@ sequenceDiagram
 │ │   x86 Instances     │                    │ AArch64 Instances   │      │
 │ │  (Main/Requesters)  │                    │   (Workers)         │      │
 │ ├─────────────────────┤                    ├─────────────────────┤      │
-│ │ • User Interface    │                    │ • No Web Interface  │      │
+│ │ • User Interface    │                    │ • No Compilers      │      │
 │ │ • Compilation       │                    │ • Pure Execution    │      │
 │ │ • Result Display    │◄────WebSocket─────►│ • Queue Processing  │      │
 │ │ • is_worker=false   │                    │ • is_worker=true    │      │
@@ -151,7 +151,7 @@ restrictToLanguages=none
 
 execqueue.queue_url=https://sqs.us-east-1.amazonaws.com/052730242331/prod-execqueue
 execqueue.events_url=wss://events.compiler-explorer.com/prod
-execqueue.is_worker=true  # ← Worker mode, no user interface
+execqueue.is_worker=true  # ← Worker mode, runs queued executions
 
 # ARM64-specific paths
 heaptrackPath=/opt/compiler-explorer/heaptrack-aarch64-v1.3.0
@@ -159,8 +159,8 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 ```
 
 **Key Differences:**
-- **`is_worker=true`**: Enables worker mode, disables web interface
-- **`restrictToLanguages=none`**: No language restrictions for execution
+- **`is_worker=true`**: Enables worker mode, which runs queued executions
+- **`restrictToLanguages=none`**: No languages, and so no compilers, on the workers
 - **ARM64-specific tools**: Custom paths for ARM64 debugging tools
 - **Same queue/events URLs**: Connects to same infrastructure as main instances
 
@@ -219,7 +219,7 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │  2. Create SqsExecuteRequester with queue URL                           │
 │  3. Create EventsWsWaiter for result subscription                       │
 │  4. Connect to WebSocket: wss://events.compiler-explorer.com/prod       │
-│  5. Subscribe to GUID: "subscribe: abc123def-456-789..."                │
+│  5. Send "subscribe-with-ack: abc123def-456-789..." and await the ack   │
 │                                                                         │
 │  Execution message prepared:                                            │
 │  {                                                                      │
@@ -227,9 +227,9 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │    "hash": "sha256:executable-package-hash",                            │
 │    "params": {                                                          │
 │      "args": ["--input", "user-provided-args"],                         │
-│      "stdin": "user-input-data",                                        │
-│      "timeout": 10000                                                   │
-│    }                                                                    │
+│      "stdin": "user-input-data"                                         │
+│    },                                                                   │
+│    "timeoutMs": 20000, "queueWaitMs": 0, "wantsStatus": true            │
 │  }                                                                      │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -244,15 +244,14 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │                                                                         │
 │  Message sent to SQS FIFO queue:                                        │
 │  Queue: prod-execqueue-aarch64-linux-cpu.fifo                           │
-│  • MessageGroupId: "default"                                            │
+│  • MessageGroupId: the request's GUID                                   │
 │  • MessageDeduplicationId: hash(message body)                           │
-│  • FIFO ensures ordered processing                                      │
 │                                                                         │
 │  Auto-Scaling triggers:                                                 │
 │  1. CloudWatch monitors queue depth                                     │
-│  2. Current state: 1 message, 0 instances                               │
-│  3. Backlog per instance: 1 ÷ 0 = ∞ (> target of 3)                     │
-│  4. ASG launches r7g.medium instance                                    │
+│  2. Current state: 8 messages, 2 instances                              │
+│  3. Backlog per instance: 8 ÷ 2 = 4 (> target of 3)                     │
+│  4. ASG launches another Graviton instance                              │
 │  5. Instance warmup: ~3-4 minutes                                       │
 │                                                                         │
 │  See: sqs_scaling_aarch64.md for detailed scaling mechanics             │
@@ -267,19 +266,18 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │                   Step 5: AArch64 Worker Startup                        │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
-│  New r7g.medium instance boots with is_worker=true:                     │
+│  New Graviton instance boots with is_worker=true:                       │
 │                                                                         │
-│  1. Application starts in worker mode (no web interface)                │
+│  1. Application starts in worker mode (with no compilers)               │
 │  2. initHostSpecialties() - determines host capabilities                │
-│  3. startExecutionWorkerThread() launches 2 worker threads              │
-│  4. Each thread polls SQS queue every 100ms                             │
+│  3. startExecutionWorkerThread() launches execqueue.worker_threads loops│
+│  4. Each loop long-polls the SQS queue                                  │
 │  5. Connects to WebSocket: wss://events.compiler-explorer.com/prod      │
 │                                                                         │
-│  Worker Thread Loop (2 concurrent threads):                             │
-│  • Thread 1: doExecutionWork1() - starts after 1.5s                     │
-│  • Thread 2: doExecutionWork2() - starts after 1.53s                    │
-│  • Both poll queue: prod-execqueue-aarch64-linux-cpu.fifo               │
-│  • Process messages with 100ms interval between polls                   │
+│  Worker loops (runWorkerLoop(), running concurrently):                  │
+│  • Starts are slightly staggered                                        │
+│  • All poll queue: prod-execqueue-aarch64-linux-cpu.fifo                │
+│  • A loop backs off for a few seconds after an error                    │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -317,8 +315,8 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │                                                                         │
 │  Worker sends results via WebSocket:                                    │
 │                                                                         │
-│  1. EventsWsSender.send(guid, result)                                   │
-│  2. Connect to: wss://events.compiler-explorer.com/prod                 │
+│  1. PersistentEventsSender.send(guid, result)                           │
+│  2. Uses its open connection to: wss://events.compiler-explorer.com/prod│
 │  3. Send JSON message:                                                  │
 │                                                                         │
 │     {                                                                   │
@@ -330,6 +328,8 @@ libSegFaultPath=/opt/compiler-explorer/glibc-tools-arm64
 │       "timedOut": false,                                                │
 │       "okToCache": true                                                 │
 │     }                                                                   │
+│                                                                         │
+│  A result too large for the WebSocket is stored, and its s3Key is sent. │
 │                                                                         │
 │  WebSocket relay (AWS API Gateway + Lambda):                            │
 │  • Lambda events-sendmessage.js receives message                        │
@@ -379,27 +379,27 @@ When an instance starts with `is_worker=true`, the application behavior changes 
 
 | Aspect | Normal Mode | Worker Mode |
 |--------|-------------|-------------|
-| **Web Interface** | Full Express.js server with routes | Minimal server, no user routes |
+| **Web Interface** | Full Express.js server with routes | Same server, but no languages or compilers to offer |
 | **User Requests** | Handles compilation + execution | No user interaction |
-| **Compiler Discovery** | Full compiler scanning | Limited/specialized scanning |
+| **Compiler Discovery** | Full compiler scanning | None (no languages are enabled) |
 | **SQS Integration** | Only sends messages | Receives and processes messages |
 | **WebSocket Role** | Waits for results | Sends results |
-| **Scaling Model** | CPU-based auto-scaling | Queue depth-based scaling |
+| **Scaling Model** | Compilation queue-based scaling | Execution queue depth-based scaling |
 
 **Worker Initialization:**
 
 When an instance starts with `is_worker=true`, the application:
-1. Skips web interface initialization
-2. Determines host execution capabilities via `initHostSpecialties()`
-3. Launches worker threads via `startExecutionWorkerThread()`
+1. Determines host execution capabilities via `initHostSpecialties()`
+2. Launches worker threads via `startExecutionWorkerThread()`
 
 **Worker Thread Behavior:**
 
-The worker mode spawns two concurrent threads that:
-- Poll the SQS queue every 100ms
+The worker mode runs `execqueue.worker_threads` concurrent loops that:
+- Long-poll the SQS queue
 - Process one message at a time
-- Start with a slight offset (1.5s and 1.53s) to stagger operations
-- Continue polling indefinitely
+- Start with a slight offset to stagger operations
+- Drop a message whose requester has already stopped waiting
+- Continue polling until shutdown, when they finish what they have started
 
 ### SQS Queue Architecture
 
@@ -419,10 +419,9 @@ The system dynamically constructs queue URLs based on the execution triple:
 This allows different architectures to have dedicated queues while sharing the same base infrastructure.
 
 **FIFO Queue Properties:**
-- **Ordered Processing**: Messages processed in submission order
-- **Exactly-Once Delivery**: No duplicate executions
 - **Message Deduplication**: Based on content hash
-- **Message Group**: Single group "default" for all messages
+- **Message Group**: One group per request (its GUID), so a stuck message does not hold up the others. SQS therefore does
+  not promise any order between requests
 
 ### WebSocket Communication Infrastructure
 
@@ -468,7 +467,7 @@ The system uses a Lambda function accessible at `https://api.compiler-explorer.c
 
 **Lambda Function Details:**
 - **Function**: `get_remote_execution_archs.py`
-- **Data Source**: DynamoDB tables (manually maintained)
+- **Data Source**: DynamoDB tables (the `aarch64-linux-cpu` entries are manually maintained; Terraform adds the `amd64-linux-profile` ones)
 - **Table Names**: `{env}-remote-exec-archs` (e.g., `prod-remote-exec-archs`, `staging-remote-exec-archs`)
 - **Response**: JSON array of architecture triples (e.g., `["aarch64-linux-cpu", "riscv64-linux-cpu"]`)
 
@@ -477,6 +476,7 @@ The system uses a Lambda function accessible at `https://api.compiler-explorer.c
 Table: prod-remote-exec-archs
 Entries:
   - triple: "aarch64-linux-cpu"  (ARM64 Linux)
+  - triple: "amd64-linux-profile"  (benchmark hosts, see profile_execution.md)
   - triple: "other-arch-cpu"     (Future architectures)
 ```
 
@@ -490,7 +490,7 @@ Entries:
 - IAM role: Read-only access to DynamoDB tables
 - CloudWatch logs: 7-day retention
 
-This architecture discovery system allows operators to control which architectures support remote execution by updating the DynamoDB tables, without requiring code changes or redeployments.
+This architecture discovery system allows operators to control which architectures support remote execution by updating the DynamoDB tables, without requiring code changes. Compiler Explorer instances read the list once, when they start.
 
 ## Operational Characteristics
 
@@ -502,16 +502,15 @@ The AArch64 execution workflow involves several phases, each contributing to the
 
 - **Compilation Phase**: Cross-compilation happens on x86 instances using standard compilation times
 - **Queue Operations**: Message submission and processing through SQS FIFO queues
-- **Auto-Scaling Impact**: Cold starts require instance launch and application warmup when no workers are available
+- **Auto-Scaling Impact**: Extra capacity requires instance launch and application warmup
 - **Package Transfer**: S3 upload/download operations for executable packages
 - **Actual Execution**: Native ARM64 binary execution on worker instances
 - **Result Communication**: WebSocket message routing back to requesting instances
 
 **Scaling Behavior:**
 
-- **Cold Start Scenario**: First execution requires full instance launch and application startup
-- **Warm State**: Subsequent executions benefit from available worker instances
-- **Minimum Instance Maintenance**: At least one instance kept running to minimize user wait times
+- **No Scaling From Zero**: An empty group never scales itself up, and only a deployment starts the first instance. Until then executions time out
+- **Minimum Instance Maintenance**: Each deployment sets a minimum of at least one instance
 - **Concurrent Processing**: Multiple worker threads per instance for improved throughput
 
 ### Error Handling and Resilience
@@ -519,9 +518,9 @@ The AArch64 execution workflow involves several phases, each contributing to the
 **Failure Scenarios and Recovery:**
 
 1. **Worker Instance Failure**:
-   - Message remains in SQS queue (not deleted)
+   - The message was deleted when the worker picked it up, so the execution is lost
+   - Main instance times out, and the user sees an error
    - Auto-scaling launches replacement instance
-   - Message reprocessed on new instance
 
 2. **WebSocket Connection Failure**:
    - Main instance timeout after configured duration
@@ -531,21 +530,21 @@ The AArch64 execution workflow involves several phases, each contributing to the
 3. **S3 Package Download Failure**:
    - Worker reports execution error via WebSocket
    - Main instance receives error result
-   - User sees "Internal error when remotely executing"
+   - User sees "The program to run was not found in storage" or "Internal error when remotely executing"
 
 4. **Queue Processing Errors**:
    - Worker thread continues polling (error logged)
-   - Message deleted to prevent infinite retry
+   - Message already deleted, so it is not retried
    - Error result sent via WebSocket
 
 ### Cost Optimization
 
 **Resource Efficiency:**
 
-- **Spot Instances**: r7g.medium spot instances for cost savings
+- **Spot Instances**: Graviton spot instances for cost savings
 - **Minimum Instance Count**: At least one instance maintained to avoid cold start delays
-- **Shared Infrastructure**: Same queue/WebSocket for prod/staging
-- **Concurrent Processing**: 2 executions per instance maximize utilization
+- **Shared Infrastructure**: Beta uses prod's queue, WebSocket stage and workers. Staging has its own
+- **Concurrent Processing**: Several executions per instance maximize utilization
 
 **Monitoring and Observability:**
 
@@ -565,7 +564,7 @@ Both blue and green AArch64 ASGs monitor the **same SQS queue**:
 **Deployment Scenarios:**
 
 1. **Normal Operation** (blue active):
-   - Blue ASG: 1-6 instances processing queue
+   - Blue ASG: All running instances processing queue
    - Green ASG: 0 instances (scaled down)
    - All executions handled by blue instances
 
@@ -573,11 +572,10 @@ Both blue and green AArch64 ASGs monitor the **same SQS queue**:
    - Blue ASG: Existing instances continue processing
    - Green ASG: New instances scale up, join queue processing
    - Both colors process same queue simultaneously
-   - Traffic switch: New requests route to green instances
 
 3. **Post-Deployment** (green active):
-   - Green ASG: Handles all new executions
-   - Blue ASG: Can be scaled down (previous version standby)
+   - Blue ASG: Keeps processing the shared queue until it is scaled down
+   - Green ASG: Handles all executions once blue is scaled down
 
 **Advantages:**
 - **Seamless Transitions**: No execution queue disruption during deployments

@@ -28,12 +28,12 @@ Findings are marked by confidence:
 flowchart TD
     U[Browser / API client] -->|POST .../compile| CF[CloudFront<br/>origin_read_timeout 60s]
     CF -->|default_cache_behavior<br/>POST not cached| ALB[ALB :443<br/>idle_timeout 60s]
-    ALB -->|listener rule<br/>path-pattern match| R[ce-router :80<br/>timeoutSeconds 60<br/>body limit 16MB]
+    ALB -->|listener rule<br/>path-pattern match| R[ce-router :80<br/>TIMEOUT_SECONDS 60<br/>body limit 16MB]
     ALB -.->|rule disabled<br/>killswitch| INST[Env instance TG<br/>legacy direct path]
 
     R -->|1. generate guid| R
-    R -->|2. subscribe: guid| WS[(API Gateway WS<br/>events.compiler-explorer.com)]
-    R -->|3. lookup compilerId| DDB[(DynamoDB<br/>CompilerRouting)]
+    R -->|2. lookup compilerId| DDB[(DynamoDB<br/>CompilerRouting)]
+    R -->|3. queue route only<br/>subscribe-with-ack: guid| WS[(API Gateway WS<br/>events.compiler-explorer.com)]
 
     DDB -->|type=url| FWD[HTTP forward<br/>to env URL]
     DDB -->|type=queue| SQS[(SQS FIFO<br/>env-compilation-queue-COLOR)]
@@ -46,7 +46,7 @@ flowchart TD
     R -->|ack: guid| WS
     WS -->|type:ack| W
     R -->|unsubscribe: guid| WS
-    R --> NG --> ALB --> CF --> U
+    R --> ALB --> CF --> U
 
     S3R[(S3 storage.godbolt.org<br/>cache/ and cache/temp/)] -.->|fetch when s3Key only| R
     W -.->|store when >31KiB| S3R
@@ -66,14 +66,14 @@ Two things about this picture matter more than the rest:
 
 ## 2. The timeout stack
 
-Three independent layers, all currently set to exactly 60 seconds:
+Three independent layers, all currently set to exactly 60 seconds on the queue path:
 
 | Layer | Setting | Source |
 |---|---|---|
-| CloudFront | `origin_read_timeout = 60` | `terraform/cloudfront.tf:62` (and `:193`, `:322`) |
-| ALB | `idle_timeout = 60` | `terraform/alb.tf:2`, `:20` |
-| ce-router (queue path) | `timeoutSeconds = 60` | `src/compiler-explorer-router.ts:32` |
-| ce-router (URL path) | axios `timeout: 60000` | `src/services/http-forwarder.ts` |
+| CloudFront | `origin_read_timeout = 60` | `terraform/cloudfront.tf` (each distribution) |
+| ALB | `idle_timeout = 60` | `terraform/alb.tf:2` |
+| ce-router (queue path) | `TIMEOUT_SECONDS`, default 60 | `src/index.ts` |
+| ce-router (URL path) | axios `timeout`, shorter than the outer layers | `src/services/http-forwarder.ts` |
 
 ```mermaid
 flowchart LR
@@ -94,9 +94,8 @@ reported to the user in at least three different ways depending on scheduling ji
 Fix is ordering, not magnitude: each layer strictly longer than the one inside it, so
 the router's own error is always the one the user sees.
 
-The URL-forwarding path shows what equal deadlines cost: its axios timeout is also 60s, so
-`Request timeout to ${targetUrl}` — the one error that would name the failing target — can
-never fire before an outer layer returns an HTML 504 instead. **[measured]**
+The URL-forwarding path already has this ordering: its axios timeout is shorter than the outer
+layers', so the router's own 502, which names the failing target, reaches the user. **[read]**
 
 ---
 
@@ -120,7 +119,7 @@ flowchart TD
 |---|---|---|
 | S1.1 | WAF allows | Bot Control is currently in **count** mode (`a7ea97221`). If it is ever flipped to block, API clients are the first casualty. **[verify]** |
 | S1.2 | Origin timeout | 60s, see §2. **[read]** |
-| S1.3 | 503 error page | `error_caching_min_ttl = 5` with `response_page_path = /admin/503.html` (`cloudfront.tf:171-176`). POST responses are not cached, so this most likely affects GETs only — but it does mean an ALB-level 503 reaches the user as an HTML page, not a JSON error. **[verify]** |
+| S1.3 | 503 error page | `error_caching_min_ttl = 5` with `response_page_path = /admin/503.html` (`terraform/cloudfront.tf`). POST responses are not cached, so this most likely affects GETs only — but it does mean an ALB-level 503 reaches the user as an HTML page, not a JSON error. **[verify]** |
 
 ### S2 — CloudFront → ALB → router
 
@@ -139,7 +138,7 @@ flowchart TD
 
 | ID | Branch | Notes |
 |---|---|---|
-| S2.1 | Rule matches | Patterns are `/{env}/api/compiler/*/compile`, `*/cmake`, `*/build/*` (`bin/lib/cli/ce_router.py`, `compilation_path_patterns`). Path-only — **method is not matched**, so a `GET` on those paths reaches the router and gets an Express 404. **[read]** |
+| S2.1 | Rule matches | Patterns are `/{env}/api/compiler/*/compile`, `*/cmake`, `*/build/*` and `/{env}/api/job/*` (prod has no `/{env}`; `bin/lib/cli/ce_router.py`, `compilation_path_patterns`). Path-only — **method is not matched**, so a `GET` on the compile paths reaches the router and gets an Express 404. **[read]** |
 | S2.2 | Killswitch off | `ce ce-router disable -e <env>` rewrites the rule to `/killswitch-disabled-<env>-*`, which never matches. Fallback is immediate. **[read]** |
 | S2.3 | No healthy targets | beta and staging routers run `desired_capacity = 1` (`terraform/ce-router.tf`), so one unhealthy instance is a total compile outage for that env. **[read]** |
 | S2.4 | Body limit | Express `limit: '16mb'`. There used to be an nginx in front with a 10MB limit; it was removed in infra#2736. **[read]** |
@@ -150,34 +149,37 @@ flowchart TD
 ```mermaid
 flowchart TD
     A[handleCompilationRequest] --> B[generateGuid]
-    B --> C{WebSocket connected?}
-    C -->|no| Z1[500 Failed to setup<br/>result subscription]
-    C -->|yes| D[send subscribe: guid]
-    D --> E[sleep 50ms fixed]
-    E --> F[lookupCompilerRouting]
+    B --> F[lookupCompilerRouting]
     F --> G{routingCache hit?}
     G -->|yes| H[use cached target<br/>NO TTL - process lifetime]
     G -->|no| I{DynamoDB composite key}
     I -->|hit| J[type url or queue]
-    I -->|miss| K{legacy key}
-    K -->|hit| J
-    K -->|miss| L[coloured queue fallback]
+    I -->|miss| L[coloured queue fallback]
     I -->|error| L
+    H --> M{type?}
+    J --> M
+    M -->|url| N[S4]
+    M -->|queue| C{result already<br/>in compilation cache?}
+    L --> C
+    C -->|yes| P[answer now]
+    C -->|no| D[send subscribe-with-ack: guid]
+    D --> E{acknowledged in time?}
+    E -->|no| Z1[500 Failed to setup<br/>result subscription]
+    E -->|yes| Q[S5]
 ```
 
 | ID | Branch | Notes |
 |---|---|---|
-| S3.1 | Subscribe before routing | The router subscribes **before** it knows whether the compiler is queue- or URL-routed, so every URL-routed compile costs a wasted subscribe + unsubscribe round trip (two Lambda invocations, one DynamoDB write, one delete). **[read]** |
-| S3.2 | WS down at subscribe | `send()` rejects → `500`. Every compile fails instantly while the socket is down. **[read]** |
-| S3.3 | **The 50ms sleep** | `src/compiler-explorer-router.ts:228`. This is the entire defence against the subscribe/result race. See S9.2. **[read]** |
+| S3.1 | Routing before subscribe | Only a queue-routed compile that misses the compilation cache subscribes. **[read]** |
+| S3.2 | WS down at subscribe | `subscribe()` waits up to `subscribeWaitMs` for the socket to reconnect, then → `500`. **[read]** |
+| S3.3 | Waiting for the ack | The events Lambda answers `subscribe-with-ack` once it has stored the subscription, and the router queues the job only after that. No answer within `subscribeAckTimeoutMs` → `500`. See S9.2. **[read]** |
 | S3.4 | **`routingCache` has no expiry** | `src/services/routing.ts` — entries are only ever removed by `clearRoutingCaches()`. They hold the routing *decision*, not a resolved URL, so the colour is applied per request and recovers on its own; a stale **routing-table** decision does not. See §5.1. **[read]** |
 
 ### S4 — URL-routed branch
 
 ```mermaid
 flowchart TD
-    A[routingInfo.type == url] --> B[unsubscribe guid]
-    B --> C[axios forward to target]
+    A[routingInfo.type == url] --> C[axios forward to target]
     C -->|2xx| D[strip conflicting headers<br/>set content-length<br/>add CORS]
     C -->|throws| Z1[502 Failed to forward]
     D --> E{body > 1MB?}
@@ -187,8 +189,8 @@ flowchart TD
 
 | ID | Branch | Notes |
 |---|---|---|
-| S4.1 | **Caller's `content-length` is forwarded** | `prepareForwardHeaders` strips hop-by-hop headers but passes `content-length` through, while the body has been parsed by Express and re-serialised with `JSON.stringify`. The two lengths agree only if the caller serialised byte-identically. When ours is shorter the target blocks on bytes that never arrive, and the caller gets an HTML 504 at the 60s mark. Measured on beta: the same semantic body at 155 bytes (`json.dumps` defaults) times out, at 141 bytes (compact) returns in 0.62s. Reaches **every** URL-routed compiler — Windows, GPU, aarch64 — for any client that does not serialise like `JSON.stringify`; the CE frontend does, which is why it went unnoticed. Fixed in ce-router `0.3.0`. **Not live until instances are refreshed** — routers install `releases/latest` at boot, so a running instance keeps whatever it started with. **[measured]** |
-| S4.2 | Forward timeout equals the outer deadlines | See §2. **[read]** |
+| S4.1 | Caller's `content-length` is dropped | The body has been parsed by Express and re-serialised with `JSON.stringify`, so its length can differ from the caller's, and `prepareForwardHeaders` removes the header. Before ce-router `0.3.0` it was passed through, and a target waiting for bytes that never came made the request time out. **[read]** |
+| S4.2 | Forward timeout is shorter than the outer deadlines | See §2. **[read]** |
 
 Otherwise self-contained: no WebSocket, no SQS, no ack. If queue-routed compiles are broken
 and URL-routed ones are fine, everything in §4 below is ruled out at once — a useful first
@@ -205,7 +207,7 @@ flowchart TD
     D -->|yes| F[PutObject to sqs-overflow/]
     F -->|ok| G[SendMessage s3-overflow ref]
     F -->|throws| Z1[500 Failed to queue]
-    E --> H[MessageGroupId default<br/>MessageDeduplicationId guid]
+    E --> H[MessageGroupId guid<br/>MessageDeduplicationId guid]
     G --> H
     E -->|throws| Z1
 ```
@@ -213,7 +215,7 @@ flowchart TD
 | ID | Branch | Notes |
 |---|---|---|
 | S5.1 | Content-type dispatch | `parseRequestBody` treats anything without `application/json` as `{source: body}`, which is right for the documented `text/plain` form — source as the body, options in the query string — and that works through the router (measured). Form-encoded bodies never arrive here: the no-JS UI at `/noscript` posts to `/api/noscript/compile`, which has its own `express.urlencoded` route and **does not match any ce-router ALB rule** (`/{env}/api/compiler/*/…`). It bypasses the router, and prod and beta return byte-identical results. **[measured]** |
-| S5.2 | Constant message group | `MessageGroupId: 'default'` for every message. FIFO allows one in-flight message per group, so receives serialise across the entire environment. Survivable because the worker deletes on pickup, not after compiling — but it is a hard throughput ceiling worth measuring before prod. **[infer]** |
+| S5.2 | One message group per request | `MessageGroupId` is the guid. FIFO allows one in-flight message per group, so a shared group would serialise receives across the entire environment. **[read]** |
 | S5.3 | Dedup by guid | Fresh uuid per request, so dedup never triggers. Fine. **[read]** |
 
 ### S6 — Worker pickup
@@ -236,7 +238,7 @@ flowchart TD
 
 | ID | Branch | Notes |
 |---|---|---|
-| S6.1 | **Ack gate on pickup** | `isReadyForNewMessages()` (`events-websocket.ts:114`) requires `pendingAcks.size === 0`. Both worker threads share **one** `PersistentEventsSender`, so a single unacked result idles the whole instance. **[read]** |
+| S6.1 | **Ack gate on pickup** | `isReadyForNewMessages()` (`events-websocket.ts`) requires `pendingAcks.size === 0`. All worker threads share **one** `PersistentEventsSender`, so a single unacked result idles the whole instance. **[read]** |
 | S6.2 | **Delete-before-compile** | The `finally` deletes the message as soon as it is parsed. Any failure after that point — S3 fetch, parse, compiler crash, process death — loses the request outright. No redelivery. The user waits out their full wait (60s for a synchronous request). **[read]** |
 | S6.3 | Retention vs. timeout | Queue retention is 360s (`modules/blue_green/main.tf`), the router's asynchronous wait. Each message carries its router's wait (`resultWaitMs`), and workers drop one whose deadline has passed, so a synchronous request is not compiled for nobody. A message picked up just before its deadline can still finish late; that result is not sent. See §5.2. **[read]** |
 
@@ -268,22 +270,24 @@ flowchart TD
 
 ### S8 — Result sizing and `s3Key`
 
-This is the subtlest stage. Two independent size decisions are made in two different
-files against two different values.
+Two size decisions are made in two different files against two different values. The second repairs
+the first, so a result is only ever sent by reference once it has been stored.
 
 ```mermaid
 flowchart TD
-    A[compile finishes] --> B[base-compiler sets<br/>result.s3Key = hash]
-    B --> C{store the object?}
-    C -->|okToCache and not delayCaching| D[cachePut -> cache/hash]
-    C -->|not okToCache and not delayCaching<br/>and >31KiB| E[tempCachePut -> cache/temp/hash]
-    C -->|delayCaching<br/>project build path| F[NOTHING STORED<br/>s3Key still set]
-    D --> G[worker: send decision]
+    A[compile finishes] --> B{base-compiler:<br/>result >31KiB?}
+    B -->|yes, cache holds it| D[s3Key = cache hash]
+    B -->|yes, not cached| E[store in temp cache<br/>s3Key = its key]
+    B -->|no| G[worker: send decision]
+    D --> G
     E --> G
-    F --> G
-    G --> H{basicResult >31KiB<br/>AND s3Key set?}
-    H -->|yes| I[send s3Key only]
+    G --> H{basicResult >31KiB?}
     H -->|no| J[send full result]
+    H -->|yes| F{s3Key set?}
+    F -->|yes| I[send s3Key only]
+    F -->|no| R{store it now}
+    R -->|ok| I
+    R -->|fails| Z2[send a too-large error]
     I --> K{object actually there?}
     K -->|yes| L[router fetches, ok]
     K -->|no| Z1[NoSuchKey -> internal error text]
@@ -291,10 +295,9 @@ flowchart TD
 
 | ID | Branch | Notes |
 |---|---|---|
-| S8.1 | Two different measurements | `base-compiler.ts:3671-3684` measures `result` **before** `execTime`/`queueTime` are added; `sqs-compilation-queue.ts:305-318` measures `basicResult` **after**. A result sitting within a few hundred bytes of 31KiB can be judged "small, don't store" by one and "large, send by reference" by the other. **[read]** |
-| S8.2 | `delayCaching` gap | The project-build path calls `afterCompilation(..., delayCaching = true)` (`base-compiler.ts:3718`), which skips **both** the cachePut and the temp store while still assigning `s3Key`. **[read]** |
+| S8.1 | Two different measurements | `storeOversizedResult` in `base-compiler.ts` measures `result` **before** `execTime`/`queueTime` are added; `sendCompilationResultViaWebsocket` in `sqs-compilation-queue.ts` measures `basicResult` **after**. A result just under 31KiB can be "small" to the first and "large" to the second, which then stores it itself. **[read]** |
 | S8.3 | Failure is cosmetic-looking | The router's fallback returns a well-formed compilation result whose stderr reads `An internal error has occurred while retrieving the compilation result`. It looks like a compiler problem, not an infrastructure one. This is the shape of issue #9015; there is an untracked repro at `ce-router/test/unit/issue-9015-e2e.test.ts`. **[read]** |
-| S8.4 | Oversized inline result | If a >128KB result is ever sent whole (because `s3Key` was unset), it exceeds the API Gateway WebSocket message limit. Worth confirming what the platform does with it — reject, or drop the connection. **[verify]** |
+| S8.4 | Oversized inline result | Never sent. API Gateway closes the connection rather than refusing an oversized frame, and that connection is shared, so a result that cannot be stored is replaced with a "too large to return" error. **[read]** |
 
 ### S9 — Events Lambda relay
 
@@ -304,16 +307,18 @@ flowchart TD
     B --> C[subscribers = query GSI + cache]
     C -->|count == 0| Z1[throw No listeners<br/>501 DISCARDED by API GW]
     C -->|count >= 1| D[postToConnection each]
-    D -->|410 Gone| E[remove connection<br/>return false - IGNORED]
+    D -->|410 Gone| G[wait, retry once]
+    G -->|ok| F
+    G -->|410 again| E[return false - IGNORED]
     D -->|ok| F[router receives]
 ```
 
 | ID | Branch | Notes |
 |---|---|---|
 | S9.1 | **The 501 goes nowhere** | `terraform/apigateway_events_api.tf` declares no `aws_apigatewayv2_route_response` for any route, so the API is one-way and the handler's `{statusCode: 501}` is discarded. From the worker's side, "nobody was listening" and "my ack got lost" are the **same event** — which is why it burns the full retry budget on both. **[read]** |
-| S9.2 | Subscribe race | `subscribers()` merges a per-container in-memory cache with a GSI query. The router subscribes before it queues the work, but that orders only its own calls: `subscribe()` resolves when the frame is written to the router's socket, and the result arrives on the **worker's** connection, so the two Lambda invocations have no ordering relationship. What actually protects the subscribe is a head start — the 50ms sleep, the routing lookup, `SendMessage`, worker pickup and the compile itself, so 150-250ms at the very least. Losing it needs the subscribe invocation to stall longer than that, which in practice means a cold start. **Self-correcting**: `relay_request` throws, the worker gets no ack, and its retry 3s later re-runs `subscribers()` — by then the subscribe has landed. Costs a ~3s delay and two wasted retries, not a timeout. **[infer]** |
-| S9.4 | **Subscribe silently lost** | If the subscribe's `PutItem` throws, `update()` removes the cache entry it optimistically added and rethrows; the handler returns `{statusCode: 501}`, which the one-way API discards (S9.1). The router already resolved `subscribe()` and queued the compile, so it never learns the subscription does not exist — and unlike S9.2 no retry can fix it. This is the path that produces a real 60s timeout. See §5.3 for why it is load-dependent rather than rare. **[read]** |
-| S9.3 | **410 return value ignored** | `relay_request` does `await send_message(...)` and discards the boolean. A dead subscriber is indistinguishable from a delivered one. The connection is removed as a side effect, so the worker's *next* retry finds zero subscribers and takes the S9.1 path. **[read]** |
+| S9.2 | Subscribe race | Closed. The router queues the work only after the Lambda acknowledges that the subscription is stored, so a result cannot arrive before it. `subscribers()` also merges a per-container in-memory cache with the GSI query, and repeats the query when it finds nobody, because the GSI is eventually consistent. **[read]** |
+| S9.4 | Subscribe fails in the Lambda | If the subscribe's `PutItem` throws, `update()` removes the cache entry it optimistically added and rethrows, and no acknowledgement is sent. The router gives up after `subscribeAckTimeoutMs` and returns `500` without queueing the compile. **[read]** |
+| S9.3 | **410 return value ignored** | `relay_request` does `await send_message(...)` and discards the boolean. A subscriber that gets two 410s is indistinguishable from a delivered one. The subscription is kept, because API Gateway sometimes answers 410 for a connection that is still open, so the worker's *next* retry tries it again. **[read]** |
 
 ### S10 — Router receives result
 
@@ -324,7 +329,9 @@ flowchart TD
     B -->|no| D{parses as JSON with guid?}
     D -->|no| E[warn, ignore]
     D -->|yes| F{subscriptions.get guid}
-    F -->|miss| Z1[SILENTLY DROPPED<br/>no ack sent]
+    F -->|miss| S{recently served<br/>or timed out?}
+    S -->|yes| T[ack again]
+    S -->|no| Z1[SILENTLY DROPPED<br/>no ack sent]
     F -->|hit| G[clearTimeout]
     G --> H{connected?}
     H -->|yes| I[sendAck]
@@ -342,9 +349,9 @@ flowchart TD
 
 | ID | Branch | Notes |
 |---|---|---|
-| S10.1 | **Ack only inside the hit branch** | `src/services/result-waiter.ts:31` wraps `sendAck` in `if (subscription)`. Once a result has been delivered or timed out, any retransmission of that guid arrives, matches nothing, and is dropped **without an ack** — so the worker's retry is wasted even though it was delivered. **[read]** |
+| S10.1 | Retransmissions are acked again | `src/services/result-waiter.ts` remembers each guid it has delivered or given up on for `SERVED_TTL_MS`, and acks any retransmission of it, so the worker does not spend its retries on it. **[read]** |
 | S10.2 | S3 failure resolves, not rejects | The friendly error is `resolve`d, so the request returns `200` with an error inside the body rather than a 5xx. Invisible to ALB metrics. **[read]** |
-| S10.3 | Unsubscribe is best-effort | Only attempted `if (this.wsManager.isConnected())`, failures logged and swallowed. Subscription rows are written with **no TTL** (`events-connections.js:106`), so every dropped unsubscribe leaks a row permanently. **[read]** |
+| S10.3 | Unsubscribe is best-effort | Failures are logged and swallowed. A dropped unsubscribe leaves its row until `SUBSCRIPTION_TTL_SECONDS` (`events-connections.js`) expires it. **[read]** |
 
 ### S11 — Ack round trip
 
@@ -373,12 +380,13 @@ flowchart TD
     C -->|yes| D[resolve, unblock]
     C -->|no| E[retry, up to maxRetries 3]
     E --> C
-    E -->|exhausted| F[reject, log, unblock<br/>~12s lost]
+    E -->|exhausted| F[reject, log, unblock<br/>up to ~12s lost]
+    C -->|no, requester's<br/>deadline passed| F
     B --> G{ws close first?}
     G -->|yes| H[pauseAckTimeouts<br/>CLEARS ALL TIMERS]
     H --> I{reconnect succeeds?}
     I -->|yes| J[retryPendingAcknowledgments<br/>resend + new timers]
-    I -->|no, max attempts| Z1[pendingAcks NEVER SETTLE<br/>see 5.3]
+    I -->|no, max attempts| Z1[pendingAcks rejected<br/>healthcheck fails]
 ```
 
 ---
@@ -389,11 +397,10 @@ flowchart TD
 
 | ID | Trigger | User sees | Worker state | Heals? | Signal to look for |
 |---|---|---|---|---|---|
-| F-01 | Router WS down at subscribe | `500` instantly | unaffected | yes, on reconnect | router: `Failed to setup result subscription` |
+| F-01 | Router WS down at subscribe | slower while it reconnects; `500` if that outlasts `subscribeWaitMs` | unaffected | yes, on reconnect | router: `Failed to setup result subscription` |
 | F-02 | Router WS flapping | intermittent `500` | unaffected | **no** — `reconnectAttempts` resets to 0 on every open, so it never exhausts and the healthcheck stays `200` | router: repeated `Persistent WebSocket connection established` |
 | F-03 | Router WS max attempts exhausted | `503` from ALB | unaffected | yes — healthcheck 503 → ASG replaces | router: `Max websocket reconnection attempts` |
-| F-04 | Subscribe loses the race to the result | **~3s slower than usual**, then correct | one wasted retry | yes — the retry re-runs the lookup | lambda: `No listeners for <guid>` followed by a successful relay |
-| F-04b | **Subscribe `PutItem` throttled or failed** | hangs 60s → `408`/`504` | 12s stall | **no** — no retry can help, the subscription does not exist | lambda: `Failed to subscribe <conn> to <guid>`; DynamoDB `ThrottledRequests` on `events-connections` |
+| F-04b | **Subscribe `PutItem` failed** | `500` after `subscribeAckTimeoutMs` | unaffected, nothing was queued | per-request | lambda: `Failed to subscribe <conn> to <guid>` |
 | F-05 | Compiler missing from routing table | normal (falls back to coloured queue) | normal | n/a | router: `No routing found for compiler` |
 | F-06 | DynamoDB routing lookup fails | normal (falls back) | normal | yes | router: `Failed to lookup routing` |
 | F-07 | **Stale routing decision after a deploy** | version skew — served by the previous deployment's code; real timeouts only after `cleanup_inactive` scales the old ASG to 0 (§5.1) | normal — it is talking to the old colour's workers | **no** for a routing-table change; a stale *colour* now clears itself within 30s | old colour queue still active after a deploy; same compiler succeeding on one router and not another |
@@ -404,18 +411,18 @@ flowchart TD
 | F-12 | Malformed message body | hangs 60s → `408` | message already deleted, request lost | per-request | worker: `JSON.parse failed` |
 | F-13 | Unknown build system | clean compile error naming it | normal | n/a | worker: `Unknown build system` |
 | F-18 | Result >31KiB, object stored | normal | normal | n/a | router: `Fetching large compilation result from S3` |
-| F-19 | Result >31KiB, **object missing** | `200` with `An internal error has occurred…` in stderr | normal | **no** | router: `Failed to fetch S3 compilation result` |
-| F-20 | Project build near the 31KiB boundary | as F-19 | normal | **no** | as F-19 |
+| F-19 | Result >31KiB, **object missing** | `200` with `An internal error has occurred…` in stderr | normal | per-request | router: `Failed to fetch S3 compilation result` |
+| F-20 | Result >31KiB, **could not be stored** | `200` with `The compilation result was too large to return` in stderr | normal | per-request | worker: `which is too large to send` |
 | F-21 | Ack lost (no sender found) | normal — user already got the result | **12s stall** | yes, after 12s | lambda: `No sender found for GUID` |
 | F-22 | Ack lost (sender 410) | normal | 12s stall | yes | lambda: `Failed to send ack … disconnected` |
 | F-23 | Result delivered, router 410 | hangs 60s → `408` | 12s stall | per-request | lambda 410 in `send_message` |
-| F-24 | Retransmission after delivery | normal | **12s stall, guaranteed** — router never re-acks (S10.1) | yes, after 12s | worker: `Max retries (3) reached` |
-| F-25 | Compile finishes after router gave up | already `408` | 12s stall | yes | lambda: `No listeners` |
+| F-24 | Retransmission after delivery | normal | unblocks on the next ack, which the router sends again (S10.1) | yes | router: `Acknowledging retransmission of already-served GUID` |
+| F-25 | Compile finishes after router gave up | already `408` | none: a result past its requester's deadline is not sent | n/a | worker: `Not sending the result for <guid>` |
 | F-26 | Queue backlog >60s deep | widespread `408` | most instances stalling on orphans | **eventually**, but recovery is slowed by the stalls | SQS `ApproximateAgeOfOldestMessage` > 60 |
-| F-27 | **Worker WS half-open** | hangs 60s → `408`, repeatedly | sends into the void; the worker still uses a protocol ping, answered at the API Gateway edge, so it has no end-to-end liveness check | **no** | silence — no error is logged anywhere |
+| F-27 | **Worker WS half-open** | hangs 60s → `408` until it is noticed | an application-level ping goes unanswered, so the worker drops the socket and reconnects | yes | worker: `Events websocket heartbeat timed out` |
 | F-29 | Worker killed mid-compile | hangs 60s → `408` | request lost (deleted at pickup) | per-request | none on the worker |
 | F-30 | Router restarted | in-flight requests fail | orphaned results → stalls | yes | router restart in Papertrail |
-| F-31 | Blue/green switch, cache clear OK | normal | normal | n/a | deploy: `Router cache cleared successfully` |
+| F-31 | Blue/green switch, cache clear OK | normal | normal | n/a | deploy: `Router cache cleared on all` |
 | F-32 | Blue/green switch, cache clear **failed** | as F-07 | idle | **no** — the deploy now says so loudly and names the by-hand command (§5.1) | deploy: `❌ ROUTER CACHE NOT CLEARED` |
 | F-33 | Body over 16MB | `413` from the router | unaffected | n/a | ALB access log |
 | F-34 | Response >1MB | usually fine | normal | n/a | router: `exceeds 1MB - may cause ALB issues` |
@@ -423,7 +430,6 @@ flowchart TD
 | F-36 | No healthy routers | ALB `503` → CloudFront HTML page | unaffected | yes, via ASG | target group healthy count = 0 |
 | F-37 | `GET` on a router path | Express `404` | unaffected | n/a | router access log |
 | F-38 | URL-routed target down | `502 Failed to forward` | n/a (no queue involved) | depends on target | router: `URL forwarding error` |
-| F-38b | **URL-routed, caller's JSON not byte-identical to `JSON.stringify`** | hangs 60s → HTML `504` | n/a | **no** — deterministic per client | no router log line at all; the forward starts and never completes (S4.1) |
 | F-40 | Keep-alive race with the ALB (S2.5) | sporadic `502` | unaffected | per-request | ALB `HTTPCode_ELB_502_Count`, no matching router log |
 
 ---
@@ -477,7 +483,7 @@ a deploy-procedure risk, not a random-failure one.
 A result whose router has already given up finds no subscriber, and the events API is
 one-way, so the worker is never told (S9.1). It waits 3s for an ack that cannot come,
 retries, and burns its full budget — about 12s — during which `isReadyForNewMessages()`
-is false. Both worker threads share one `PersistentEventsSender`, so that idles the whole
+is false. All worker threads share one `PersistentEventsSender`, so that idles the whole
 instance, not one thread. Each orphan therefore costs a wasted compile *plus* a stall.
 
 Each message carries its router's wait (`resultWaitMs`), and a worker drops one whose
@@ -489,7 +495,7 @@ deadline.
 With 60s retention it did nothing until the queue was deeper than 60s. Once it was, the trigger is global
 rather than per-instance, so workers stall together and recovery takes longer than the
 backlog alone would predict. Prod's floor of two instances softens it; beta and staging
-sit at one (`bin/lib/env.py` returns `min_instances` 0 for everything but prod), so they
+sit at one (`max(1, min_instances)` in `bin/lib/blue_green_deploy.py`), so they
 show this far worse than prod would — don't read a bad beta result as a prod forecast.
 
 Closing it properly means not using the ack as a flow-control gate: decouple polling from
@@ -503,7 +509,8 @@ gives up at its first ack timeout once the requester's deadline has passed. The 
 reduced to about three seconds rather than removed, because the result is still sent once and
 still waits one timeout; closing it completely would need the worker to know before sending,
 which it cannot, since an absent subscriber is equally consistent with a router that is
-reconnecting.
+reconnecting. A result already past its deadline is no longer sent at all (F-25), so this stall
+is left only for one that expires while waiting for its ack.
 
 **Observed under load, 2026-09-23 11:55-12:05 UTC.** The API Gateway access log shows a
 steady 3-second cadence of `501`s on `$default` from `54.234.210.35` — the beta worker, not
@@ -517,46 +524,22 @@ gates `isReadyForNewMessages()` on `pendingAcks.size === 0`, and both
 `lib/compilation/sqs-compilation-queue.ts:332` and `lib/execution/sqs-execution-queue.ts:152`
 refuse to poll when it is false. **[read] + [measured]**
 
-### 5.3 The events table is the only provisioned one, and it gates every compile
+### 5.3 The events table is written for every compile
 
-`events-connections` is the sole DynamoDB table in the stack on `PROVISIONED` capacity —
-every other table is `PAY_PER_REQUEST` (`terraform/dynamodb.tf:135`). Baseline 10 WCU,
-autoscaling to a max of 50; `SubscriptionIndex` is on the same 10 → 50.
+Each compile that is queued writes a subscription, a guid-sender row and a deletion to
+`events-connections` (`terraform/dynamodb.tf`), and the subscription writes also reach
+`SubscriptionIndex`. The table is `PAY_PER_REQUEST`, so there is no provisioned ceiling to
+raise. A subscribe that fails is reported to the user as a `500` (S9.4). **[read]**
 
-Each queue-routed compile writes:
-
-| Write | Table | GSI |
-|---|---|---|
-| `subscribe` PutItem | 1 | 1 |
-| `trackGuidSender` PutItem | 1 | 0 (sparse — no `subscription` attribute) |
-| `unsubscribe` DeleteItem | 1 | 1 |
-| **per compile** | **3 WCU** | **2 WCU** |
-
-The table binds first: roughly **3 compiles/second at baseline and 16/second at the
-ceiling**, with target-tracking autoscaling reacting in minutes. Insufficient GSI write
-capacity throttles base-table writes too, so the GSI is a second gate on the same budget.
-
-A throttled subscribe is not retried and not reported (S9.4), so above that ceiling a
-fraction of compiles simply have no subscriber — each costing a 12s worker stall and a
-60s user-visible hang. It is self-reinforcing: the stalls cut throughput, the queue
-lengthens, more requests pass their deadline.
-
-On the read side, `EventsConnections.remove()` does a full-table `ScanCommand` on every
-disconnect, and API Gateway's 2-hour maximum connection duration guarantees disconnects
-happen whether or not anything goes wrong. At 27.5 KB that reads roughly 4 RCU against
-the 25 RCU baseline, so it is noise today — worth revisiting only if the table grows by
-orders of magnitude. The cheap version, if it ever matters: on a 410 in `relay_request`
-both the connectionId and the guid are known, so that one row can be deleted directly
-instead of calling `remove()`.
-
-This is pre-existing, but the cutover multiplies writes to this table by the share of
-traffic it moves — compiles served directly over HTTP today do no subscribe, no
-unsubscribe and no guid-sender tracking. **[read] + [verify the arithmetic against
-`ConsumedWriteCapacityUnits` and `ThrottledRequests` before trusting the numbers]**
+`EventsConnections.remove()` does a full-table `ScanCommand` on every disconnect, and API
+Gateway's 2-hour maximum connection duration guarantees disconnects happen whether or not
+anything goes wrong. That is worth revisiting only if the table grows by orders of magnitude.
 
 ---
 
 ### 5.4 A dropped router websocket fails every request for at least five seconds
+
+This was fixed in ce-router 0.6.0. The next paragraphs describe the behaviour before that.
 
 `WebSocketManager.send()` rejects synchronously when the socket is not `OPEN`, and
 `subscribe()` is a thin wrapper around it, so `ResultWaiter.subscribe` throws and
@@ -602,50 +585,39 @@ Measured on beta, 2026-09-23, ramping 1 → 20 req/s:
 | 12:01:26 | scale-out alarm finally moves `OK` → `ALARM` |
 | 12:01:37 | ASG launches instances — then ~90s boot plus 90s warmup |
 
-The policy tracks queue depth with a target of 2 messages per instance over 3 evaluation
-periods. That is about seven minutes from the onset of load to serving capacity, against a
+At the time, the policy tracked queue depth with a target of 2 messages per instance over 3
+evaluation periods (the current policies are in `terraform/beta-blue-green.tf` and
+`terraform/prod-blue-green.tf`). That is about seven minutes from the onset of load to serving capacity, against a
 router deadline of 60 seconds, so every request arriving in the window fails. This is
 structural, not a misconfiguration: no queue-depth policy can answer a spike inside one
 request's lifetime. The options are warm capacity sized for peak, or an accepted
 multi-minute failure window after any step change.
 
-Two details make it worse than the numbers suggest:
+One detail makes it worse than the numbers suggest:
 
 - **The backlog signal saturates.** Compilation queue retention was 60s at the time, so
   messages older than that were dropped. The observed backlog plateaued at 199 and could not grow further
   however much demand arrived, which means queue depth understates a large spike.
-- **A colour at zero instances cannot scale itself up.** The policy expression is
-  `IF(m3 > 0 OR m2 > 0, IF(m2 > 0, (m1 + 1) / m2, m1 + 1), 0)`, where `m3` is
-  `ActiveConnectionCount` dimensioned by `TargetGroup`. That metric only exists with
-  `LoadBalancer` and `AvailabilityZone` dimensions, so `m3` returns no datapoints, ever
-  (`get-metric-data` confirms zero values over any window). While the active colour has
-  instances, `m2 > 0` short-circuits the guard and scaling works. But for a colour sitting
-  at `desired = 0` the guard is the only route to the `m1 + 1` branch, and it is
-  permanently false — the expression yields 0 no matter how deep that colour's queue is.
-  Anything that expects a standby colour to scale up from zero on its own backlog will
-  wait forever; capacity has to be set explicitly by the deploy.
 
 ## 6. Reverse index: symptom → candidates
 
 Start here during an incident.
 
-**User sees `500`** → F-01 (WS down at subscribe) · F-09/F-10 (SQS or S3 write) · F-38 (URL forward)
+**User sees `500`** → F-01 (WS down at subscribe) · F-04b (subscribe failed in the Lambda) · F-09/F-10 (SQS or S3 write)
 
-**User sees `408`** → F-04b (subscribe lost to throttling — check `ThrottledRequests` on `events-connections` first, see §5.3) · F-07/F-08/F-32 (wrong queue — check queue depth by colour first) · F-11/F-12 (message lost at pickup) · F-25/F-26 (backlog) · F-27 (half-open worker socket) · F-29 (worker died mid-compile)
+**User sees `408`** → F-07/F-08/F-32 (wrong queue — check queue depth by colour first) · F-11/F-12 (message lost at pickup) · F-25/F-26 (backlog) · F-27 (half-open worker socket) · F-29 (worker died mid-compile)
 
-**User sees `502`/`504`/HTML error page** → F-35 (timeout race, §2) · F-36 (no healthy routers) · F-40 (keep-alive race)
+**User sees `502`/`504`/HTML error page** → F-38 (URL forward; the `502` names the target) · F-35 (timeout race, §2) · F-36 (no healthy routers) · F-40 (keep-alive race)
 
 **Anything under `/api/noscript/…`** → not the router. The no-JS UI has its own endpoint, outside the ALB rules; rule it out before investigating.
 
-**User sees `An internal error has occurred while retrieving the compilation result`** → F-19/F-20. Always the `s3Key`-without-an-object path (§S8). Not a compiler problem.
+**User sees `An internal error has occurred while retrieving the compilation result`** → F-19. Always the `s3Key`-without-an-object path (§S8). Not a compiler problem.
 
-**Throughput collapsed, no errors** → F-24/F-21 (ack stalls, §5.2) · F-02 (a flapping socket never trips the reconnect counter, so it keeps reporting healthy). Check `pendingAcks` behaviour before suspecting the compilers.
+**Throughput collapsed, no errors** → F-21 (ack stalls, §5.2) · F-02 (a flapping socket never trips the reconnect counter, so it keeps reporting healthy). Check `pendingAcks` behaviour before suspecting the compilers.
 
 **Deploy reported success but some results look stale** → F-07 (§5.1): a router is still pointed at the old colour's queue, whose workers are deliberately left running. Compare the two colours' queue depths after a deploy.
 
 **One environment broken, others fine** → F-07/F-08/F-32. Compare the worker's polled queue URL against SSM `/compiler-explorer/<env>/active-color`.
-
-**URL-routed compilers hang for one client but work in the browser** → F-38b (S4.1): the caller's `content-length` no longer matches the re-serialised body. Retry the same request with compact JSON to confirm.
 
 **Queue-routed broken, URL-routed fine** → everything in §4 that involves SQS or the WebSocket. Use §S4 as the bisect.
 
@@ -656,11 +628,5 @@ Start here during an incident.
 | Fix | Where | Removes |
 |---|---|---|
 | Stagger the three timeouts | `cloudfront.tf`, `alb.tf`, router | F-35 |
-| Ack outside the `if (subscription)` | `ce-router/src/services/result-waiter.ts:31` | F-24 (the delivered-but-unmatched window only) |
-| Move `events-connections` to `PAY_PER_REQUEST` | `terraform/dynamodb.tf:135` | F-04b, §5.3 — the only provisioned table in the stack |
-| Nack on zero subscribers | `events-lambda/events-sendmessage.js`, `relay_request` | F-25 retry waste |
-| Decouple polling from `pendingAcks` | `lib/execution/events-websocket.ts:114` | F-21…F-25 stalls generally |
-| Application-level ping on the worker | `lib/execution/events-websocket.ts:183` | F-27 |
-
-The first four are small, independent, and each removes a failure mode that does not
-self-heal. They are worth doing before the cutover rather than after.
+| Nack on zero subscribers | `events-lambda/events-sendmessage.js`, `relay_request` | orphaned-result retry waste (§5.2) |
+| Decouple polling from `pendingAcks` | `lib/execution/events-websocket.ts`, `isReadyForNewMessages()` | F-21…F-23 stalls generally |

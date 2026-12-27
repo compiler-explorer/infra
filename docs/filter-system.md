@@ -19,7 +19,7 @@ compilers/ada/gnat/arm 10.3.0-2
 
 ### Single Word Filters
 A single word matches if it appears as:
-- A substring anywhere in the context path, OR
+- One or more whole, consecutive components anywhere in the context path (`gcc` matches `compilers/c++/x86/gcc`, but `gc` does not), OR
 - A pattern match of the target name
 
 ```bash
@@ -65,9 +65,9 @@ ce_install list "clang !assertions-*"
 
 Context matching supports path-based filtering:
 
-#### Substring Matching
+#### Component Matching
 ```bash
-# Matches paths containing "cross/gcc" anywhere
+# Matches paths with the components "cross" and "gcc" next to each other, anywhere
 ce_install list "cross/gcc"
 ```
 
@@ -82,7 +82,7 @@ ce_install list "/libraries"
 ```
 
 #### Wildcard Matching
-Use `*` for glob-style pattern matching:
+Use `*` for glob-style pattern matching. The pattern must match the whole path:
 ```bash
 # Any path ending with "gcc"
 ce_install list "*/gcc"
@@ -91,7 +91,7 @@ ce_install list "*/gcc"
 ce_install list "*/c++/*"
 
 # Cross-compilers for any architecture
-ce_install list "cross/*/*"
+ce_install list "*/cross/*/*"
 ```
 
 ## Advanced Filter Features
@@ -106,8 +106,8 @@ ce_install list "assertions-*"
 # All GCC 14.x versions
 ce_install list "14.*"
 
-# Any cross-compiler ending in specific pattern
-ce_install list "cross/* *-arm-*"
+# Any cross-compiler with "-arm-" in the target
+ce_install list "*/cross/* *-arm-*"
 ```
 
 ### Negative Filters
@@ -115,7 +115,7 @@ Use `!` prefix to exclude matches:
 
 ```bash
 # All non-cross-compiler GCC
-ce_install list "gcc !cross"
+ce_install list gcc "!cross"
 
 # Everything except assertion builds
 ce_install list "!assertions-*"
@@ -175,13 +175,13 @@ Combine multiple features for precise filtering:
 
 ```bash
 # Non-cross GCC with version 14.x
-ce_install list "gcc !cross" "14.*" --filter-match-all
+ce_install --filter-match-all list gcc "!cross" "14.*"
 
 # Either assertions OR version 14+
-ce_install list "assertions-*" ">=14.0" --filter-match-any
+ce_install --filter-match-any list "assertions-*" ">=14.0"
 
 # All C++ libraries except Boost
-ce_install list "libraries/c++" "!boost" --filter-match-all
+ce_install --filter-match-all list "libraries/c++" "!boost"
 ```
 
 ## Multiple Filters
@@ -217,7 +217,7 @@ ce_install list "gcc >=14.0"
 ce_install list "cross/gcc"
 
 # All C++ compilers except cross-compilers
-ce_install list "c++" "!cross"
+ce_install list "compilers/c++" "!cross"
 
 # All compilers (vs libraries)
 ce_install list "/compilers"
@@ -274,7 +274,7 @@ ce_install list "clang assertions-*"
 ce_install list "!assertions-*"
 
 # Specific assertion version range
-ce_install list "assertions->=10.0"
+ce_install list "assertions-*" ">=10.0"
 ```
 
 ## Common Pitfalls
@@ -295,16 +295,16 @@ ce_install list "14.*"          # Finds 14.x versions anywhere
 # Single negative excludes from both context AND target
 ce_install list "!cross"        # No "cross" in path AND target not "cross"
 
-# Two-word negative only applies to the specified part
+# In a two-word filter, only the target can be negated
 ce_install list "gcc !cross"    # Has gcc in path AND target not cross
-ce_install list "!cross gcc"    # No cross in path AND target is gcc
+ce_install list "!cross gcc"    # Matches nothing: use "!cross" gcc instead
 ```
 
 ### Version Range Limitations
 ```bash
-# Version ranges only work on numeric parts
-ce_install list ">=assertions-3.0"  # Works - extracts "3.0"
-ce_install list ">=gcc"             # No effect - no numbers
+# The range itself must be a plain version, but a prefix on the target is ignored
+ce_install list ">=3.0"             # Also matches assertions-3.0
+ce_install list ">=assertions-3.0"  # Matches nothing
 
 # Tilde ranges compare major.minor only
 ce_install list "~=1.70.0"      # Matches 1.70.0, 1.70.5, not 1.71.0
@@ -334,19 +334,9 @@ ce_install --filter-match-any list gcc clang
 
 ### Empty Filters
 ```bash
-# No filter - lists everything (2300+ items)
+# No filter - lists everything
 ce_install list
 
 # Filter with libraries and specific version
 ce_install list libraries 1.0.0
 ```
-
-## Performance Notes
-
-With over 2300 installables, specific filters perform better than broad ones. Use the most specific filter possible for your needs.
-
-Example counts:
-- `ce_install list` - 2313 items
-- `ce_install list gcc` - ~500 items
-- `ce_install list "gcc 14.1.0"` - 24 items
-- `ce_install list "libraries/c++/boost 1.70.0"` - 1 item

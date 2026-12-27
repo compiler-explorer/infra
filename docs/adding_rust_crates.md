@@ -27,7 +27,7 @@
 
 ## Testing a crate build
 
-1. Run `bin/ce_install --buildfor r1610 --dry_run --debug build`
-2. In `/opt/compiler-explorer/staging` will be a bunch of folders that you can look into
-   - `source_libname_version` will be where the crate source, our buildscript `build.sh` and the `buildlog.txt` will be
-   - `r1610_hash` will be where the `conanfile.py` and the built binaries will be
+1. Run `bin/ce_install --dry-run --debug --keep-staging build --buildfor r1610 'libraries/rust/mycratename versionnumber'`
+2. In `/opt/compiler-explorer/staging` (or the CEFS `local_temp_dir`, if CEFS is enabled) will be a bunch of folders that you can look into
+   - `<uuid>/crate_mycratename_versionnumber` will be where the crate source and our buildscript `build.sh` will be
+   - `<uuid>/r1610` will be where the `conanfile.py`, the built binaries (in `build`) and the `buildlog.txt` (in `log`) will be

@@ -9,9 +9,9 @@ Compiler Explorer uses [nsjail](https://github.com/google/nsjail) to sandbox com
 Compiler Explorer maintains a fork at https://github.com/compiler-explorer/nsjail with patches for:
 
 1. Better signal handling for improved signal forwarding for compilation processes
-2. Mount propagation support for autofs/CEFS compatibility (see [PR #2](https://github.com/compiler-explorer/nsjail/pulls/2))
+2. Mount propagation support for autofs/CEFS compatibility (see [PR #2](https://github.com/compiler-explorer/nsjail/pull/2))
 
-The main CE nsjail configuration is at `/etc/nsjail/compilers-and-tools.cfg`.
+The main CE nsjail configuration is `etc/nsjail/compilers-and-tools.cfg` in the compiler-explorer repository.
 
 ## Mount Propagation for CEFS
 

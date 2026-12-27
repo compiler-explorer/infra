@@ -33,6 +33,7 @@
 │  │  │  /gpu*         ──────→ [GPU TGs] (switchable)                │   │  │
 │  │  │  /win*         ──────→ [Win TGs] (switchable)                │   │  │
 │  │  │  /aarch64*     ──────→ [AArch64 TGs] (switchable)            │   │  │
+│  │  │  /profile*     ──────→ [Profile TGs] (switchable)            │   │  │
 │  │  └─────────────────────────────────────────────────────────────────┘   │  │
 │  └─────────────────────────────────────────────────────────────────────────┘  │
 └─────────────────────────────────────────────────────────────────────────────────┘
@@ -62,20 +63,20 @@
 │  ┌─────────────────────────────────────────────────────────────────────────┐  │
 │  │ ASG: prod               │ ASG: beta           │ ASG: staging           │  │
 │  │ Blue + Green pairs     │ Blue + Green pairs  │ Blue + Green pairs     │  │
-│  │ Min: 0, Max: 40 each   │ Min: 0, Max: 4 each │ Min: 0, Max: 4 each   │  │
+│  │ Min: 0, Max: 40 each   │ Min: 0              │ Min: 0, Max: 4 each   │  │
 │  │ Current: ~10-15 (1 ASG)│ Current: 0-1 (1 ASG)│ Current: 0-1 (1 ASG)  │  │
 │  │ Spot: 100%             │ On-Demand: 100%     │ On-Demand: 100%       │  │
 │  │ ┌─────┐ ┌─────┐ ┌─────┐│ ┌─────┐             │ ┌─────┐               │  │
 │  │ │ EC2 │ │ EC2 │ │ EC2 ││ │ EC2 │             │ │ EC2 │               │  │
-│  │ │ m5. │ │ m6. │ │ m5. ││ │ t3. │             │ │ t3. │               │  │
+│  │ │ m5. │ │ m6. │ │ m5. ││ │ m5. │             │ │ m5. │               │  │
 │  │ └─────┘ └─────┘ └─────┘│ └─────┘             │ └─────┘               │  │
 │  └─────────────────────────────────────────────────────────────────────────┘  │
 │                                                                                 │
 │  ┌─────────────────────────────────────────────────────────────────────────┐  │
 │  │ ASG: gpu               │ ASG: win             │ ASG: aarch64           │  │
 │  │ Blue + Green pairs     │ Blue + Green pairs   │ Blue + Green pairs     │  │
-│  │ Min: 0, Max: 8 each    │ Min: 0, Max: 4 each  │ Min: 0, Max: 8 each   │  │
-│  │ GPU: g4dn.xlarge       │ Windows Server       │ ARM: t4g/m6g          │  │
+│  │ Min: 0                 │ Min: 0               │ Min: 0                │  │
+│  │ GPU: g4dn.xlarge       │ Windows Server       │ ARM: r6g/r7g/r8g      │  │
 │  │ ┌─────┐                │ ┌─────┐              │ ┌─────┐               │  │
 │  │ │ EC2 │                │ │ EC2 │              │ │ EC2 │               │  │
 │  │ │ GPU │                │ │ Win │              │ │ ARM │               │  │
@@ -90,7 +91,7 @@
 │  │   EFS File System   │  │    S3 Buckets       │  │   Instance Storage  │   │
 │  │  - Compiler cache   │  │  - Static content   │  │  - Local SSD/EBS    │   │
 │  │  - Shared libs      │  │  - Access logs      │  │  - Temp files       │   │
-│  │  - Mount: /opt/ce   │  │  - Build artifacts  │  │  - Compilation out  │   │
+│  │  - Mount: /efs      │  │  - Build artifacts  │  │  - Compilation out  │   │
 │  └─────────────────────┘  └─────────────────────┘  └─────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -131,6 +132,7 @@ NOTE: This problem is now solved for ALL environments via blue-green deployment!
 │     │  /* → Prod TGs        │  /beta* → Beta TGs                     ││
 │     │  /staging* → Staging TGs  │  /gpu* → GPU TGs                   ││
 │     │  /win* → Win TGs      │  /aarch64* → AArch64 TGs               ││
+│     │  /profile* → Profile TGs  │                                    ││
 │     └─────────────────────┬───────────────────────────────────────────┘│
 │                           ↓                                            │
 │        ┌──────────────────┴──────────────────┐                       │
@@ -142,7 +144,7 @@ NOTE: This problem is now solved for ALL environments via blue-green deployment!
 │ └─────────────────┘                └─────────────────┘               │
 │                                                                        │
 │ Deployment: Scale up standby → Switch TG → Scale down old             │
-│ Available for: prod, beta, staging, gpu, win*, aarch64*               │
+│ Available for: prod, beta, staging, gpu, win*, aarch64*, profile*     │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -159,7 +161,7 @@ NOTE: This problem is now solved for ALL environments via blue-green deployment!
 │  - HTTPCode_Target_5XX_Count: Monitor for errors                       │
 │                                                                         │
 │ Auto Scaling:                                                           │
-│  - CPUUtilization: Target 50%                                         │
+│  - CPUUtilization: Scaling target for gpu and winprod                 │
 │  - NetworkIn/Out: ~100MB/s peak                                       │
 │  - StatusCheckFailed: Triggers replacement                            │
 │                                                                         │

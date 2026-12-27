@@ -17,7 +17,7 @@ interpolation, installer types), see [ce_install_yaml.md](ce_install_yaml.md).
 
 ```yaml
 libraries:
-  <language>:          # c++, c, rust, fortran, go, android-java
+  <language>:          # c++, c, cuda, d, rust, fortran, go, android-java, ...
     <library-id>:
       type: <installer-type>
       build_type: <build-system>
@@ -153,9 +153,9 @@ prebuild_script:
   - tar -xzf curl.tgz
 ```
 
-The tarball contains the Conan package layout (`lib/`, `include/`, etc.). This
-works because `curl` uses both `lib_type: cshared` and `package_install: true`,
-so its Conan package includes headers alongside the `.so`.
+The tarball contains the Conan package layout. For `curl` that is only `lib/`,
+because it doesn't set `package_install: true`, so `http_client` takes the headers
+from the installed library in `/opt/compiler-explorer/libs/curl`.
 
 #### `cshared` configuration requirements
 
@@ -172,8 +172,7 @@ Current `cshared` libraries:
 
 | Library | Compiler | Also uses `package_install` |
 |---|---|---|
-| `curl` | `clang1400` | yes |
-| `icu` | `g102` | yes |
+| `curl` | `clang1400` | no |
 | `pcre2` | `g105` | yes |
 | `sqlite` | `g102` | no |
 
@@ -272,7 +271,7 @@ PowerShell variant for Windows builds.
 Scripts are lists of shell commands (or PowerShell commands for `_pwsh` variants).
 
 Build-time variable expansion is available in `prebuild_script` and
-`postbuild_script`:
+`postbuild_script`, with `build_type: cmake` or `make`:
 
 | Variable | Description |
 |---|---|
@@ -298,7 +297,6 @@ available here. They are substituted at installable level, in `after_stage_scrip
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `copy_files` | list | `[]` | Conan `self.copy(...)` lines for custom file packaging. |
-| `requires_tree_copy` | bool | `false` | Copy full source tree into build folder. Required for FPM builds that modify files in place. |
 
 ### `package_install` in depth
 
@@ -379,10 +377,9 @@ headers that are not in the original source:
    files. The original source layout does not match what consumers expect to
    `#include`.
 
-3. **`cshared` libraries consumed by other builds.** Libraries downloaded via
-   `downloadcshared` (e.g. curl used by Fortran http_client) need generated or
-   restructured headers alongside the `.so` in the tarball. That only happens
-   with `package_install: true`.
+3. **`cshared` libraries consumed by other builds.** If a build that downloads
+   the library via `downloadcshared` needs its headers alongside the `.so` in the
+   tarball, that only happens with `package_install: true`.
 
 Do not use it when:
 
@@ -391,7 +388,7 @@ Do not use it when:
 - The library produces only a `.a` or `.so` with no generated headers (the
   `find` fallback is sufficient and produces a smaller Conan package).
 
-Libraries using `package_install: true`: abseil, bde, boost_bin, cpptrace, curl,
+Libraries using `package_install: true` include abseil, bde, boost_bin, cpptrace,
 hpx, icu, kokkos, liblzma, mfem, pcre2, qt, re2, zlib, and some nightly entries.
 
 ## Source Fetch Properties
@@ -415,9 +412,9 @@ These control how source code is downloaded. Applicable properties depend on the
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `url` | string | (required) | Download URL. Supports `{{name}}` interpolation. |
-| `compression` | string | `gz` | Archive compression: `gz`, `xz`, `bz2`. |
+| `compression` | string | (required) | Archive compression: `gz`, `xz`, `bz2`, `zstd`, `tar`, `zip`. |
 | `untar_dir` | string | | Directory name after extraction. |
-| `dir` | string | | Installation directory. |
+| `dir` | string | (required) | Installation directory. |
 | `extract_only` | string | | Only extract this subdirectory from the archive. |
 | `strip_components` | int | `0` | Strip leading path components from tar. |
 
@@ -426,8 +423,8 @@ These control how source code is downloaded. Applicable properties depend on the
 | Property | Type | Default | Description |
 |---|---|---|---|
 | `url` | string | (required) | Download URL. |
-| `dir` | string | | Install directory. |
-| `filename` | string | | Filename to save as. |
+| `dir` | string | (required) | Install directory. |
+| `filename` | string | (required) | Filename to save as. |
 
 ## Language-Specific Configuration
 
@@ -524,15 +521,14 @@ in every target version.
 
 ### Fortran Libraries
 
-All Fortran libraries use `type: github` and `build_type: fpm`. All require
-`requires_tree_copy: true` because FPM modifies files in place during builds.
+All Fortran libraries use `type: github` and `build_type: fpm`. The
+builder always copies the source tree, because FPM modifies files in place during builds.
 
 ```yaml
 json_fortran:
   build_type: fpm
   check_file: fpm.toml
   repo: jacobwilliams/json-fortran
-  requires_tree_copy: true
   targets:
     - 8.3.0
   type: github
@@ -551,7 +547,6 @@ http_client:
     - cp lib/libcurl-d.so lib/libcurl.so
     - export FPM_CFLAGS="-I/opt/compiler-explorer/libs/curl/7.83.1/include"
   repo: fortran-lang/http-client
-  requires_tree_copy: true
   target_prefix: v
   targets:
     - 0.1.0

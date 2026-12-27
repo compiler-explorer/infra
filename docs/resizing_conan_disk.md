@@ -26,7 +26,7 @@ aws ec2 describe-volumes-modifications --volume-ids vol-0a99526fcf7bcfc11
 
 ## Recognizing the new size in Linux
 
-* Login to the server with `ce conan login`
+* From the admin node, login to the server with `ce conan login`
 * Confirm the device with `sudo lsblk -f`. On the current Nitro instance it's
   `/dev/nvme1n1` with one partition `/dev/nvme1n1p1` carrying the LVM PV.
   (AWS reports the attachment as `/dev/xvdb`; ignore that, it's a legacy

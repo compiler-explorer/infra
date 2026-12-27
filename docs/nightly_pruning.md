@@ -16,7 +16,7 @@ the shell version missed 1.3 TiB of builds).
 ## What decides that a build may be deleted
 
 The installation YAML, not a name pattern. Every `type: nightly` installable knows the S3
-prefix its dated artifacts use - the same `compiler_name` / `s3_name` fields it fetches with,
+prefix its dated artifacts use - the `compiler_name` it looks its builds up by,
 read through `Installable.dated_s3_prefix` - so a nightly is covered by the cull the moment it
 is added, whatever it is called. The previous shell script matched only
 `-(main|trunk|master)-` and so never touched `rust-miri-nightly`, `micropython-preview` or

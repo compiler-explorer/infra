@@ -72,7 +72,7 @@ the properties at it, keeping the old one installed until that change is live:
 
 ### Configuring
 
-Add a line for the compiler in the `msvc-install/gen-props.py` script; the `MSVersionSemVer` is usually the first part of the name, the `ZIPFile` is the name
+Add a line for the compiler in the `msvc-install/gen-props.py` script; the `MSVersionSemver` is usually the first part of the name, the `ZIPFile` is the name
 of the unpacked directory, and then the `MSVSShortVer` has to be derived/guessed. Only the first two parts of the version are used as it stands, anyway.
 
 Run the python code and then use something like `meld` to compare it against CE's `etc/config/c++.amazonwin.properties` and `etc/config/c.amazonwin.properties`.

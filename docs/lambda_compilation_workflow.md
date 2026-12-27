@@ -31,7 +31,7 @@ sequenceDiagram
     Router->>Router: 3. Parse request & generate GUID
     Router->>DDB: 4. Lookup routing: prod#gcc
     DDB->>Router: 5. Return: {type: "queue", target: "prod-compilation-queue"}
-    Router->>WS: 6. Subscribe to GUID for results
+    Router->>WS: 6. Subscribe to GUID for results, and wait for the ack
     Router->>SQS: 7. Queue compilation request<br/>{guid, compilerid, source, options}
 
     Instance->>SQS: 8. Poll for compilation work
@@ -72,8 +72,8 @@ sequenceDiagram
 1. **User → ALB**: User submits code for compilation via standard REST API
 2. **ALB → CE Router**: Load balancer routes compilation requests to CE Router service
 3. **CE Router → DynamoDB**: Looks up routing strategy using environment-prefixed composite key (e.g., `prod#gcc`)
-4. **DynamoDB → CE Router**: Returns routing decision: `{type: "queue", target: "prod-compilation-queue"}`
-5. **CE Router → WebSocket**: Subscribes to unique GUID to receive compilation results (BEFORE sending to SQS)
+4. **DynamoDB → CE Router**: Returns routing decision: `{type: "queue", target: "prod-compilation-queue"}`. The router adds the active color to get the queue, such as `prod-compilation-queue-blue.fifo`. If its compilation cache already holds the result, it answers now without queueing
+5. **CE Router → WebSocket**: Subscribes to unique GUID to receive compilation results and waits for the acknowledgement (BEFORE sending to SQS)
 6. **CE Router → SQS**: Queues compilation request with GUID and all necessary context
 7. **Instance → SQS**: Backend instances poll queue for compilation work
 8. **Instance → Local**: Executes compilation using existing compiler infrastructure
@@ -103,7 +103,6 @@ The CE Router uses a DynamoDB table to determine how to route each compilation r
 **Composite Key Benefits:**
 - **Environment Isolation**: Prevents cross-environment routing conflicts
 - **Multi-Environment Support**: Single table serves all environments (prod, staging, beta, winprod, etc.)
-- **Backward Compatibility**: Legacy entries (without environment prefix) are supported during migration
 
 **Example Entries:**
 
@@ -125,6 +124,7 @@ The system supports different routing strategies based on environment characteri
 
 **URL Environments** (Direct HTTP forwarding):
 - `aarch64prod`, `aarch64staging` → ARM64-specific direct forwarding
+- `profileprod`, `profilestaging` → Benchmark execution hosts
 - `runner` → CI/testing environment forwarding
 
 **Routing Decision Logic:**
@@ -134,7 +134,7 @@ if (routingType === "url") {
     forward_to_environment_url(targetUrl)
 } else {
     // Queue-based routing - use WebSocket for results
-    subscribe_to_websocket(guid)
+    subscribe_to_websocket(guid)  // waits for the ack
     send_to_sqs_queue(queueName, compilation_request)
     wait_for_websocket_result(guid)
 }
@@ -143,9 +143,9 @@ if (routingType === "url") {
 ### Environment Context in CE Router
 
 Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context:
-- **Environment Variable**: `ENVIRONMENT_NAME=prod|staging|beta|winprod|gpu|etc.`
+- **Environment Variable**: `ENVIRONMENT_NAME=prod|staging|beta`, set by the router itself from `--env` or `ENVIRONMENT`
 - **Composite Key Construction**: `${ENVIRONMENT_NAME}#${compiler_id}`
-- **Fallback Strategy**: If composite key not found, try legacy format for backward compatibility
+- **Fallback Strategy**: If the composite key is not found, or DynamoDB fails, use the router's own environment's queue
 
 ## Architecture Comparison
 
@@ -178,7 +178,7 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │ │ • Request Parsing   │     │ • Composite Keys    │                     │
 │ │ • Environment Lookup│     │ • Environment Isolation                   │
 │ │ • Routing Decision  │     │ • Hybrid Strategies │                     │
-│ │ • Response Handling │     │ • Legacy Support    │                     │
+│ │ • Response Handling │     │                     │                     │
 │ └─────────────┬───────┘     └─────────────────────┘                     │
 │               │                                                         │
 │               ▼                                                         │
@@ -202,7 +202,7 @@ Each CE Router deployment includes `ENVIRONMENT_NAME` to provide routing context
 │ ┌─────────────────────┐                 ┌─────────────────────┐         │
 │ │   SQS FIFO Queue    │                 │  Environment URLs   │         │
 │ │ {env}-compilation-  │                 │ godbolt.org/        │         │
-│ │       queue         │                 │   aarch64prod       │         │
+│ │   queue-{color}     │                 │   aarch64prod       │         │
 │ └─────────────────────┘                 └─────────────────────┘         │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -232,8 +232,8 @@ graph TB
 
     subgraph infra [Supporting Infrastructure]
         ALB[Application<br/>Load Balancer]
-        S3[S3 Packages]
-        CW[CloudWatch<br/>Logs & Metrics]
+        S3[S3 Storage]
+        LOG[Papertrail<br/>Logs]
     end
 
     %% Main flow
@@ -257,9 +257,9 @@ graph TB
     LF -->|6. Return response| ALB
 
     %% Supporting connections
-    LF -.->|Logs| CW
-    CI -.->|Logs| CW
-    S3 -.->|CE Router packages| LF
+    LF -.->|Logs| LOG
+    CI -.->|Logs| LOG
+    LF <-.->|Large messages, results and jobs| S3
 
     classDef router fill:#fff3e0,stroke:#ff8f00,color:#000
     classDef routing fill:#f3e5f5,stroke:#7b1fa2,color:#000
@@ -271,74 +271,45 @@ graph TB
     class RT routing
     class SQS,WS,CI queue
     class ENV url
-    class ALB,S3,CW infra
+    class ALB,S3,LOG infra
 ```
 
 ## Configuration Details
 
 ### CE Router Environment Variables
 
-The CE Router now includes `ENVIRONMENT_NAME` for routing context and DynamoDB integration:
+The CE Router only needs to be told its environment, with `--env` or `ENVIRONMENT`. The defaults for the rest are in
+`src/index.ts` in the ce-router repository:
 
-```properties
-# Production Environment CE Router
-SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/prod-compilation-queue.fifo
-WEBSOCKET_URL=wss://events.godbolt.org/
-ENVIRONMENT_NAME=prod
-RETRY_COUNT=2
-TIMEOUT_SECONDS=90
-
-
-# Beta Environment CE Router (Testing)
-SQS_QUEUE_URL=https://sqs.us-east-1.amazonaws.com/account/beta-compilation-queue.fifo
-WEBSOCKET_URL=wss://events.godbolt.org/beta
-ENVIRONMENT_NAME=beta
-RETRY_COUNT=2
-TIMEOUT_SECONDS=90
-```
-
-**Key Changes:**
-- **`ENVIRONMENT_NAME`**: Used to construct composite keys for DynamoDB routing lookups (e.g., `prod#gcc-trunk`)
-- **Environment-Specific URLs**: Each environment has its own SQS queue and WebSocket endpoint
+- **`ENVIRONMENT`**: `prod`, `beta` or `staging`. Used to construct composite keys for DynamoDB routing lookups (e.g., `prod#gcc-trunk`)
+- **`WEBSOCKET_URL`**: Overrides the environment's WebSocket endpoint, such as `wss://events.compiler-explorer.com/prod`
+- **`TIMEOUT_SECONDS`**: How long to wait for the result of an ordinary request
+- **`ASYNC_TIMEOUT_SECONDS`**, **`ASYNC_MAX_WAIT_SECONDS`**: The same for a request sent with `Prefer: respond-async`, and the longest it may wait before the router answers with a 202
+- **Queue URLs**: Not configured. The router builds them from the routing table and the active color
 - **Routing Context**: CE Router uses environment name to determine correct routing strategy
 - **Hybrid Support**: Same CE Router code supports both queue-based and URL-based routing
 
 ### ALB Listener Rules
 
-```terraform
-# Active for Beta Environment Only
-resource "aws_alb_listener_rule" "compilation_beta" {
-  priority = 10
+The rules are active for prod, staging and beta. They are not in Terraform: `ce ce-router enable` creates and updates
+them (`bin/lib/cli/ce_router.py`). Each environment has one rule, which forwards these paths to its CE Router target
+group (staging's and beta's start with `/staging` and `/beta`):
 
-  condition {
-    path_pattern {
-      values = [
-        "/beta/api/compiler/*/compile",
-        "/beta/api/compiler/*/cmake",
-        "/beta/api/compiler/*/build/*"
-      ]
-    }
-  }
-
-  action {
-    type             = "forward"
-    target_group_arn = module.ce_router_beta.target_group_arn
-  }
-}
-
-# Note: Staging and Production environments are currently disabled in Terraform
-# configuration for focused beta testing and validation.
-```
+- `/api/compiler/*/compile`
+- `/api/compiler/*/cmake`
+- `/api/compiler/*/build/*`
+- `/api/job/*`
 
 ### Instance Queue Consumer Configuration
 
 ```properties
-# Instances poll same compilation queues
-compilation.queue_url=https://sqs.us-east-1.amazonaws.com/account/beta-compilation-queue.fifo
-compilation.consumer_enabled=true
-compilation.polling_interval=100ms
-compilation.concurrent_workers=2
+# etc/config/compiler-explorer.beta.properties in the compiler-explorer repository
+compilequeue.queue_url=https://sqs.us-east-1.amazonaws.com/052730242331/beta-compilation-queue.fifo
+compilequeue.events_url=wss://events.compiler-explorer.com/beta
 ```
+
+`compiler-explorer.amazon.properties` sets `compilequeue.is_worker`, `compilequeue.worker_threads` and
+`compilequeue.poll_interval_ms`. An instance started with `--instance-color` adds the color to the queue's name.
 
 ## Routing Management CLI Tools
 
@@ -381,11 +352,7 @@ ce compiler-routing clear --env staging --skip-confirmation
 
 ### Routing Table Statistics
 
-Current production deployment (as of documentation update):
-- **Total Compilers**: 5,156 entries across 3 environments
-- **prod**: 4,915 compilers → queue routing (`prod-compilation-queue`)
-- **winprod**: 180 compilers → queue routing (`winprod-compilation-queue`)
-- **gpu**: 61 compilers → queue routing (`gpu-compilation-queue`)
+`ce compiler-routing status` prints the current totals by environment, routing type and queue.
 
 ## Hybrid Routing Decision Visualization
 
@@ -395,7 +362,7 @@ flowchart TD
     Parse --> Lookup[DynamoDB Lookup<br/>env#compiler_id]
 
     Lookup --> Found{Entry Found?}
-    Found -->|No| Default[Use Default<br/>SQS Queue]
+    Found -->|No| Default[Use Own Environment's<br/>SQS Queue]
     Found -->|Yes| CheckType{routingType?}
 
     CheckType -->|queue| Queue[Queue-Based Routing]
@@ -437,7 +404,7 @@ flowchart TD
 │  • Accept: application/json or text/plain                               │
 │  • Body: {"source": "int main(){}", "options": {...}}                   │
 │                                                                         │
-│  Request routed by: ALB listener rule (priority 10)                     │
+│  Request routed by: beta's CE Router ALB listener rule                  │
 │  Target: CE Router target group (ce-router-beta)                        │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -451,7 +418,7 @@ flowchart TD
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
 │  CE Router service execution:                                           │
-│  1. Parse ALB event to extract request details                          │
+│  1. Read the HTTP request                                               │
 │  2. Extract compiler ID from path: /api/compiler/{gcc}/compile          │
 │  3. Parse request body (JSON or plain text)                             │
 │  4. Store Accept header for response formatting                         │
@@ -477,17 +444,17 @@ flowchart TD
 │                  Step 3: WebSocket Result Subscription                  │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
-│  CE Router establishes WebSocket connection:                            │
+│  CE Router uses its one persistent WebSocket connection:                │
 │                                                                         │
-│  1. Connect to: wss://events.godbolt.org/beta                           │
+│  1. Connected to: wss://events.compiler-explorer.com/beta               │
 │  2. Send subscription message:                                          │
-│     subscribe: abc123def-456-789...                                     │
-│  3. Configure timeout: 90 seconds (configurable)                        │
-│  4. Setup retry logic: 2 attempts (configurable)                        │
+│     subscribe-with-ack: abc123def-456-789...                            │
+│  3. Wait for the ack, so that no result can be missed                   │
+│  4. Start waiting for the result, up to TIMEOUT_SECONDS                 │
 │                                                                         │
 │  WebSocket connection management:                                       │
 │  • Automatic reconnection on connection failure                         │
-│  • Timeout handling for unresponsive connections                        │
+│  • Pings detect unresponsive connections                                │
 │  • Error logging for debugging purposes                                 │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -502,17 +469,18 @@ flowchart TD
 │                                                                         │
 │  Compilation request queued:                                            │
 │                                                                         │
-│  Queue: beta-compilation-queue.fifo                                     │
+│  Queue: beta-compilation-queue-blue.fifo (the active color)             │
 │  Message structure:                                                     │
 │  {                                                                      │
 │    "guid": "abc123def-456-789...",                                      │
 │    "compilerId": "gcc",                                                 │
 │    "isCMake": false,                                                    │
+│    "resultWaitMs": 60000,                                               │
 │    "headers": {                                                         │
 │      "Accept": "application/json",                                      │
 │      "Content-Type": "application/json"                                 │
 │    },                                                                   │
-│    "source": "int main() { return 0; }",                               │
+│    "source": "int main() { return 0; }",                                │
 │    "options": ["-O2"],                                                  │
 │    "filters": {},                                                       │
 │    "backendOptions": {},                                                │
@@ -523,10 +491,11 @@ flowchart TD
 │  }                                                                      │
 │                                                                         │
 │  FIFO properties:                                                       │
-│  • MessageGroupId: "default"                                            │
-│  • MessageDeduplicationId: hash(message content)                        │
-│  • VisibilityTimeout: 2 minutes                                         │
-│  • MessageRetention: 30 minutes                                         │
+│  • MessageGroupId and MessageDeduplicationId: the request's GUID        │
+│  • Visibility timeout and retention: set in                             │
+│    terraform/modules/blue_green/main.tf                                 │
+│  • A message over the SQS size limit is stored in S3 instead, and the   │
+│    queued message says where                                            │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -540,9 +509,9 @@ flowchart TD
 │                                                                         │
 │  Compiler instance receives message:                                    │
 │                                                                         │
-│  1. Queue consumer polls SQS every 100ms                                │
+│  1. Queue consumer long-polls SQS                                       │
 │  2. Receives compilation message from queue                             │
-│  3. Extract: guid, compilerId, source, options, headers                │
+│  3. Extract: guid, compilerId, source, options, headers                 │
 │  4. Delete message from queue (prevents reprocessing)                   │
 │                                                                         │
 │  Compilation execution:                                                 │
@@ -569,8 +538,8 @@ flowchart TD
 │                                                                         │
 │  Instance publishes compilation results:                                │
 │                                                                         │
-│  1. Connect to WebSocket: wss://events.godbolt.org/beta                 │
-│  2. Send result message:                                                │
+│  1. Use the open connection: wss://events.compiler-explorer.com/beta    │
+│  2. Send result message (or, for a large result, its s3Key):            │
 │                                                                         │
 │     {                                                                   │
 │       "guid": "abc123def-456-789...",                                   │
@@ -609,22 +578,21 @@ flowchart TD
 │  2. Parse compilation result JSON                                       │
 │  3. Apply content negotiation based on Accept header:                   │
 │                                                                         │
-│     Accept: application/json (default):                                 │
+│     Accept: application/json:                                           │
 │     • Return full compilation result object                             │
 │     • Include asm, stdout, stderr, metadata                             │
 │     • Content-Type: application/json                                    │
 │                                                                         │
-│     Accept: text/plain:                                                 │
+│     Accept: text/plain (default):                                       │
 │     • Extract assembly text from asm array                              │
 │     • Return plain text assembly only                                   │
 │     • Content-Type: text/plain                                          │
 │                                                                         │
-│  4. Close WebSocket connection                                          │
-│  5. Return HTTP response to ALB                                         │
+│  4. Return HTTP response to ALB                                         │
 │                                                                         │
 │  Error handling:                                                        │
 │  • Timeout: Return 408 Request Timeout                                  │
-│  • WebSocket failure: Return 503 Service Unavailable                    │
+│  • Subscription or queue failure: Return 500 Internal Server Error      │
 │  • Compilation errors: Return 200 with error details                    │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -675,29 +643,27 @@ flowchart TD
 
 The CE Router service implements a sophisticated request handling pipeline:
 
-1. **ALB Event Parsing**: Extracts HTTP method, path, headers, and body from ALB event
-2. **Compiler ID Extraction**: Uses regex to extract compiler identifier from URL path
+1. **Request Parsing**: Express reads the path, headers, and body
+2. **Compiler ID Extraction**: Takes the compiler identifier from the URL path
 3. **Content Negotiation**: Supports both JSON and plain text request/response formats
-4. **WebSocket Management**: Establishes subscription before queuing request
+4. **WebSocket Management**: Waits for the subscription to be acknowledged before queuing request
 5. **Response Formatting**: Applies Accept header-based content negotiation
 
 **Environment-Specific Configuration:**
 
-| Environment | CE Router Instance | SQS Queue | WebSocket URL | Status |
-|-------------|-----------------|-----------|---------------|--------|
-| **Beta** | `ce-router-beta` | `beta-compilation-queue.fifo` | `wss://events.godbolt.org/beta` | **Active** |
-| **Staging** | `ce-router-staging` | `staging-compilation-queue.fifo` | `wss://events.godbolt.org/staging` | *Provisioned (Inactive)* |
-| **Production** | `ce-router-prod` | `prod-compilation-queue.fifo` | `wss://events.godbolt.org/` | *Provisioned (Inactive)* |
+| Environment | CE Router Instance | SQS Queues | WebSocket URL |
+|-------------|-----------------|-----------|---------------|
+| **Beta** | `ce-router-beta` | `beta-compilation-queue-{blue,green}.fifo` | `wss://events.compiler-explorer.com/beta` |
+| **Staging** | `ce-router-staging` | `staging-compilation-queue-{blue,green}.fifo` | `wss://events.compiler-explorer.com/staging` |
+| **Production** | `ce-router-prod` | `prod-compilation-queue-{blue,green}.fifo` | `wss://events.compiler-explorer.com/prod` |
 
 ### SQS Queue Architecture
 
 **Queue Characteristics:**
 
-- **FIFO Ordering**: Ensures compilation requests are processed in submission order
-- **Exactly-Once Delivery**: Prevents duplicate compilation attempts
-- **Message Deduplication**: Based on content hash to avoid duplicate work
-- **Visibility Timeout**: 2 minutes for message processing
-- **Message Retention**: 30 minutes for unprocessed messages
+- **Message Groups**: Each request is its own group (its GUID), so one stuck message does not hold up the others
+- **Message Deduplication**: By GUID, so a retried send does not queue the request twice
+- **Visibility Timeout and Message Retention**: Set in `terraform/modules/blue_green/main.tf`
 
 **Message Structure Standardization:**
 
@@ -708,6 +674,7 @@ All compilation messages follow a consistent schema:
   "guid": "unique-request-identifier",
   "compilerId": "extracted-from-url-path",
   "isCMake": false,
+  "resultWaitMs": 60000,
   "headers": "preserved-request-headers",
   "source": "int main() { return 0; }",
   "options": ["-O2"],
@@ -720,6 +687,9 @@ All compilation messages follow a consistent schema:
 }
 ```
 
+`resultWaitMs` says how long the router waits, so a worker can drop a request that nobody is waiting for. A build request
+also has a `buildSystem`, and an asynchronous one has `wantsStatus`.
+
 ### WebSocket Communication
 
 **Bidirectional Communication Model:**
@@ -730,9 +700,10 @@ All compilation messages follow a consistent schema:
 
 **Connection Management:**
 
-- **Automatic Retry**: Configurable retry count for failed connections
-- **Timeout Handling**: 90-second timeout for compilation results
-- **Connection Cleanup**: Automatic disconnection after result delivery
+- **One Connection**: Each router keeps a single connection open for all its requests
+- **Automatic Reconnection**: At once, then at a fixed interval, resubscribing to the requests still waiting
+- **Timeout Handling**: `TIMEOUT_SECONDS` for compilation results
+- **Subscription Cleanup**: Unsubscribes after result delivery
 
 ### Content Negotiation System
 
@@ -750,7 +721,7 @@ All compilation messages follow a consistent schema:
 |---------------|-----------------|
 | `application/json` | Full compilation result object |
 | `text/plain` | Assembly text only |
-| *Missing/Other* | Default to JSON |
+| *Missing/Other* | Default to plain text |
 
 ## Emergency Management CLI Commands
 
@@ -775,12 +746,12 @@ ce ce-router status        # Shows all environments
 
 The disable command modifies ALB listener rules directly (bypassing Terraform) for immediate effect:
 
-1. **Disable**: Changes path pattern to `/killswitch-disabled-*` (never matches)
+1. **Disable**: Changes path pattern to `/killswitch-disabled-{env}-*` (never matches)
 2. **Enable**: Restores original path patterns (`/api/compiler/*/compile`, `/api/compiler/*/cmake`, `/api/compiler/*/build/*`, `/api/job/*`). Run it again after the patterns change in code: it updates an enabled rule whose patterns are out of date
 3. **Status**: Shows actual ALB rule state with indicators:
-   - 🟢 ENABLED: CE Router routing active
-   - 🚨 DISABLED: Using instance routing
-   - 🔴 NOT_FOUND: No ALB rule exists
+   - 🟢 ACTIVE: CE Router routing active
+   - 🔴 DISABLED: Using instance routing
+   - 🟡 UNKNOWN: The rule's path patterns aren't recognised
 
 ### Emergency Response Workflow
 
@@ -818,20 +789,13 @@ ce ce-router status
 
 **Enhanced Reliability:**
 
-- **Fault Tolerance**: Queue persistence survives instance failures
-- **Retry Capability**: Built-in retry logic for transient failures
+- **Fault Tolerance**: Requests still in the queue survive instance failures
 - **Graceful Degradation**: Timeout handling prevents indefinite hangs
 - **Isolation Benefits**: Request processing isolated from compilation environment
 
 ### Deployment Strategy
 
-**Environment Rollout:**
-
-1. **Beta Environment**: Active deployment for testing and validation (ALB listener rules enabled)
-2. **Staging Environment**: Infrastructure commented out in Terraform, pending beta validation
-3. **Production Environment**: Infrastructure commented out in Terraform, pending beta validation
-
-**Gradual Migration Approach:**
+The CE Router serves prod, staging and beta:
 
 - **ALB Listener Rules**: Easily toggled for traffic routing
 - **Blue-Green Compatible**: Works with existing blue-green deployment model
@@ -847,16 +811,9 @@ ce ce-router status
 
 **Log Aggregation:**
 
-- **CE Router Logs**: Error details, warnings, and critical issues only (WARNING level for performance)
+- **CE Router Logs**: Sent to Papertrail as `router.<environment>`
 - **Instance Logs**: Queue polling, compilation execution, result publishing
 - **WebSocket Logs**: Connection lifecycle, message routing, subscription management
-
-**Performance Logging:**
-
-The CE Router uses WARNING level logging by default to optimize performance:
-- Only errors, warnings, and critical issues are logged to CloudWatch
-- Verbose request/response details are excluded for faster execution
-- Timeout and error conditions are still fully logged for debugging
 
 ## Error Handling and Edge Cases
 
@@ -865,30 +822,29 @@ The CE Router uses WARNING level logging by default to optimize performance:
 **CE Router Service Failures:**
 
 1. **Timeout During Compilation**: Return 408 Request Timeout with descriptive message
-2. **WebSocket Connection Failure**: Retry with exponential backoff, eventual 503 error
-3. **SQS Queue Failure**: Return 503 Service Unavailable with retry guidance
-4. **Memory/Resource Limits**: Scale function resources, implement request throttling
+2. **WebSocket Connection Failure**: Reconnect automatically. A request that cannot subscribe in time gets a 500 error
+3. **SQS Queue Failure**: Return 500 Internal Server Error
+4. **URL Forwarding Failure**: Return 502 Bad Gateway
 
 **Queue Processing Failures:**
 
 1. **Message Parsing Errors**: Log error, delete message, send error result via WebSocket
 2. **Compiler Not Found**: Return compilation error with appropriate message
 3. **Compilation Timeout**: Kill process, return timeout error via WebSocket
-4. **WebSocket Publishing Failure**: Log error, continue processing (fire-and-forget)
+4. **WebSocket Publishing Failure**: Resend a limited number of times, stopping once acknowledged or once the router has stopped waiting
 
 **Network and Infrastructure Failures:**
 
-1. **WebSocket Infrastructure Outage**: CE Router timeouts, return 503 to users
+1. **WebSocket Infrastructure Outage**: Requests fail with a 500 or time out
 2. **SQS Service Degradation**: Request queuing delays, eventual timeout
-3. **Instance Connectivity Issues**: Message visibility timeout, automatic retry
+3. **Instance Failure During a Compilation**: The message was deleted at pickup, so the request times out
 4. **Cross-AZ Communication Latency**: Increased end-to-end response times
 
 ### Recovery Mechanisms
 
 **Automatic Recovery:**
 
-- **Queue Message Redelivery**: Unprocessed messages automatically redelivered
-- **CE Router Auto-Retry**: Built-in retry for transient CE Router failures
+- **Draining on Shutdown**: Instances and routers finish the work they have accepted before exiting
 - **WebSocket Reconnection**: Automatic reconnection on connection drops
 - **Instance Auto-Scaling**: Failed instances replaced automatically
 
@@ -903,18 +859,16 @@ The CE Router uses WARNING level logging by default to optimize performance:
 
 ### Blue-Green Deployment Compatibility
 
-**Queue Sharing Model:**
+**One Queue Per Color:**
 
-Both blue and green environments share the same compilation queues:
-- **Beta**: `beta-compilation-queue.fifo`
-- **Staging**: `staging-compilation-queue.fifo`
-- **Production**: `prod-compilation-queue.fifo`
+Each environment has a blue and a green compilation queue, and an instance only consumes from its own color's queue. See
+[colored-queues-implementation.md](colored-queues-implementation.md).
 
 **Deployment Scenarios:**
 
 1. **Pre-Deployment**: Blue instances handle all compilation work
-2. **During Deployment**: Both blue and green instances process same queue
-3. **Post-Deployment**: Green instances handle new requests, blue remains standby
+2. **During Deployment**: Blue instances keep handling all compilation work, as the router sends it to the active color's queue
+3. **Post-Deployment**: Green instances handle new requests, blue finishes its queue and remains standby
 4. **Rollback**: Traffic routing reverted, blue instances resume primary role
 
 ### Compiler Infrastructure Integration
@@ -940,15 +894,13 @@ Backend instances implement queue consumers alongside existing HTTP handlers:
 
 1. **Priority Queues**: Different priority levels for premium users or urgent requests
 2. **Batch Processing**: Group multiple small compilations for efficiency
-3. **Result Caching**: Cache compilation results in DynamoDB for duplicate requests
-4. **Metrics Collection**: Enhanced telemetry for performance optimization
-5. **Geographic Distribution**: Regional queues for reduced latency
+3. **Metrics Collection**: Enhanced telemetry for performance optimization
+4. **Geographic Distribution**: Regional queues for reduced latency
 
 ### Scaling Optimizations
 
 1. **Dynamic Timeout Adjustment**: Adaptive timeouts based on queue depth
 2. **Predictive Scaling**: Scale instances based on queue growth trends
-3. **Cost Optimization**: Spot instance integration for cost-effective compilation
-4. **Resource Right-Sizing**: Optimize CE Router instance types and scaling based on usage patterns
+3. **Resource Right-Sizing**: Optimize CE Router instance types and scaling based on usage patterns
 
 This CE Router-based compilation architecture provides a more robust, scalable, and maintainable approach to handling compilation requests while maintaining full compatibility with existing Compiler Explorer functionality and user experience.
