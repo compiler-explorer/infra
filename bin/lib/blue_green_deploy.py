@@ -41,6 +41,21 @@ from lib.env import Config
 LOGGER = logging.getLogger(__name__)
 
 
+# What a shut-down environment answers with. The load balancer allows 1024 bytes, so this loads the page CloudFront
+# shows for a 503, which says that the environment in the address is offline.
+SHUT_DOWN_PAGE = """<!doctype html>
+<title>Compiler Explorer</title>
+<noscript>This Compiler Explorer environment is currently offline.</noscript>
+<script>
+fetch('/admin/503.html').then(r => r.text()).then(page => {
+    document.open();
+    document.write(page);
+    document.close();
+});
+</script>
+"""
+
+
 class DeploymentCancelledException(Exception):
     """Exception raised when a deployment is cancelled by the user."""
 
@@ -166,6 +181,33 @@ class BlueGreenDeployment:
 
         # Update SSM parameters
         self._update_ssm_parameters(new_color, new_tg_arn)
+
+    def serve_shut_down_page(self) -> None:
+        """Have the load balancer answer for this environment itself, until the next deploy or switch.
+
+        With no servers behind it, the load balancer would answer 503, which sets off the site-wide
+        5xx alarm whenever somebody crawls the pages of an environment we shut down on purpose.
+        """
+        if not self.cfg.env.path_pattern:
+            raise ValueError(f"{self.env} is the load balancer's default, so it can't be replaced by a page")
+        rule_arn = self.get_listener_rule_arn()
+        if not rule_arn:
+            raise ValueError(f"No listener rule found for environment {self.env}")
+
+        print(f"Answering requests for {self.env} with the offline page and a 404")
+        elb_client.modify_rule(
+            RuleArn=rule_arn,
+            Actions=[
+                {
+                    "Type": "fixed-response",
+                    "FixedResponseConfig": {
+                        "StatusCode": "404",
+                        "ContentType": "text/html",
+                        "MessageBody": SHUT_DOWN_PAGE,
+                    },
+                }
+            ],
+        )
 
     def get_current_capacity(self) -> int:
         """Get the current capacity of the active ASG."""

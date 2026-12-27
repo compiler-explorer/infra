@@ -174,7 +174,7 @@ ce --env <env> blue-green status     # Check current state
 ce --env <env> blue-green deploy     # Deploy (keeps the current version if none is given)
 ce --env <env> blue-green rollback   # Instant rollback
 ce --env <env> blue-green cleanup    # Scale down inactive
-ce --env <env> blue-green shutdown   # Shut down environment
+ce --env <env> blue-green shutdown   # Shut down environment; it answers 404 until the next deploy
 ce --env <env> builds list           # List available builds
 ```
 

@@ -134,7 +134,7 @@ ce --env <environment> blue-green rollback
 # Clean up inactive ASG
 ce --env <environment> blue-green cleanup
 
-# Shut down environment
+# Shut down environment. The load balancer then answers its pages with a 404, until the next deploy or switch
 ce --env <environment> blue-green shutdown
 
 # Validate setup
