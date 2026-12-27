@@ -41,31 +41,32 @@ compiler.carbon-trunk.supportsBinary=false
 
 
 def test_should_have_staticliblink():
-    try:
+    response = MagicMock(ok=True, text="libs.googletest.versions.trunk.staticliblink=gtest:gmock\n")
+    with patch("lib.amazon_properties.requests.get", return_value=response):
         [_compilers, _libraries] = get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, True)
-        assert "googletest" in _libraries
-        assert len(_libraries["googletest"]["versionprops"]["trunk"]["staticliblink"]) > 0
-        assert _libraries["googletest"]["versionprops"]["trunk"]["staticliblink"][0] == "gtest"
-        assert _libraries["googletest"]["versionprops"]["trunk"]["staticliblink"][1] == "gmock"
-    except requests.exceptions.ConnectionError:
-        pytest.skip("Connection error in test_should_have_staticliblink, which needs internet access")
+
+    assert "googletest" in _libraries
+    assert _libraries["googletest"]["versionprops"]["trunk"]["staticliblink"] == ["gtest", "gmock"]
 
 
 def test_googletest_should_have_versions():
-    try:
+    response = MagicMock(ok=True)
+    response.text = """libs.googletest.versions.110.version=1.10.0
+libs.googletest.versions.110.lookupversion=release-1.10.0
+"""
+    with patch("lib.amazon_properties.requests.get", return_value=response):
         [_compilers, _libraries] = get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, True)
-        assert "googletest" in _libraries
-        assert len(_libraries["googletest"]["versionprops"]) > 0
-        assert _libraries["googletest"]["versionprops"]["110"]["lookupversion"] == "release-1.10.0"
-        assert _libraries["googletest"]["versionprops"]["110"]["version"] == "1.10.0"
 
-        details = get_specific_library_version_details(_libraries, "googletest", "1.10.0")
-        assert details
+    assert "googletest" in _libraries
+    assert len(_libraries["googletest"]["versionprops"]) > 0
+    assert _libraries["googletest"]["versionprops"]["110"]["lookupversion"] == "release-1.10.0"
+    assert _libraries["googletest"]["versionprops"]["110"]["version"] == "1.10.0"
 
-        details = get_specific_library_version_details(_libraries, "googletest", "release-1.10.0")
-        assert details
-    except requests.exceptions.ConnectionError:
-        pytest.skip("Connection error in test_googletest_should_have_versions, which needs internet access")
+    details = get_specific_library_version_details(_libraries, "googletest", "1.10.0")
+    assert details
+
+    details = get_specific_library_version_details(_libraries, "googletest", "release-1.10.0")
+    assert details
 
 
 # def test_should_not_contain_g412():
