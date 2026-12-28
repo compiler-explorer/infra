@@ -1,0 +1,13 @@
+compilers:
+  blood:
+    # https://blood-lang.org/ : needs a clang to compile its LLVM IR and to link, which CE's config puts on the PATH.
+    type: tarballs
+    compression: gz
+    url: https://github.com/anomalyco/blood/releases/download/v{{name}}/blood-{{name}}-linux-x86_64.tar.gz
+    dir: blood-{{name}}
+    create_untar_dir: true
+    check_exe: blood --version
+    # sha256 is the linux-x86_64 tarball's entry in each release's SHA256SUMS.txt
+    targets:
+      - name: 0.0.26
+        sha256: 48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6
