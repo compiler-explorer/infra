@@ -28,7 +28,16 @@ jobs:
         run: make ce
       - name: Validate YAML configurations
         run: bin/ce_install --yaml-dir bin/yaml validate
+      - name: Cache ozy
+        id: ozy-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.ozy
+            ~/.cache/ozy
+          key: ozy-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.ozy.yaml') }}
       - name: Setup ozy for unified terraform versions etc
+        if: steps.ozy-cache.outputs.cache-hit != 'true'
         # The default run shell has no pipefail, so set it: otherwise a failed
         # download feeds bash an empty script and the step passes. install.sh
         # fetches the ozy binary itself with no retry or --fail, so retry the
@@ -41,7 +50,8 @@ jobs:
             echo "ozy install attempt $attempt failed, retrying"
             sleep 10
           done
-          echo "$HOME/.ozy/bin" >> $GITHUB_PATH
+      - name: Add ozy to the path
+        run: echo "$HOME/.ozy/bin" >> $GITHUB_PATH
       - name: Check static
         run: make static-checks
       - name: tests
