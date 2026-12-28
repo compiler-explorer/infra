@@ -3,21 +3,22 @@
 ## Overview
 
 Compiler Explorer implements SQS-based auto-scaling for AArch64 environments (both production
-and staging), scaling on compilation job queue depth rather than CPU.
+and staging), scaling on execution job queue depth rather than CPU.
 
-Beta uses queue-based scaling too, and prod can be switched to it with the `prod_queue_scaling`
-variable; see `ce-router-cutover-checklist.md`. Those two also run a second policy on the rate
-messages arrive, since depth only rises once the fleet is already behind - an ASG follows
-whichever active policy asks for the most capacity, so the two compose.
+Beta and prod use queue-based scaling too, on their compilation queues (prod's is controlled by the
+`prod_queue_scaling` variable; see `ce-router-cutover-checklist.md`). Those two also run a second policy,
+since depth only rises once the fleet is already behind: beta's tracks the rate messages arrive, and
+prod's tracks slot utilisation. An ASG follows whichever active policy asks for the most capacity, so
+the two compose. The profile environments scale like AArch64; see `profile_execution.md`.
 
 ## Why SQS-Based Scaling?
 
-AArch64 compilation requests are inherently different from general web traffic:
+AArch64 execution requests (see `aarch64_execution_workflow.md`) are inherently different from general web traffic:
 
-1. **Batch-oriented Workload**: Compilation jobs are discrete, finite tasks
-2. **Variable Duration**: Individual compilations can take seconds to minutes
+1. **Batch-oriented Workload**: Execution jobs are discrete, finite tasks
+2. **Variable Duration**: Individual executions take varying amounts of time, up to the execution timeout
 3. **Queue-based Processing**: Jobs are naturally queued and processed sequentially
-4. **Cost Sensitivity**: ARM instances are used on-demand, requiring efficient scaling
+4. **Cost Sensitivity**: ARM instances are only needed for executions, requiring efficient scaling
 5. **Predictable Load**: Queue depth directly correlates with required capacity
 
 ## Architecture Overview
@@ -27,7 +28,7 @@ AArch64 compilation requests are inherently different from general web traffic:
 │                           SQS-Based Scaling Flow                        │
 ├─────────────────────────────────────────────────────────────────────────┤
 │                                                                         │
-│  [Compilation Request] → [SQS FIFO Queue] → [AArch64 Instances]        │
+│  [Execution Request]   → [SQS FIFO Queue] → [AArch64 Instances]        │
 │                                  │                    │                 │
 │                                  ↓                    ↓                 │
 │                         [CloudWatch Metrics] → [Auto-Scaling Policy]   │
@@ -62,10 +63,10 @@ resource "aws_sqs_queue" "staging-execqueue-aarch64-linux-cpu" {
 
 ### Queue Characteristics
 
-- **FIFO (First-In-First-Out)**: Ensures compilation requests are processed in order
-- **No Content Deduplication**: Each compilation request is treated as unique
+- **FIFO (First-In-First-Out)**: Each execution is its own message group, so one stuck message does not hold up the others
+- **No Content Deduplication**: Compiler Explorer sends its own deduplication ID with each request
 - **Environment Isolation**: Separate queues prevent staging workload from affecting production
-- **Message Retention**: Standard SQS retention policies apply (14 days default)
+- **Message Retention**: The queues do not set a retention period, so the SQS default applies
 
 ## Auto-Scaling Policy Implementation
 
@@ -131,7 +132,10 @@ target_tracking_configuration {
 |-----------|---------|
 | `(Queue Size ÷ Instance Count) > 3` | **Scale OUT** (add instances) |
 | `(Queue Size ÷ Instance Count) < 3` | **Scale IN** (remove instances) |
-| `Queue Size = 0` | **Scale to minimum** (1 instance maintained) |
+| `Queue Size = 0` | **Scale to minimum** (set by the last deployment) |
+
+The backlog cannot be calculated for a group with no instances, so an empty group never scales itself up: only a
+deployment starts the first instance.
 
 ### Timing Configuration
 
@@ -162,7 +166,7 @@ Each AArch64 environment has separate but identical scaling policies for both bl
 During blue-green deployment:
 
 1. **Normal State**: Only one color (e.g., blue) is active and processing queue messages
-2. **Deployment Start**: Green ASG is scaled up based on current queue depth
+2. **Deployment Start**: Green ASG is scaled up to the blue ASG's capacity, and its instances start taking messages from the queue
 3. **Traffic Switch**: ALB switches to green ASG, blue ASG becomes standby
 4. **Cleanup**: Blue ASG can be scaled down (both ASGs monitor the same queue)
 
@@ -172,17 +176,17 @@ During blue-green deployment:
 
 ### AArch64 Production
 
-- **Max Instances**: 6 (r7g.medium instances)
-- **Initial Capacity**: 1 (minimum maintained)
-- **Instance Types**: Exclusively `r7g.medium` (ARM Graviton3)
+- **Max Instances**: `asg_max_size` in `terraform/aarch64-blue-green.tf`
+- **Minimum Capacity**: Set by each deployment to `min_instances` (`bin/lib/env.py`)
+- **Instance Types**: Several Graviton `.medium` types, listed in `mixed_instances_overrides`
 - **Spot Strategy**: `price-capacity-optimized`
 - **Queue**: `prod-execqueue-aarch64-linux-cpu.fifo`
 
 ### AArch64 Staging
 
-- **Max Instances**: 4 (r7g.medium instances)
-- **Initial Capacity**: 0 (normally shutdown, scales from zero when active)
-- **Instance Types**: Exclusively `r7g.medium` (ARM Graviton3)
+- **Max Instances**: `asg_max_size` in `terraform/aarch64-blue-green.tf`
+- **Minimum Capacity**: 0 while shut down, which is its normal state. A deployment starts it
+- **Instance Types**: The same as production
 - **Spot Strategy**: `price-capacity-optimized`
 - **Queue**: `staging-execqueue-aarch64-linux-cpu.fifo`
 
@@ -197,15 +201,17 @@ data "aws_iam_policy_document" "CeSqsPushPop" {
   statement {
     sid = "CeSqsPushPop"
     actions = [
-      "sqs:SendMessage",    # Push compilation jobs to queue
-      "sqs:ReceiveMessage", # Pull compilation jobs from queue
-      "sqs:DeleteMessage"   # Remove completed jobs from queue
+      "sqs:SendMessage",    # Push execution jobs to queue
+      "sqs:ReceiveMessage", # Pull execution jobs from queue
+      "sqs:DeleteMessage",  # Remove jobs from queue when a worker picks them up
+      "sqs:ChangeMessageVisibility" # Return a message received while shutting down
     ]
     resources = [
       aws_sqs_queue.prod-execqueue-aarch64-linux-cpu.arn,
       aws_sqs_queue.staging-execqueue-aarch64-linux-cpu.arn,
     ]
   }
+  # ... statements for the other queues
 }
 ```
 
@@ -216,7 +222,7 @@ This policy is attached to the `CompilerExplorerRole` that AArch64 instances ass
 ### Normal Operation Flow
 
 1. **Job Submission**:
-   - User submits AArch64 compilation request
+   - User runs a program compiled for AArch64
    - Application pushes job to appropriate environment queue (`prod-execqueue-aarch64-linux-cpu.fifo` or `staging-execqueue-aarch64-linux-cpu.fifo`)
 
 2. **Queue Monitoring**:
@@ -224,14 +230,14 @@ This policy is attached to the `CompilerExplorerRole` that AArch64 instances ass
    - Auto-scaling policy calculates backlog per instance every minute
 
 3. **Scaling Decision**:
-   - If backlog > 3 messages per instance: Launch new r7g.medium instances
+   - If backlog > 3 messages per instance: Launch new instances
    - If backlog < 3 messages per instance: Terminate excess instances
-   - If no messages in queue: Scale to minimum (1 for production, 0 for staging when inactive)
+   - If no messages in queue: Scale to minimum
 
 4. **Instance Processing**:
    - New instances boot up (~3-4 minutes)
    - Instances poll their environment's queue for work
-   - Process compilation jobs and delete messages upon completion
+   - Delete each message on pickup, then run the job
 
 5. **Cost Optimization**:
    - Instances scale down to minimum when queue is empty
@@ -242,7 +248,7 @@ This policy is attached to the `CompilerExplorerRole` that AArch64 instances ass
 
 **Scenario 1: Burst Load**
 ```
-Time: 10:00 - 15 AArch64 compilation jobs submitted
+Time: 10:00 - 15 AArch64 execution jobs submitted
 Queue Size: 15 messages
 Current Instances: 2
 Backlog per Instance: 15 ÷ 2 = 7.5 messages per instance
@@ -267,7 +273,7 @@ Queue Size: 0 messages
 Current Instances: 2
 Backlog per Instance: 0 ÷ 2 = 0 messages per instance
 Action: Scale to minimum
-Result: Terminate 1 instance (maintain 1 for responsiveness)
+Result: Terminate instances until the minimum size is reached
 ```
 
 ## Monitoring and Observability
@@ -299,17 +305,17 @@ Consider setting up CloudWatch alarms for:
 
 | Environment | Scaling Metric | Target Value | Scaling Type |
 |-------------|----------------|--------------|--------------|
-| **Production** | CPU Utilization | 50% | Target Tracking |
-| **Beta** | CPU Utilization | 50% | Target Tracking |
-| **Staging** | CPU Utilization | 50% | Target Tracking |
-| **GPU** | CPU Utilization | 50% | Target Tracking |
-| **Windows** | CPU Utilization | 50% | Target Tracking |
+| **Production** | Compilation Queue Backlog and Slot Utilisation | See `terraform/prod-blue-green.tf` | Target Tracking |
+| **Beta** | Compilation Queue Backlog and Arrival Rate | See `terraform/beta-blue-green.tf` | Target Tracking |
+| **Staging, WinTest, WinStaging** | None | | |
+| **GPU, WinProd** | CPU Utilization | `autoscaling_target_cpu` | Target Tracking |
+| **Profile** | SQS Queue Backlog | See `terraform/profile-blue-green.tf` | Target Tracking |
 | **AArch64** | **SQS Queue Backlog** | **3 messages/instance** | **Target Tracking** |
 
 **Why Different?**
 - AArch64 workloads are batch-oriented rather than request-response
 - Queue depth is a more accurate indicator of required capacity than CPU usage
-- Enables scale-to-minimum when no compilation jobs are pending
+- Enables scale-to-minimum when no execution jobs are pending
 - Better cost optimization for sporadic, bursty workloads
 
 ## Troubleshooting
@@ -361,7 +367,7 @@ aws cloudwatch get-metric-statistics \
 
 ### Configuration
 1. **Queue Naming**: Use environment-specific queue names to prevent cross-environment interference
-2. **FIFO Queues**: Maintain job ordering for consistent compilation results
+2. **FIFO Queues**: Name AArch64 execution queues with the `.fifo` suffix, which Compiler Explorer expects
 3. **Target Value**: 3 messages per instance provides good balance between responsiveness and cost
 4. **Instance Warmup**: 180 seconds allows adequate time for application startup
 
@@ -375,13 +381,13 @@ aws cloudwatch get-metric-statistics \
 1. **Message Handling**: Implement proper error handling and retry logic
 2. **Visibility Timeout**: Set appropriate timeouts for job processing duration
 3. **Dead Letter Queues**: Consider implementing for failed job handling
-4. **Idempotency**: Ensure compilation jobs can be safely retried
+4. **Idempotency**: Ensure execution jobs can be safely retried
 
 ## Future Considerations
 
 ### Potential Enhancements
 
-1. **Priority Queues**: Separate high-priority compilation requests
+1. **Priority Queues**: Separate high-priority execution requests
 2. **Multi-Region**: Extend SQS scaling to multiple AWS regions
 3. **Predictive Scaling**: Use historical patterns to pre-scale capacity
 4. **Custom Metrics**: Additional application-level metrics for scaling decisions

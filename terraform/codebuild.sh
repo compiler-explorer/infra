@@ -1,5 +1,8 @@
 #!/bin/bash
-# Run by the ce-terraform CodeBuild project (codebuild.tf). Plans main, or applies the saved plan named by PLAN_ID.
+# Run by the CodeBuild projects in codebuild.tf. Plans main, or applies the plan named by PLAN_ID.
+#
+# What a plan saves is its text. An apply makes its own plan from the commit in the id, and only goes ahead if it reads the
+# same: a plan runs with fewer rights than an apply, so an apply mustn't trust any code or plan file that it left behind.
 set -euo pipefail
 
 MAX_AGE_SECONDS=3600
@@ -23,7 +26,8 @@ plan() {
     0) echo "Nothing to apply." ;;
     2)
         id="$(date +%s)-$(git rev-parse HEAD)"
-        quietly aws s3 cp /tmp/plan "s3://${PLANS_BUCKET}/${id}"
+        terraform -chdir=terraform show -no-color /tmp/plan >/tmp/plan.txt
+        quietly aws s3 cp /tmp/plan.txt "s3://${PLANS_BUCKET}/${id}"
         echo "To apply exactly this within an hour: ce terraform apply ${id}"
         ;;
     *) return "$status" ;;
@@ -39,15 +43,20 @@ apply() {
     }
     local planned_at=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
     age=$(($(date +%s) - planned_at))
-    # Terraform refuses a plan if the state has changed since, but doesn't notice changes made by hand.
     if ((age > MAX_AGE_SECONDS)); then
         echo "This plan is over an hour old. Make a new one with: ce terraform plan"
         return 1
     fi
-    quietly aws s3 cp "s3://${PLANS_BUCKET}/${id}" /tmp/plan
+    quietly aws s3 cp "s3://${PLANS_BUCKET}/${id}" /tmp/approved.txt
     quietly git checkout --detach "$commit"
     git log -1 --format='Applying %h: %s'
     quietly terraform -chdir=terraform init -input=false -lockfile=readonly
+    quietly terraform -chdir=terraform plan -no-color -input=false -lock-timeout=60s -out=/tmp/plan
+    terraform -chdir=terraform show -no-color /tmp/plan >/tmp/plan.txt
+    if ! diff /tmp/approved.txt /tmp/plan.txt; then
+        echo "Something has changed since that plan, so nothing was applied. Make a new one with: ce terraform plan"
+        return 1
+    fi
     terraform -chdir=terraform apply -no-color -input=false -lock-timeout=60s /tmp/plan
 }
 

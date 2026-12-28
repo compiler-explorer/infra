@@ -1,0 +1,68 @@
+#!/bin/bash
+
+# Runs a shell command from cron, and prints nothing if it works. If it fails, this saves the output on this machine,
+# copies the end of it to the CloudWatch log that `ce admin log` reads, and says so in the Discord channel that gets our
+# AWS alerts. The output itself isn't posted there, as it can hold secrets.
+# It doesn't use infra's Python environment: keeping that up to date is one of the jobs that can fail.
+
+set -uo pipefail
+
+COMMAND=$1
+LOG_DIR=${HOME}/cron-logs
+
+[[ -d ${LOG_DIR} ]] || mkdir -m 700 "${LOG_DIR}"
+find "${LOG_DIR}" -type f -mtime +30 -delete
+LOG=$(mktemp "${LOG_DIR}/$(date +%Y%m%d-%H%M%S)-XXXXXX")
+
+bash -c "${COMMAND}" >"${LOG}" 2>&1
+STATUS=$?
+
+if [[ ${STATUS} -eq 0 ]]; then
+  rm "${LOG}"
+  exit 0
+fi
+
+LOG_GROUP=/ce/admin-run
+
+copy_to_cloudwatch() {
+  local stream
+  local -a logs=(aws logs --region us-east-1 --cli-connect-timeout 10 --cli-read-timeout 10)
+  stream=cron-$(basename "${LOG}")
+  "${logs[@]}" create-log-stream --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" || return 1
+  # Our install scripts print signed download links, so remove the parameters from anything like an address. Do that
+  # before shortening the output, which could cut an address in half. CloudWatch refuses an event over 256 kB.
+  # The C locale lets sed match bytes that aren't valid UTF-8, and the timeout is for a job that left something writing.
+  LC_ALL=C timeout 20 sed -E "s#\?[^ '\"]*=[^ '\"]*#?REMOVED#g" "${LOG}" | tail -c 100000 |
+    jq -Rs --arg title "Cron job failed with exit code ${STATUS}: ${COMMAND}" \
+      '[{timestamp: (now * 1000 | floor), message: ($title + "\n" + .)}]' |
+    "${logs[@]}" put-log-events --log-group-name "${LOG_GROUP}" --log-stream-name "${stream}" \
+      --log-events file:///dev/stdin >/dev/null
+}
+
+if copy_to_cloudwatch 2>>"${LOG}"; then
+  HOW_TO_READ="To read its output, run \`ce admin log --since 1d --no-follow\`."
+else
+  HOW_TO_READ="Its output couldn't be copied to CloudWatch."
+fi
+
+MESSAGE="A cron job on $(hostname) failed with exit code ${STATUS}. ${HOW_TO_READ} All of it is there in \`${LOG}\`.
+\`\`\`
+${COMMAND}
+\`\`\`"
+
+post_to_discord() {
+  local webhook
+  webhook=$(aws ssm get-parameter --region us-east-1 --name /admin/discord_webhook_url --with-decryption \
+    --query Parameter.Value --output text) || return 1
+  # The address is a secret, so give it to curl in a file: other users can see a command's arguments.
+  jq -n --arg content "${MESSAGE}" '{username: "cron", content: $content, allowed_mentions: {parse: []}}' |
+    curl -sS --fail --max-time 30 -o /dev/null -H 'Content-Type: application/json' --data-binary @- \
+      --config <(printf 'url = "%s"\n' "${webhook}")
+}
+
+# Cron mails anything printed here.
+if ! post_to_discord; then
+  echo "Couldn't post this to Discord:"
+  echo "${MESSAGE}"
+fi
+exit "${STATUS}"

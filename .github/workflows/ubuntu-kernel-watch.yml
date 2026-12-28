@@ -1,8 +1,6 @@
 name: Ubuntu 24.04 AWS kernel watch
 
 on:
-  schedule:
-    - cron: '0 7 * * *'
   workflow_dispatch:
     inputs:
       days:

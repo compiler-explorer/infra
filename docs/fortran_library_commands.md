@@ -25,6 +25,7 @@ ce_install fortran-library add <github_url> <version> [--target-prefix <prefix>]
 - `github_url`: GitHub URL of the library (e.g., `https://github.com/jacobwilliams/json-fortran`)
 - `version`: Version to add (e.g., `8.3.0`)
 - `--target-prefix`: Prefix for version tags (optional, e.g., 'v' for tags like v0.1.0)
+- `--check-file`: File that shows the library is installed (optional, default: `fpm.toml`)
 
 **Examples:**
 ```bash
@@ -79,8 +80,8 @@ ce_install fortran-library generate-props --library json_fortran --version 8.3.0
 2. **Generate updated properties:**
    ```bash
    ce_install fortran-library generate-props \
-     --input-file /opt/compiler-explorer/etc/config/fortran.properties \
-     --output-file /opt/compiler-explorer/etc/config/fortran.properties
+     --input-file <ce-repo>/etc/config/fortran.amazon.properties \
+     --output-file <ce-repo>/etc/config/fortran.amazon.properties
    ```
 
 ### Adding a Version to Existing Library
@@ -122,7 +123,6 @@ libs.json_fortran.versions.830.version=8.3.0
 ## Notes
 
 - All Fortran libraries use FPM (Fortran Package Manager) as their build system
-- The `add` command automatically sets `build_type: fpm` and `check_file: fpm.toml`
-- Libraries are typically configured with `requires_tree_copy: true` for FPM compatibility
+- The `add` command automatically sets `build_type: fpm`, and `check_file: fpm.toml` unless you pass `--check-file`
 - Properties generation can be done for all libraries or filtered to specific libraries/versions
 - Library paths follow a consistent structure under `/opt/compiler-explorer/libs/fortran/`

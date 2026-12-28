@@ -1,6 +1,7 @@
 # Lambdas for execution/build-queue websocket mechanism
 
-Note these are 3 different lambda's in 1 directory
+Note these are 3 different lambda's in 1 directory. A fourth, `admin-approvals.js`, has nothing to do with them: it
+handles the Approve and Deny buttons of `ce admin run`, see [`docs/admin_run.md`](../docs/admin_run.md).
 
 How it works:
 

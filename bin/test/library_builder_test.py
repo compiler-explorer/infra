@@ -17,6 +17,7 @@ from lib.installation_context import FetchFailure, InstallationContext, PostFail
 from lib.library_build_config import LibraryBuildConfig
 from lib.library_builder import (
     BuildStatus,
+    CompilerBuild,
     LibraryBuilder,
     cmake_find_root_args,
     cmake_system_name,
@@ -33,17 +34,17 @@ from lib.library_builder import (
     match_failed_build,
     multiarch_env,
     read_log_tail,
+    resil_get,
     resil_post,
     x86_32_arch_flag,
 )
 from lib.library_platform import LibraryPlatform
-from urllib3.exceptions import ProtocolError
 
 
 @patch("lib.library_builder.time.sleep")
 def test_resil_post_exhausted(sleep):
     session = mock.Mock()
-    error = ProtocolError("connection dropped")
+    error = requests.ConnectionError("connection dropped")
     session.post.side_effect = error
     with pytest.raises(PostFailure, match="example.com/upload") as exc:
         resil_post(session, "https://example.com/upload", "{}")
@@ -57,9 +58,27 @@ def test_resil_post_recovers(sleep):
     session = mock.Mock()
     response = requests.Response()
     response.status_code = 403
-    session.post.side_effect = [ProtocolError(), response]
+    session.post.side_effect = [requests.ConnectionError(), response]
     assert resil_post(session, "https://example.com/upload", "{}") is response
     sleep.assert_called_once_with(1)
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_get_recovers(sleep):
+    session = mock.Mock()
+    response = requests.Response()
+    session.get.side_effect = [requests.ConnectionError(), requests.exceptions.ChunkedEncodingError(), response]
+    assert resil_get(session, "https://example.com/search", stream=False, timeout=1) is response
+    assert sleep.call_count == 2
+
+
+@patch("lib.library_builder.time.sleep")
+def test_resil_get_exhausted(_sleep):
+    session = mock.Mock()
+    session.get.side_effect = requests.ConnectionError("connection dropped")
+    with pytest.raises(requests.ConnectionError, match="connection dropped"):
+        resil_get(session, "https://example.com/search", stream=False, timeout=1)
+    assert session.get.call_count == 3
 
 
 def test_conan_settings_args():
@@ -303,6 +322,32 @@ def test_compiler_support_probe_leaves_process_environment_alone(mock_check_outp
     assert os.environ["LD_LIBRARY_PATH"] == "/original"
 
 
+@pytest.mark.parametrize("compiler_type, probe", [("", "g++"), ("clang", "llc")])
+@patch("subprocess.check_output", return_value=b"")
+def test_compiler_support_probe_expands_ld_path(mock_check_output, compiler_type, probe, tmp_path, requests_mock):
+    requests_mock.get(f"{BASE}lang.amazon.properties", text="")
+    lb = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "lang",
+        "somelib",
+        "target",
+        "src-folder",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        LibraryPlatform.Linux,
+    )
+    (tmp_path / "llc").touch()
+    lb.get_compiler_support_output(
+        str(tmp_path / "g++"), compiler_type, "${exePath}/../lib|${exePath}/../lib/x86_64-unknown-linux-gnu"
+    )
+    assert mock_check_output.call_args.args[0][0] == str(tmp_path / probe)
+    assert (
+        mock_check_output.call_args.kwargs["env"]["LD_LIBRARY_PATH"]
+        == f"{tmp_path}/../lib:{tmp_path}/../lib/x86_64-unknown-linux-gnu"
+    )
+
+
 def test_script_run_logged_linux_uses_bash_failure_handling(requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
@@ -482,20 +527,18 @@ def _write_nvcc_buildscript(tmp_path, requests_mock, *, wrapper):
     builder.writebuildscript(
         str(tmp_path),
         str(tmp_path / "install"),
-        "/src/kokkos",
-        "nvcc133",
-        "--compiler-bindir /opt/compiler-explorer/gcc-14.1.0/bin",
-        "/opt/compiler-explorer/cuda/13.3.0/bin/nvcc",
-        "nvcc",
-        "/opt/compiler-explorer/cuda/13.3.0",
-        "Linux",
-        "Debug",
-        "x86_64",
-        "",
-        "",
-        [""],
-        "/opt/compiler-explorer/cuda/13.3.0/lib64",
-        {},
+        CompilerBuild(
+            "nvcc133",
+            "nvcc",
+            {
+                "exe": "/opt/compiler-explorer/cuda/13.3.0/bin/nvcc",
+                "options": "--compiler-bindir /opt/compiler-explorer/gcc-14.1.0/bin",
+                "ldPath": "/opt/compiler-explorer/cuda/13.3.0/lib64",
+            },
+            "/opt/compiler-explorer/cuda/13.3.0",
+            "Debug",
+            "x86_64",
+        ),
     )
     return (tmp_path / "cebuild.sh").read_text(encoding="utf-8")
 
@@ -536,6 +579,7 @@ def _write_buildscript_for(
     compiler_props=None,
     arch="x86_64",
     make_targets=("all",),
+    prebuild_script=(),
 ):
     requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
     requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
@@ -543,6 +587,7 @@ def _write_buildscript_for(
     install_context = mock.Mock(spec_set=InstallationContext)
     build_config = create_test_build_config()
     build_config.make_targets = list(make_targets)
+    build_config.prebuild_script = list(prebuild_script)
     build_config.build_type = build_system
     builder = LibraryBuilder(
         logger,
@@ -558,20 +603,15 @@ def _write_buildscript_for(
     builder.writebuildscript(
         str(tmp_path),
         str(tmp_path / "install"),
-        "/src/googletest",
-        compiler,
-        options,
-        exe,
-        compiler_type,
-        toolchain,
-        "Linux",
-        buildtype,
-        arch,
-        "",
-        stdlib,
-        [""],
-        "",
-        compiler_props or {},
+        CompilerBuild(
+            compiler,
+            compiler_type,
+            {"exe": exe, "options": options, "ldPath": "", **(compiler_props or {})},
+            toolchain,
+            buildtype,
+            arch,
+            stdlib=stdlib,
+        ),
     )
     return builder, (tmp_path / builder.script_filename).read_text(encoding="utf-8")
 
@@ -734,6 +774,45 @@ def test_writebuildscript_without_needs_multi_leaves_paths_alone(_mock_multiarch
     assert "INCLUDE_PATH" not in script
 
 
+@pytest.mark.parametrize("build_system", ["cmake", "make"])
+def test_writebuildscript_expands_variables_in_prebuild_script(build_system, tmp_path, requests_mock):
+    _, script = _write_buildscript_for(
+        tmp_path,
+        requests_mock,
+        compiler="g141",
+        exe="/opt/compiler-explorer/gcc-14.1.0/bin/g++",
+        compiler_type="",
+        toolchain="/opt/compiler-explorer/gcc-14.1.0",
+        build_system=build_system,
+        prebuild_script=["echo %compiler% %arch%"],
+    )
+    assert "echo g141 x86_64\n" in script
+
+
+@pytest.mark.parametrize(
+    ("platform", "expected"),
+    [
+        (LibraryPlatform.Linux, 'export PATH="$PATH:/extra"\n'),
+        (LibraryPlatform.Windows, '$env:PATH="$env:PATH;/extra"\n'),
+    ],
+)
+def test_script_addtoend_env_keeps_the_existing_value(platform, expected, requests_mock):
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    requests_mock.get(f"{BASE}cpp.amazonwin.properties", text="")
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "somelib",
+        "1.0",
+        "/src",
+        mock.Mock(spec_set=InstallationContext),
+        create_test_build_config(),
+        False,
+        platform,
+    )
+    assert builder.script_addtoend_env("PATH", "/extra") == expected
+
+
 def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_files, extra_cmake_arg=()):
     source = tmp_path / "src"
     for name in source_files:
@@ -760,20 +839,14 @@ def _write_windows_buildscript(tmp_path, requests_mock, *, lib_type, source_file
     builder.writebuildscript(
         str(build),
         str(tmp_path / "install"),
-        str(source),
-        "mingw64_ucrt_gcc_1220",
-        "",
-        "C:/mingw/bin/g++.exe",
-        "",
-        "C:/mingw",
-        "Windows",
-        "Debug",
-        "x86_64",
-        "",
-        "",
-        [""],
-        "",
-        {},
+        CompilerBuild(
+            "mingw64_ucrt_gcc_1220",
+            "",
+            {"exe": "C:/mingw/bin/g++.exe", "options": "", "ldPath": ""},
+            "C:/mingw",
+            "Debug",
+            "x86_64",
+        ),
     )
     return source, (build / builder.script_filename).read_text(encoding="utf-8")
 
@@ -1229,7 +1302,9 @@ def test_expand_make_arg(requests_mock):
     )
 
     arg = "-DARCH=%arch% -DBUILD=%buildtype% -DSTD=%stdver%"
-    result = builder.expand_make_arg(arg, "gcc", "Debug", "x86_64", "c++17", "libstdc++")
+    result = builder.expand_make_arg(
+        arg, CompilerBuild("g141", "", {}, "/opt/gcc", "Debug", "x86_64", stdver="c++17", stdlib="libstdc++")
+    )
     assert result == "-DARCH=x86_64 -DBUILD=Debug -DSTD=c++17"
 
 
@@ -2042,21 +2117,7 @@ def test_only_new_failures_count_as_failed(requests_mock, tmp_path, records, for
         patch("lib.library_builder.shutil.copytree"),
     ):
         status = builder.makebuildfor(
-            "g141",
-            "",
-            "/opt/gcc/bin/g++",
-            "",
-            "/opt/gcc",
-            "Linux",
-            "Debug",
-            "x86_64",
-            "",
-            "",
-            [""],
-            "",
-            mock.Mock(path=tmp_path),
-            {},
-            1,
+            CompilerBuild("g141", "", {}, "/opt/gcc", "Debug", "x86_64"), mock.Mock(path=tmp_path), 1
         )
     assert status == expected
     assert record_failure.call_args.args[0] == build_status
@@ -2306,3 +2367,73 @@ def test_writeconanfile_uses_lf_on_every_platform(tmp_path, requests_mock):
     with patch.object(Path, "open", autospec=True, side_effect=Path.open) as opened:
         builder.writeconanfile(tmp_path)
     opened.assert_called_once_with(tmp_path / "conanfile.py", mode="w", encoding="utf-8", newline="\n")
+
+
+def _selection_builder(requests_mock, compiler_id="cc", compiler_type="", options="", **config):
+    """A builder with one compiler, for checking which standard libraries and architectures it builds for."""
+    requests_mock.get(f"{BASE}cpp.amazon.properties", text="")
+    build_config = create_test_build_config()
+    for name, value in config.items():
+        setattr(build_config, name, value)
+    builder = LibraryBuilder(
+        mock.Mock(spec_set=Logger),
+        "cpp",
+        "lib",
+        "1.0",
+        "src",
+        mock.Mock(spec_set=InstallationContext),
+        build_config,
+        False,
+        LibraryPlatform.Linux,
+    )
+    builder.compilerprops = {
+        compiler_id: {"exe": "/opt/cc/bin/c++", "compilerType": compiler_type, "options": options, "ldPath": ""}
+    }
+    return builder
+
+
+@pytest.mark.parametrize(
+    "compiler_id, compiler_type, options, config, expected",
+    [
+        ("g141", "", "", {}, [""]),
+        ("clang1900", "clang", "", {}, ["", "libc++"]),
+        ("clang1900", "clang", "-stdlib=libc++", {}, ["libc++"]),
+        ("clang1900", "clang", "", {"build_fixed_stdlib": "libc++"}, ["libc++"]),
+        ("clang1900", "clang", "", {"build_fixed_stdlib": "libstdc++"}, [""]),
+        ("clang1900", "clang", "-stdlib=libc++", {"build_fixed_stdlib": "libc++"}, ["libc++"]),
+        ("clang1900", "clang", "-stdlib=libc++", {"build_fixed_stdlib": "libstdc++"}, []),
+        ("clang1900", "clang", "", {"lib_type": "cshared"}, [""]),
+        ("clang380", "clang", "", {}, [""]),
+        ("clang_lifetime", "clang", "", {}, [""]),
+    ],
+)
+def test_stdlibs_for(requests_mock, compiler_id, compiler_type, options, config, expected):
+    builder = _selection_builder(requests_mock, compiler_id, compiler_type, options, **config)
+    assert builder.stdlibs_for(compiler_id) == expected
+
+
+@pytest.mark.parametrize(
+    "compiler_id, compiler_type, targets, fixed_arch, buildfor, expected",
+    [
+        ("g141", "", ["x86", "x86_64"], "", "", ["x86", "x86_64"]),
+        ("g141", "", ["x86", "x86_64"], "x86_64", "", ["x86_64"]),
+        ("g141", "", ["x86_64"], "", "", ["x86_64"]),
+        ("g141", "", ["x86_64"], "", "onlyx86", ["x86"]),
+        ("g141", "", ["x86_64"], "x86", "", []),
+        ("armg141", "", [], "", "", [""]),
+        ("armg141", "", [], "x86_64", "", []),
+        ("vcpp_x86", "win32-vc", ["x86"], "", "", ["x86"]),
+        ("vcpp_x64", "win32-vc", ["x86_64"], "", "", ["x86_64"]),
+        ("clang380", "clang", ["x86", "x86_64"], "x86", "", ["x86_64"]),
+    ],
+)
+def test_archs_for(requests_mock, compiler_id, compiler_type, targets, fixed_arch, buildfor, expected):
+    builder = _selection_builder(requests_mock, compiler_id, compiler_type, build_fixed_arch=fixed_arch)
+    with patch.object(builder, "can_target", side_effect=lambda _compiler, arch: arch in targets):
+        assert builder.archs_for(compiler_id, ["x86", "x86_64"], buildfor) == expected
+
+
+def test_can_target_follows_an_explicit_target_option(requests_mock):
+    builder = _selection_builder(requests_mock, "cc", "clang", "-target x86_64")
+    assert builder.can_target("cc", "x86_64")
+    assert not builder.can_target("cc", "x86")

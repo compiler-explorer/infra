@@ -151,7 +151,7 @@ class CEFSState:
             return True
 
         # CRITICAL: Also check .bak symlink to protect rollback capability
-        # Users rely on 'ce cefs rollback' which swaps .bak with main symlink
+        # Users rely on 'ce_install cefs rollback' which swaps .bak with main symlink
         # If we deleted the image referenced by .bak, rollback would fail catastrophically
         bak_path = full_path.with_name(full_path.name + ".bak")
         if self._check_single_symlink(bak_path, filename_stem):

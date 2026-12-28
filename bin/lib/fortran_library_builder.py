@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from lib.library_builder import LibraryBuilder, open_script
+from lib.library_builder import CompilerBuild, LibraryBuilder, ld_library_path, open_script
 
 
 class FortranLibraryBuilder(LibraryBuilder):
@@ -19,40 +19,33 @@ class FortranLibraryBuilder(LibraryBuilder):
             self.buildconfig.lib_type = "static"
         super().completeBuildConfig()
 
-    def writebuildscript(
-        self,
-        buildfolder,
-        installfolder,
-        sourcefolder,
-        compiler,
-        compileroptions,
-        compilerexe,
-        compilerType,
-        toolchain,
-        buildos,
-        buildtype,
-        arch,
-        stdver,
-        stdlib,
-        flagscombination,
-        ldPath,
-        compiler_props,
-    ):
+    def writebuildscript(self, buildfolder, installfolder, build: CompilerBuild):
+        compilerexe = build.exe
+        toolchain = build.toolchain
+
         with open_script(Path(buildfolder) / self.script_filename) as f:
             f.write("#!/bin/sh\n\n")
 
+            # fpm ignores CC and CXX, and without these it looks for a C compiler on the PATH.
             if compilerexe.endswith("gfortran"):
                 compilerexecc = compilerexe[:-7] + "cc"
                 compilerexecxx = compilerexe[:-7] + "++"
 
-                f.write(f"export CC={compilerexecc}\n")
-                f.write(f"export CXX={compilerexecxx}\n")
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
+            elif compilerexe.endswith(("/flang", "/flang-new")):
+                # flang is always installed together with the clang it was built with.
+                compilerexecc = os.path.dirname(compilerexe) + "/clang"
+                compilerexecxx = os.path.dirname(compilerexe) + "/clang++"
+
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
             elif (compilerexe.endswith("ifort") or compilerexe.endswith("ifx")) and toolchain:
                 compilerexecc = toolchain + "/bin/gcc"
                 compilerexecxx = toolchain + "/bin/g++"
 
-                f.write(f"export CC={compilerexecc}\n")
-                f.write(f"export CXX={compilerexecxx}\n")
+                f.write(f"export FPM_CC={compilerexecc}\n")
+                f.write(f"export FPM_CXX={compilerexecxx}\n")
 
             libparampaths = ["./lib"]
 
@@ -70,31 +63,32 @@ class FortranLibraryBuilder(LibraryBuilder):
             for path in libparampaths:
                 ldflags += f"-L{path} "
 
-            ldlibpathsstr = ldPath.replace("${exePath}", os.path.dirname(compilerexe)).replace("|", ":")
-
-            libcxx = "std"
-
-            f.write(f'export LD_LIBRARY_PATH="{ldlibpathsstr}"\n')
+            f.write(f'export LD_LIBRARY_PATH="{ld_library_path(build.props)}"\n')
             f.write(f'export LDFLAGS="{ldflags} {rpathflags}"\n')
             f.write('export NUMCPUS="$(nproc)"\n')
 
-            extraflags = " ".join(x for x in flagscombination)
-
-            compilerTypeOrGcc = compilerType or "fortran"
-
-            fortran_flags = f"{compileroptions} {rpathflags} {extraflags}"
+            fortran_flags = f"{build.options} {rpathflags}"
 
             if self.buildconfig.build_type == "fpm":
                 for line in self.buildconfig.prebuild_script:
                     f.write(f"{line}\n")
 
-                f.write(f'export FPM_FC="{compilerexe}"\n')
+                if "/aocc-" in compilerexe:
+                    # fpm tells the old flang that AOCC has from LLVM's, which takes other options, by this file name.
+                    # A symlink won't do, because flang looks for its modules next to the name it is run as.
+                    f.write(f"printf '#!/bin/sh\\nexec {compilerexe} \"$@\"\\n' > flang-classic\n")
+                    f.write("chmod +x flang-classic\n")
+                    f.write('export FPM_FC="$PWD/flang-classic"\n')
+                else:
+                    f.write(f'export FPM_FC="{compilerexe}"\n')
                 f.write(f'export FPM_FFLAGS="{fortran_flags}"\n')
                 f.write(f'export FPM_LDFLAGS="{ldflags} {rpathflags}"\n')
 
                 f.write(
                     self.script_run_logged(
-                        "/opt/compiler-explorer/fpm-0.9.0/fpm build --verbose", "cefpmbuildlog.txt", "fpm build failed:"
+                        "/opt/compiler-explorer/fpm-0.13.0/fpm build --verbose",
+                        "cefpmbuildlog.txt",
+                        "fpm build failed:",
                     )
                 )
 
@@ -102,7 +96,7 @@ class FortranLibraryBuilder(LibraryBuilder):
                 f.write(f"{line}\n")
 
         self.setCurrentConanBuildParameters(
-            buildos, buildtype, compilerTypeOrGcc, compiler, libcxx, arch, stdver, extraflags
+            build.buildtype, build.compiler_type or "fortran", build.compiler, "std", build.arch, build.stdver
         )
 
     def conan_package_lines(self) -> list[str]:
@@ -116,7 +110,7 @@ class FortranLibraryBuilder(LibraryBuilder):
     def conan_package_info_lines(self) -> list[str]:
         return []
 
-    def has_files_to_export(self, build_folder, install_folder, arch, stdlib, is_msvc: bool) -> bool:
+    def has_files_to_export(self, build_folder, install_folder, build: CompilerBuild) -> bool:
         # A successful fpm build always leaves files to export, in directories that fpm names.
         return True
 

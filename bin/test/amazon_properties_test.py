@@ -1,5 +1,5 @@
 import logging
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 import requests
@@ -108,19 +108,43 @@ def test_missing_properties_file_raises_properties_not_found():
     response.ok = False
     response.status_code = 404
     with (
-        patch("lib.amazon_properties.requests.get", return_value=response),
+        patch("lib.amazon_properties.requests.get", return_value=response) as get,
         pytest.raises(PropertiesNotFound, match="No properties file"),
     ):
         get_properties_compilers_and_libraries("roc", logger, LibraryPlatform.Linux, False)
+    assert get.call_count == 1
 
 
 def test_other_fetch_errors_still_raise_fetch_failure():
     response = MagicMock()
     response.ok = False
     response.status_code = 500
-    with patch("lib.amazon_properties.requests.get", return_value=response), pytest.raises(FetchFailure) as exc:
+    with (
+        patch("lib.amazon_properties.requests.get", return_value=response) as get,
+        patch("lib.amazon_properties.time.sleep") as sleep,
+        pytest.raises(FetchFailure) as exc,
+    ):
         get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Linux, False)
     assert not isinstance(exc.value, PropertiesNotFound)
+    assert get.call_count == 4
+    assert sleep.call_args_list == [call(1), call(2), call(4)]
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [MagicMock(ok=False, status_code=503), requests.exceptions.ConnectionError(), requests.exceptions.ReadTimeout()],
+)
+def test_transient_fetch_failures_are_retried(failure):
+    linux = MagicMock(ok=True, text="libs.fmt.name=fmt\n")
+    windows = MagicMock(ok=True, text="")
+    # Windows properties without libs also fetch the Linux file, so both fetches fail once
+    with (
+        patch("lib.amazon_properties.requests.get", side_effect=[failure, windows, failure, linux]) as get,
+        patch("lib.amazon_properties.time.sleep"),
+    ):
+        [_compilers, _libraries] = get_properties_compilers_and_libraries("c++", logger, LibraryPlatform.Windows, False)
+    assert get.call_count == 4
+    assert "fmt" in _libraries
 
 
 def test_reads_library_settings_of_a_release(requests_mock):

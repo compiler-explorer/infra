@@ -84,7 +84,6 @@ def add_fortran_library(github_url, version, target_prefix, check_file):
             "repo": repo_field,
             "build_type": "fpm",
             "check_file": check_file or "fpm.toml",
-            "requires_tree_copy": True,  # Common for FPM libraries
             "targets": [version],
         }
 
@@ -101,8 +100,8 @@ def add_fortran_library(github_url, version, target_prefix, check_file):
     click.echo(f"\nLibrary '{lib_id}' is now available for property generation.")
     click.echo("To update the properties file, run:")
     click.echo(f"  ce_install fortran-library generate-props --library {lib_id} --version {version} \\")
-    click.echo("    --input-file <ce-repo>/etc/config/fortran.properties \\")
-    click.echo("    --output-file <ce-repo>/etc/config/fortran.properties")
+    click.echo("    --input-file <ce-repo>/etc/config/fortran.amazon.properties \\")
+    click.echo("    --output-file <ce-repo>/etc/config/fortran.amazon.properties")
 
 
 @fortran_library.command(name="generate-props")

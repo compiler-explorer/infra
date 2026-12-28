@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import urllib.parse
 from collections import defaultdict
 from typing import Any
@@ -28,6 +29,21 @@ def get_specific_library_version_details(libraries, libid, library_version):
 
 COMPILEROPT_RE = re.compile(r"(\w*)\.(.*)\.(\w*)")
 
+FETCH_ATTEMPTS = 4
+
+
+def get_with_retries(url: str) -> requests.Response:
+    # raw.githubusercontent.com returns the odd 5xx or drops a connection; other statuses are final
+    for attempt in range(FETCH_ATTEMPTS - 1):
+        try:
+            response = requests.get(url, timeout=30)
+            if response.ok or response.status_code < 500:
+                return response
+        except (requests.ConnectionError, requests.Timeout):
+            pass
+        time.sleep(2**attempt)
+    return requests.get(url, timeout=30)
+
 
 def get_properties_compilers_and_libraries(
     language, logger, platform: LibraryPlatform, filter_binary_support: bool, branch: str = "main"
@@ -44,7 +60,7 @@ def get_properties_compilers_and_libraries(
     else:
         raise RuntimeError("Unsupported platform")
 
-    request = requests.get(url, timeout=30)
+    request = get_with_retries(url)
     if request.status_code == 404:
         raise PropertiesNotFound(f"No properties file at {url}")
     if not request.ok:
@@ -55,9 +71,8 @@ def get_properties_compilers_and_libraries(
     if platform == LibraryPlatform.Windows and not has_library_properties:
         # Windows properties file is missing the libs section, so we need to fetch the Linux one to kickstart Windows libraries
         #  but technically it's better to always supply enough information in the yaml file, so this is a workaround
-        request = requests.get(
-            f"https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/{branch}/etc/config/{encoded_language}.amazon.properties",
-            timeout=30,
+        request = get_with_retries(
+            f"https://raw.githubusercontent.com/compiler-explorer/compiler-explorer/{branch}/etc/config/{encoded_language}.amazon.properties"
         )
         if not request.ok:
             raise FetchFailure(f"Fetch failure for {url}: {request}")

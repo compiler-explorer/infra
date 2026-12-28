@@ -50,21 +50,6 @@ def create_rust_test_build_config():
     return config
 
 
-def test_makebuildhash(requests_mock):
-    requests_mock.get(f"{BASE}rust.amazon.properties", text="")
-    logger = mock.Mock(spec_set=Logger)
-    install_context = mock.Mock(spec_set=InstallationContext)
-    build_config = create_rust_test_build_config()
-    builder = RustLibraryBuilder(logger, "rust", "rustlib", "1.0.0", install_context, build_config)
-
-    result = builder.makebuildhash(
-        "rustc-1.70", "-O", "/opt/rust", "Linux", "Debug", "x86_64", "", "", ["flag1", "flag2"]
-    )
-
-    assert result.startswith("rustc-1.70_")
-    assert len(result) > len("rustc-1.70_")
-
-
 def test_get_conan_hash_success(requests_mock):
     requests_mock.get(f"{BASE}rust.amazon.properties", text="")
     logger = mock.Mock(spec_set=Logger)
@@ -556,22 +541,12 @@ def test_writebuildscript_cargo_line(tmp_path, requests_mock, json_messages):
     builder = RustLibraryBuilder(
         mock.Mock(spec_set=Logger), "rust", "rustlib", "1.0.0", mock.Mock(spec_set=InstallationContext), build_config
     )
+    builder.compilerprops = {"r11000": {"exe": "/opt/rust/bin/rustc", "compilerType": "rust"}}
     with patch("lib.rust_library_builder.cargo_supports_json_messages", return_value=json_messages) as supports:
         builder.writebuildscript(
             "/b/build",
             str(tmp_path),
             "r11000",
-            "",
-            "/opt/rust/bin/rustc",
-            "rust",
-            "",
-            "Linux",
-            "Debug",
-            "x86_64",
-            "",
-            "",
-            [""],
-            "",
             {"build_method": "--all-features", "linker": "/opt/gcc"},
             "/b/log",
         )
@@ -618,6 +593,6 @@ def test_makebuildfor_build_method_follows_cargo_features(requests_mock, cargo_f
         mock.Mock(spec_set=Logger), "rust", "rustlib", "1.0.0", mock.MagicMock(spec=InstallationContext), build_config
     )
     with patch.object(builder, "makebuildfor_by_method", return_value=BuildStatus.Ok) as by_method:
-        builder.makebuildfor("r1", "", "rustc", "rust", "", "Linux", "Debug", "x86_64", "", "", [""], "", mock.Mock())
+        builder.makebuildfor("r1", mock.Mock())
     by_method.assert_called_once()
-    assert by_method.call_args.args[12]["build_method"] == expected
+    assert by_method.call_args.args[1]["build_method"] == expected

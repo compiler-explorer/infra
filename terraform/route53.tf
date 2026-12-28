@@ -110,6 +110,17 @@ resource "aws_route53_record" "gh-compiler-explorer-com" {
   records = ["a5417612c3"]
 }
 
+resource "aws_route53_record" "dkim-compiler-explorer-com" {
+  name    = "google._domainkey"
+  zone_id = module.compiler-explorer-com.zone_id
+  ttl     = 3600
+  type    = "TXT"
+  // One string in a TXT record holds at most 255 characters, so \"\" splits this key into two. Readers join them up.
+  records = [
+    "v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6P35zVIsPLHfu5qGPdhMf+jvuu1HPKkRTO9QwjuCyqH3gnxNnNtJPDtER9YBLPLJ1bTMP4XzF+n7jd6GH4j1NB6E0ZT3gwSjddsdrkJ62ezJzw9SE4EAi5zuvGSCS4mB+oc65ijMjdt/UIizJeB7ESeNdU4p1H4rqIeuS6v8GfSnVT93aYzGJJngdEoS5lQaP\"\"/UjIbMmvuSYrJDDFwb0krJi9ApdejGauqs+yKXH0MjJy29xoAFLSNTh+zcINAnI0QBaYeMiWkX7KmhsRGMs/uQezjM43ooFSw9iIeuBU22JfryefYgSfffe9J4z3RKifIBDu58/8DGvwAud00dzbQIDAQAB"
+  ]
+}
+
 // Bluesky for the CE account
 resource "aws_route53_record" "atproto-compiler-explorer-com" {
   name    = "_atproto"

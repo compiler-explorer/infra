@@ -29,10 +29,11 @@ ce_install cpp-library add <github_url> <version> [--type <library_type>] [--tar
 - `--static-lib-link`: Comma-separated list of static library targets to link (optional, for static/cshared types)
 - `--shared-lib-link`: Comma-separated list of shared library targets to link (optional, for shared/cshared types)
 - `--package-install`: Library requires CMake package installation for headers (optional, boolean flag)
+- `--check-file`: File that shows the library is installed (optional; it replaces the default for the library type)
 
 **Library Types:**
 - `header-only`: Header-only library (default)
-- `packaged-headers`: Headers provided by package manager
+- `packaged-headers`: Header-only library whose headers are installed by its CMake build
 - `static`: Static library requiring compilation
 - `shared`: Shared library requiring compilation
 - `cshared`: Shared library with specific compiler requirements
@@ -126,8 +127,8 @@ ce_install cpp-library generate-windows-props --output-file cpp_libraries_window
 2. **Generate updated properties:**
    ```bash
    ce_install cpp-library generate-linux-props \
-     --input-file /opt/compiler-explorer/etc/config/c++.linux.properties \
-     --output-file /opt/compiler-explorer/etc/config/c++.linux.properties
+     --input-file <ce-repo>/etc/config/c++.amazon.properties \
+     --output-file <ce-repo>/etc/config/c++.amazon.properties
    ```
 
 ### Adding a Version to Existing Library

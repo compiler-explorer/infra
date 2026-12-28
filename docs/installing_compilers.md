@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-* Python 3.9 or higher
+* Python 3.12 or higher
 * Run `make ce` first
 * The `ce` and `ce_install` scripts are in the `bin` directory, you can either set the PATH, make links or call `bin/ce` / `bin/ce_install` in the given examples below
 

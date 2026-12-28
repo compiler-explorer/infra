@@ -6,7 +6,6 @@ the GOCACHE delta (new files) to avoid duplicating the stdlib cache.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -50,12 +49,6 @@ def get_build_method(compiler_id: str) -> str:
         if compiler_id.startswith(prefix):
             return "gccgo"
     return "gomod"
-
-
-# Build configuration
-BUILD_SUPPORTED_OS = ["Linux"]
-BUILD_SUPPORTED_BUILDTYPE = ["Debug"]
-BUILD_SUPPORTED_ARCH = ["x86_64"]
 
 
 class GoLibraryBuilder(BaseLibraryBuilder):
@@ -253,27 +246,6 @@ require {self.module_path} {self.target_name}
             return go_sum_path.read_text()
         return ""
 
-    def makebuildhash(
-        self,
-        compiler: str,
-        buildos: str,
-        buildtype: str,
-        arch: str,
-    ) -> str:
-        """Create a unique hash for this build configuration."""
-        hasher = hashlib.sha256()
-        hasher.update(f"{compiler},{buildos},{buildtype},{arch}".encode())
-        self.logger.info(
-            "Building %s %s for [%s,%s,%s,%s]",
-            self.libname,
-            self.target_name,
-            compiler,
-            buildos,
-            buildtype,
-            arch,
-        )
-        return f"{compiler}_{hasher.hexdigest()[:16]}"
-
     def conan_package_lines(self) -> list[str]:
         return [
             'self.copy("cache_delta/*", dst=".", keep_path=True)',
@@ -300,26 +272,19 @@ require {self.module_path} {self.target_name}
         except subprocess.TimeoutExpired:
             return BuildStatus.TimedOut
 
-    def makebuildfor(
-        self,
-        compiler: str,
-        buildos: str,
-        buildtype: str,
-        arch: str,
-        staging: StagingDir,
-    ) -> BuildStatus:
-        """Build library for a specific compiler configuration."""
+    def makebuildfor(self, compiler: str, staging: StagingDir) -> BuildStatus:
+        """Build the library for one compiler."""
         build_method = get_build_method(compiler)
 
-        combined_hash = self.makebuildhash(compiler, buildos, buildtype, arch)
-        build_folder = staging.path / combined_hash
+        self.logger.info("Building %s %s for %s", self.libname, self.target_name, compiler)
+        build_folder = staging.path / compiler
         build_folder.mkdir(parents=True, exist_ok=True)
 
         log_folder = build_folder / "log"
         log_folder.mkdir(exist_ok=True)
 
         # Set Conan parameters
-        self.setCurrentConanBuildParameters(buildos, buildtype, get_compiler_type(compiler), compiler, "", arch, "", "")
+        self.setCurrentConanBuildParameters("Debug", get_compiler_type(compiler), compiler, "", "x86_64", "")
         self.writeconanfile(build_folder)
 
         # Check if already built
@@ -457,16 +422,13 @@ require {self.module_path} {self.target_name}
                     self.logger.debug("Skipping %s (no exe)", compiler)
                     continue
 
-                for buildos in BUILD_SUPPORTED_OS:
-                    for buildtype in BUILD_SUPPORTED_BUILDTYPE:
-                        for arch in BUILD_SUPPORTED_ARCH:
-                            buildstatus = self.makebuildfor(compiler, buildos, buildtype, arch, staging)
-                            if buildstatus == BuildStatus.Ok:
-                                builds_succeeded += 1
-                            elif buildstatus == BuildStatus.Skipped:
-                                builds_skipped += 1
-                            else:
-                                builds_failed += 1
+                buildstatus = self.makebuildfor(compiler, staging)
+                if buildstatus == BuildStatus.Ok:
+                    builds_succeeded += 1
+                elif buildstatus == BuildStatus.Skipped:
+                    builds_skipped += 1
+                else:
+                    builds_failed += 1
 
                 if builds_succeeded > 0:
                     self.upload_builds()

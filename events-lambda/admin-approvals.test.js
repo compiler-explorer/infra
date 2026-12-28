@@ -33,6 +33,12 @@ beforeEach(t => {
         instance: 'i-1',
     };
     t.mock.method(DynamoDBClient.prototype, 'send', async ({constructor, input}) => {
+        if (constructor.name === 'ScanCommand') {
+            assert.match(input.FilterExpression, /^#state = :pending AND expires_at BETWEEN :oldest AND :newest AND/);
+            const [oldest, newest] = [':oldest', ':newest'].map(name => input.ExpressionAttributeValues[name].N);
+            const old = ({state, expires_at: {N: at}}) => state.S === 'pending' && at >= oldest && at <= newest;
+            return {Items: Object.values(aws.items).filter(item => old(item) && item.message_id && !item.post)};
+        }
         if (constructor.name === 'PutItemCommand') return void (aws.items[input.Item.id.S] = input.Item);
         const item = aws.items[(input.Key ?? {}).id.S];
         if (constructor.name === 'GetItemCommand') return {Item: item};
@@ -80,7 +86,7 @@ beforeEach(t => {
     });
     t.mock.method(globalThis, 'fetch', async (url, {method, body}) => {
         aws.discord.push({url, method, ...JSON.parse(body)});
-        return {ok: aws.discordStatus === 200, status: aws.discordStatus};
+        return {ok: aws.discordStatus === 200, status: aws.discordStatus, json: async () => ({id: '99'})};
     });
 });
 
@@ -116,6 +122,7 @@ async function status(event) {
     return statusCode;
 }
 
+const secondsAgo = seconds => String(Math.floor(Date.now() / 1000) - seconds);
 const ask = (command = 'uptime') => request({command, reason: 'a test', where: 'cloud'}, CONTEXT);
 
 test("a request shows the whole command, pings only the agent's owner and runs nothing", async () => {
@@ -171,7 +178,7 @@ test('the buttons of a request that may not have been posted do nothing', async 
     aws.discordStatus = 500;
     await assert.rejects(ask(), /HTTP 500/);
     const [id] = Object.keys(aws.items);
-    assert.match(await answer(press(`approve:${id}`)), /already decided/);
+    assert.match(await answer(press(`approve:${id}`)), /expired: this did not run/);
     assert.equal(aws.sent.length, 0);
 });
 
@@ -229,7 +236,10 @@ test('nothing runs if someone else presses, or on Deny, or after an hour', async
 
     const {id: old} = await ask();
     aws.items[old].expires_at.N = String(Math.floor(Date.now() / 1000) - 1);
-    assert.match(await answer(press(`approve:${old}`)), /over an hour old/);
+    const tidied = JSON.parse(await answer(press(`approve:${old}`)));
+    assert.equal(tidied.type, 7);
+    assert.match(tidied.data.content, /expired: this did not run/);
+    assert.deepEqual(tidied.data.components, []);
     assert.match(await answer(press('approve:made-up')), /already decided/);
     assert.equal(aws.sent.length, 0);
 });
@@ -291,6 +301,39 @@ test('the message says how the command ended', async t => {
     assert.deepEqual(edit.components, []);
     assert.ok(edit.url.endsWith('/channels/55/messages/99'));
     assert.ok(edit.content.includes('approved by <@1>, and it FAILED (Failed, exit code 3)'));
+});
+
+test('only requests that nobody decided in time lose their buttons, once', async () => {
+    const {id: old} = await ask();
+    const {id: denied} = await ask('ls');
+    await decide(press(`deny:${denied}`));
+    const {id: justNow} = await ask('date');
+    const {id: ancient} = await ask('who');
+    for (const id of [old, denied]) aws.items[id].expires_at.N = secondsAgo(100);
+    aws.items[justNow].expires_at.N = secondsAgo(10);
+    aws.items[ancient].expires_at.N = secondsAgo(100_000);
+    aws.discord = [];
+    await decide({source: 'aws.events'});
+    await decide({source: 'aws.events'});
+    assert.equal(aws.discord.length, 1);
+    const [edit] = aws.discord;
+    assert.equal(edit.method, 'PATCH');
+    assert.ok(edit.url.endsWith('/channels/55/messages/99'));
+    assert.match(edit.content, /expired: this did not run[^]*uptime/);
+    assert.deepEqual(edit.components, []);
+});
+
+test('an edit that fails is tried again later, and does not hold up the others', async t => {
+    t.mock.method(console, 'error', () => {});
+    for (const {id} of [await ask(), await ask()]) aws.items[id].expires_at.N = secondsAgo(100);
+    aws.discord = [];
+    aws.discordStatus = 429;
+    await decide({source: 'aws.events'});
+    assert.equal(aws.discord.length, 2);
+    aws.discordStatus = 200;
+    await decide({source: 'aws.events'});
+    await decide({source: 'aws.events'});
+    assert.equal(aws.discord.length, 4);
 });
 
 test("Discord's own check gets its answer", async () => {

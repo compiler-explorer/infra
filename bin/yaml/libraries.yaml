@@ -1266,6 +1266,8 @@ libraries:
       - after_stage_script:
         # -Werror trips on warnings newer compilers added: -Wdeprecated-copy in clang, -Wmaybe-uninitialized in gcc.
         - sed -i -e 's/-Werror/-Wno-error/g' googletest/cmake/internal_utils.cmake
+        # Uses uintptr_t without <cstdint>, which libstdc++ 15 and later no longer include indirectly.
+        - sed -i -e 's/^#include <utility>/#include <cstdint>\n&/' googletest/src/gtest-death-test.cc
         after_stage_script_pwsh:
         - (Get-Content googletest/cmake/internal_utils.cmake) -replace '-Werror', '-Wno-error' | Set-Content googletest/cmake/internal_utils.cmake
         name: release-1.10.0
@@ -3281,6 +3283,16 @@ libraries:
       - 1.0.1
       - 1.0.0
       type: github
+    rapidxml:
+      check_file: rapidxml.hpp
+      compression: zip
+      dir: libs/rapidxml/{{name}}
+      targets:
+      - name: '1.13'
+        sha256: c3f0b886374981bb20fabcf323d755db4be6dba42064599481da64a85f5b3571
+      type: tarballs
+      untar_dir: rapidxml-{{name}}
+      url: https://downloads.sourceforge.net/project/rapidxml/rapidxml/rapidxml%20{{name}}/rapidxml-{{name}}.zip
     re2:
       build_type: cmake
       check_file: README
@@ -4064,7 +4076,6 @@ libraries:
       - cp lib/libcurl-d.so lib/libcurl.so
       - export FPM_CFLAGS="-I/opt/compiler-explorer/libs/curl/7.83.1/include"
       repo: fortran-lang/http-client
-      requires_tree_copy: true
       target_prefix: v
       targets:
       - 0.1.0
@@ -4073,7 +4084,6 @@ libraries:
       build_type: fpm
       check_file: fpm.toml
       repo: jacobwilliams/json-fortran
-      requires_tree_copy: true
       targets:
       - 8.3.0
       type: github
@@ -4081,7 +4091,6 @@ libraries:
       build_type: fpm
       check_file: fpm.toml
       repo: fortran-lang/fpm
-      requires_tree_copy: true
       target_prefix: v
       targets:
       - 0.10.1
@@ -4097,7 +4106,6 @@ libraries:
         - cp lib/libcurl-d.so lib/libcurl.so
         - export FPM_CFLAGS="-I/opt/compiler-explorer/libs/curl/7.83.1/include"
         repo: gha3mi/forcompile
-        requires_tree_copy: true
         targets:
         - trunk
         type: github
@@ -4110,7 +4118,6 @@ libraries:
         prebuild_script:
         - rm -rf example
         repo: fortran-lang/stdlib
-        requires_tree_copy: true
         targets:
         - stdlib-fpm
         type: github
@@ -4118,7 +4125,6 @@ libraries:
       build_type: fpm
       check_file: fpm.toml
       repo: jacobwilliams/roots-fortran
-      requires_tree_copy: true
       targets:
       - 1.5.0
       type: github

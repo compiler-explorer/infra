@@ -32,7 +32,7 @@ permission to change production, and every command as a production change.
 
 To watch the output of running commands, use `ce admin log` (it needs version 2 of the AWS CLI). It shows the last 10
 minutes and then follows; `--since 2h` goes further back and `--no-follow` stops at the end. It only reads, so it needs
-nobody's OK.
+nobody's OK. It also shows the output of any job in the admin crontabs that failed: see `bin/cron_job`.
 
 The command and its output are kept for a year in the CloudWatch log group `/ce/admin-run`, so don't run anything that
 prints secrets. Don't put a secret in the command or the reason either, as both also go to Discord.
@@ -44,7 +44,8 @@ permissions let it ask for a command, but not run one:
 
 1. `ce admin run '<command>' --reason '<why>'` posts the whole command on Discord, with Approve and Deny buttons.
 2. Someone in the SSO group `admin` (see `docs/aws_sso.md`) presses one within an hour. Nobody else's press counts, and
-   leaving the group ends it at once. Only the agent's owner is pinged.
+   leaving the group ends it at once. Only the agent's owner is pinged. A few minutes after the hour, the post says
+   that the request expired, and loses its buttons.
 3. Approve runs exactly the command that was shown, once. `ce admin run` waits for it and prints the output, and the
    post says how it ended. AWS doesn't promise to report every ending, so a post can stay at "is running". If Discord
    says that the interaction failed, the command may still have started: the post says so once it ends, and pressing
@@ -52,7 +53,8 @@ permissions let it ask for a command, but not run one:
 
 A Lambda in AWS checks each press and starts the command (`events-lambda/admin-approvals.js`). It approves the command,
 not the code behind it: the admin node runs whatever is on infra's `main`, both in `ce` and in GitHub Actions jobs. Even
-`ce terraform plan` runs the build steps from `main` before there's a plan to read. Commands that Discord couldn't show
+`ce terraform plan` runs the build steps from `main` before there's a plan to read, though it can't change anything
+that's live. Commands that Discord couldn't show
 exactly are refused: over 1,500 characters or 30 lines, or with anything but printable ASCII. Every request and decision
 is kept in the DynamoDB table `admin-approvals`.
 

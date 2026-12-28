@@ -2,7 +2,7 @@
 # Discord: see docs/admin_run.md and events-lambda/admin-approvals.js. People run theirs through Systems Manager.
 #
 # Two SecureStrings are set by hand, and only read when they're needed, so that they aren't in the Terraform state or
-# in the Lambdas' settings, which agents can read:
+# in the Lambdas' settings:
 #   /admin/approvals_discord_app   {"bot_token": "...", "public_key": "...", "channel_id": "..."}
 #   /admin/discord_user_ids        {"mattgodbolt": "123"}, from SSO username to Discord user id
 #
@@ -62,7 +62,7 @@ data "aws_iam_policy_document" "admin_approvals" {
 
   statement {
     sid       = "Requests"
-    actions   = each.key == "request" ? ["dynamodb:PutItem", "dynamodb:UpdateItem"] : ["dynamodb:GetItem", "dynamodb:UpdateItem"]
+    actions   = each.key == "request" ? ["dynamodb:PutItem", "dynamodb:UpdateItem"] : ["dynamodb:GetItem", "dynamodb:Scan", "dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.admin_approvals.arn]
   }
 
@@ -219,4 +219,23 @@ resource "aws_lambda_permission" "admin_approvals_events" {
   function_name = aws_lambda_function.admin_approvals["decide"].function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.admin_approvals.arn
+}
+
+resource "aws_cloudwatch_event_rule" "admin_approvals_expire" {
+  name                = "admin-approvals-expire"
+  description         = "Takes the buttons off agents' requests that nobody approved in time"
+  schedule_expression = "rate(5 minutes)"
+}
+
+resource "aws_cloudwatch_event_target" "admin_approvals_expire" {
+  rule = aws_cloudwatch_event_rule.admin_approvals_expire.name
+  arn  = aws_lambda_function.admin_approvals["decide"].arn
+}
+
+resource "aws_lambda_permission" "admin_approvals_expire" {
+  statement_id  = "AllowExpirySchedule"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.admin_approvals["decide"].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.admin_approvals_expire.arn
 }

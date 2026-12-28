@@ -20,7 +20,7 @@ is a mess. Hopefully this will change with time, and ideas to improve it are wel
 ## In brief
 * Make your changes, trying to stick to the style and format where possible.
 * Test what you can locally. For example, if adding new compilers try running
-  the update scripts yourself and make sure the relevant compilers get installed
+  `bin/ce_install install` yourself and make sure the relevant compilers get installed
   to `/opt/compiler-explorer/...`.
 * Submit a Pull Request.
 

@@ -61,6 +61,25 @@ resource "aws_iam_group_policy" "agents_readonly_extras" {
         Resource = "*"
       },
       {
+        # The state of every Terraform root, old versions included. `ce terraform` runs as another role.
+        Sid      = "NoTerraformState"
+        Effect   = "Deny"
+        Action   = "s3:GetObject*"
+        Resource = "arn:aws:s3:::compiler-explorer/terraform/*"
+      },
+      {
+        # All of these return functions' settings.
+        Sid    = "NoLambdaEnvironments"
+        Effect = "Deny"
+        Action = [
+          "lambda:GetFunction",
+          "lambda:GetFunctionConfiguration",
+          "lambda:ListFunctions",
+          "lambda:ListVersionsByFunction",
+        ]
+        Resource = "*"
+      },
+      {
         Sid    = "AthenaQueries"
         Effect = "Allow"
         Action = [

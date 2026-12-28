@@ -1,7 +1,14 @@
 // Approvals for `ce admin run`. An AI agent can only ask for a command: `request` stores it and posts it on Discord
-// with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve. See docs/admin_run.md.
+// with Approve and Deny buttons, and `decide` runs it once an admin has pressed Approve, or takes the buttons away
+// after an hour. See docs/admin_run.md.
 import {createHash, createPublicKey, randomUUID, verify} from 'node:crypto';
-import {DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand} from '@aws-sdk/client-dynamodb';
+import {
+    DynamoDBClient,
+    GetItemCommand,
+    paginateScan,
+    PutItemCommand,
+    UpdateItemCommand,
+} from '@aws-sdk/client-dynamodb';
 import {
     GetUserIdCommand,
     IdentitystoreClient,
@@ -22,6 +29,10 @@ const DISCORD_PARAM = '/admin/approvals_discord_app';
 // From SSO username to Discord user id.
 const DISCORD_IDS_PARAM = '/admin/discord_user_ids';
 const EXPIRY_SECONDS = 60 * 60;
+// An Approve pressed at the last second may still be on its way to the table.
+const EXPIRY_GRACE_SECONDS = 60;
+// Stop trying to edit a post after a day, as someone may have deleted it.
+const EXPIRE_FOR_SECONDS = 24 * 60 * 60;
 // All of it has to fit in a Discord message, which can have 2,000 characters.
 const MAX_COMMAND = 1500;
 const MAX_LINES = 30;
@@ -99,6 +110,7 @@ async function callDiscord(app, method, path, body) {
         signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) throw new Error(`Discord answered HTTP ${response.status}`);
+    return response.json();
 }
 
 // Why a command can't be approved, if it can't. What an admin sees must be exactly what runs.
@@ -171,9 +183,10 @@ export async function request({command, reason, where}, context) {
         ],
     };
     try {
-        await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
+        const {id: messageId} = await callDiscord(app, 'POST', `/channels/${app.channel_id}/messages`, message);
+        await update(id, {channel_id: app.channel_id, message_id: messageId});
     } catch (error) {
-        // Discord may have posted it all the same, so make sure that its buttons do nothing.
+        // It may be on Discord all the same, so make sure that its buttons do nothing.
         const pending = {expression: '#state = :pending', values: {':pending': {S: 'pending'}}};
         try {
             await update(id, {state: 'failed'}, pending);
@@ -229,6 +242,20 @@ async function update(id, values, condition = {}) {
 const reply = data => ({statusCode: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
 const tellPresser = text => reply({type: REPLY, data: {content: text, flags: ONLY_THEY_SEE_IT}});
 
+async function readItem(id) {
+    const {Item: item} = await dynamodb.send(
+        new GetItemCommand({TableName: TABLE, Key: {id: {S: id}}, ConsistentRead: true}),
+    );
+    return item;
+}
+
+// The post of a request that can't be approved any more, without its buttons
+const expired = (item, ids) => ({
+    content: content(item, 'asked to run this on the admin node, but the request expired: this did not run', ids),
+    components: [],
+    allowed_mentions: {parse: []},
+});
+
 async function start(item) {
     const {Command: started} = await ssmOnce.send(
         new SendCommandCommand({
@@ -271,9 +298,9 @@ async function pressed(interaction, ids) {
         item = updated.Attributes;
     } catch (error) {
         if (error.name !== 'ConditionalCheckFailedException') throw error;
-        return tellPresser(
-            'This was already decided, is over an hour old, or was never fully asked. Your press did nothing.',
-        );
+        const old = await readItem(id);
+        if (old && !old.decided_by) return reply({type: UPDATE_MESSAGE, data: expired(old, ids)});
+        return tellPresser('This was already decided. Your press did nothing.');
     }
 
     let status = `was refused by ${mention(approver, ids)}: this did not run`;
@@ -303,9 +330,7 @@ async function finished({'command-id': commandId}) {
     if (command.InstanceIds.join(',') !== process.env.ADMIN_NODE || !command.Comment) return;
     // Let the button press be recorded, and its answer arrive, or it would replace this.
     await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
-    const {Item: item} = await dynamodb.send(
-        new GetItemCommand({TableName: TABLE, Key: {id: {S: command.Comment}}, ConsistentRead: true}),
-    );
+    const item = await readItem(command.Comment);
     // Anyone who can run commands can set any comment. The id is missing if it couldn't be recorded.
     if (!item || !['approved', 'failed'].includes(item.state.S)) return;
     if (item.command_id && item.command_id.S !== commandId) return;
@@ -323,9 +348,45 @@ async function finished({'command-id': commandId}) {
     });
 }
 
-// Gets button presses from Discord, through a public URL, and the ends of commands from EventBridge. A request to the
-// URL can't look like an EventBridge event, as everything the sender controls is inside its headers and body.
+async function expireOld() {
+    const now = Math.floor(Date.now() / 1000);
+    const pages = paginateScan(
+        {client: dynamodb},
+        {
+            TableName: TABLE,
+            ConsistentRead: true,
+            FilterExpression:
+                '#state = :pending AND expires_at BETWEEN :oldest AND :newest ' +
+                'AND attribute_exists(message_id) AND attribute_not_exists(post)',
+            ExpressionAttributeNames: {'#state': 'state'},
+            ExpressionAttributeValues: {
+                ':pending': {S: 'pending'},
+                ':oldest': {N: String(now - EXPIRE_FOR_SECONDS)},
+                ':newest': {N: String(now - EXPIRY_GRACE_SECONDS)},
+            },
+        },
+    );
+    const {app, ids} = await discordSettings();
+    for await (const {Items: items} of pages) {
+        for (const item of items) {
+            const path = `/channels/${item.channel_id.S}/messages/${item.message_id.S}`;
+            try {
+                await callDiscord(app, 'PATCH', path, expired(item, ids));
+                await update(item.id.S, {post: 'expired'});
+            } catch (error) {
+                // The next call tries again, and the others needn't wait for that.
+                // eslint-disable-next-line no-console
+                console.error(error);
+            }
+        }
+    }
+}
+
+// Gets button presses from Discord, through a public URL, and from EventBridge the ends of commands and a regular call
+// to expire old requests. A request to the URL can't look like an EventBridge event, as everything the sender controls
+// is inside its headers and body.
 export async function decide(event) {
+    if (event.source === 'aws.events') return expireOld();
     if (event.source === 'aws.ssm') return finished(event.detail);
 
     const body = event.isBase64Encoded ? Buffer.from(event.body, 'base64').toString() : (event.body ?? '');

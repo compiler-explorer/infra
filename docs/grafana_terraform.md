@@ -16,9 +16,10 @@ webhook comes from SSM `/admin/discord_webhook_url`, shared with the AWS root's
 `cloudwatch_to_discord` Lambda so CloudWatch and Grafana alerts reach the same
 channel. Change the channel by updating that parameter and applying both roots.
 Dashboard **Queue Scaling** (`dashboards.tf`, uid `ce-queue-scaling`) graphs the
-arrival-rate scaling metric for prod and beta, computed the way the ASG policies
-do, against each environment's target; keep its targets in step with
-`target_value` in `../prod-blue-green.tf` and `../beta-blue-green.tf`.
+arrival rate per healthy instance for prod and beta. For beta that is the metric its
+arrival-rate policies track (it also has queue-depth policies), so keep its target in step with
+their `target_value` in `../beta-blue-green.tf`.
+Prod scales on queue depth and slot utilisation instead (`../prod-blue-green.tf`).
 Dashboard **Queue Latencies** (uid `8QNHEclVk`, `dashboards/queue-latencies.json`) shows
 queue-wait heatmaps from Prometheus plus a CloudWatch row with per-queue SQS depth and
 oldest-message age for prod. Edit the JSON, not the UI.

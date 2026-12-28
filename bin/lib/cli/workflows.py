@@ -4,12 +4,14 @@ import json
 import subprocess
 import sys
 import time
+from datetime import UTC, datetime, timedelta
 
 import click
 
 from lib.cli import cli
 from lib.env import Config
 from lib.github_app import dispatch_workflow, get_github_app_token
+from lib.workflow_failures import failed_bot_runs, failure_message, post_alert
 
 
 @cli.group()
@@ -31,7 +33,7 @@ def run_generic(cfg: Config, repo: str, workflow: str, field: tuple, dry_run: bo
     WORKFLOW: Workflow file name (e.g., 'deploy-win.yml')
 
     Example:
-        ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345 -f branch=main
+        ce workflows run compiler-explorer deploy-win.yml -f buildnumber=gh-12345
     """
     _trigger_workflow(repo, workflow, list(field), dry_run, wait, f"Triggering workflow {workflow} in {repo}")
 
@@ -51,6 +53,28 @@ def dispatch(repo: str, workflow: str):
     """
     dispatch_workflow(get_github_app_token(), repo, workflow)
     print(f"Dispatched {workflow} in {repo}")
+
+
+@workflows.command("report-failures")
+@click.option("--dry-run", is_flag=True, help="Print the message instead of posting it")
+def report_failures(dry_run: bool):
+    """Post to Discord any runs started by our bots that failed in the last day.
+
+    GitHub emails the person who started a run when it fails, but nobody hears about a bot's.
+    The admin crontab runs this daily. It posts nothing if nothing failed.
+    """
+    # Whole hours, so that each day's report starts exactly where the last one ended
+    until = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    since = until - timedelta(days=1)
+    token = get_github_app_token()
+    runs = [run for repo in ("infra", "compiler-workflows") for run in failed_bot_runs(token, repo, since, until)]
+    if not runs:
+        print("Nothing failed")
+        return
+    message = failure_message(runs)
+    print(message)
+    if not dry_run:
+        post_alert(message)
 
 
 @workflows.command("run-discovery")
@@ -155,11 +179,10 @@ def run_win_discovery(
 
 @workflows.command("deploy-win")
 @click.argument("buildnumber")
-@click.option("--branch", default="main", help="Branch to deploy (default: main)")
 @click.option("--dry-run", is_flag=True, help="Print the command without executing")
 @click.option("--wait", is_flag=True, help="Wait for workflow to complete")
 @click.pass_obj
-def deploy_win(cfg: Config, buildnumber: str, branch: str, dry_run: bool, wait: bool):
+def deploy_win(cfg: Config, buildnumber: str, dry_run: bool, wait: bool):
     """Trigger Windows deployment in the main compiler-explorer repository.
 
     BUILDNUMBER: The build number to deploy (e.g., gh-12345)
@@ -167,10 +190,10 @@ def deploy_win(cfg: Config, buildnumber: str, branch: str, dry_run: bool, wait: 
     _trigger_workflow(
         "compiler-explorer",
         "deploy-win.yml",
-        [f"buildnumber={buildnumber}", f"branch={branch}"],
+        [f"buildnumber={buildnumber}"],
         dry_run,
         wait,
-        f"Triggering Windows deployment for build {buildnumber}, branch {branch}",
+        f"Triggering Windows deployment for build {buildnumber}",
     )
 
 

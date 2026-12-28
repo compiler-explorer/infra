@@ -104,7 +104,7 @@ The following properties are commonly used by installation targets:
 | `dir` | The installation directory relative to the destination |
 | `check_exe` | Command to check if the target is installed, relative to the installed directory. This is run and it completing successfully is used to determine if the install was successful. Either this or `check_file` should be defined |
 | `check_file` | File to check if the target is installed, relative to the installed directory |
-| `check_env` | Dictionary of environment variables to set when checking if the target is installed |
+| `check_env` | List of `NAME=value` environment variables to set when checking if the target is installed. `%PATH%` expands to the installation directory, relative to the destination, which is where the check runs |
 | `check_stderr_on_stdout` | Whether to redirect stderr to stdout when checking installation |
 | `if` | Conditional flag to control if the target is included |
 | `s3_path_prefix` | Custom path in S3 storage for S3 installer types |
@@ -136,26 +136,28 @@ The following installer types are available, each with specific required and opt
 
 | Type | Description | Required Properties | Common Optional Properties |
 |------|-------------|---------------------|----------------------------|
-| `s3tarballs` | Downloads and extracts a tarball from Compiler Explorer's Amazon S3 bucket (compatible with the way we build all our major compilers) | `check_exe` or `check_file` | `dir`, `s3_path_prefix`, `untar_dir` |
-| `tarballs` | Downloads and extracts a tarball from a URL | `check_exe` or `check_file`, `url` | `dir`, `compression`, `untar_dir` |
-| `nightlytarballs` | Downloads and extracts a tarball for nightly builds | `check_exe` or `check_file` | `dir`, `compression` |
-| `nightly` | Installs a nightly build from a custom location | `check_exe` | `dir`, `nightly_install_days` |
-| `script` | Runs a script to install the target | `check_exe` or `check_file`, `script` | `dir` |
-| `solidity` | Installs a Solidity compiler | `check_exe` or `check_file` | `dir` |
-| `singleFile` | Installs a single file from a URL | `check_exe` or `check_file`, `url` | `dir` |
-| `github` | Clones and installs from a GitHub repository | `check_exe` or `check_file`, `repo` | `dir`, `method`, `recursive` |
-| `gitlab` | Clones and installs from a GitLab repository | `check_exe` or `check_file`, `repo` | `dir`, `method`, `recursive` |
-| `bitbucket` | Clones and installs from a Bitbucket repository | `check_exe` or `check_file`, `repo` | `dir`, `method`, `recursive` |
-| `rust` | Installs a Rust compiler | `check_exe`, `base_package` | `dir` |
-| `pip` | Installs a Python package with pip | `check_exe` or `check_file` | `dir` |
-| `ziparchive` | Downloads and extracts a ZIP archive | `check_exe` or `check_file`, `url` | `dir` |
-| `cratesio` | Installs a Rust crate from crates.io | `check_exe` or `check_file` | `dir` |
-| `non-free-s3tarballs` | Downloads and extracts a non-free tarball from S3 | `check_exe` or `check_file` | `dir`, `s3_path_prefix` |
-| `edg` | Installs a non-free EDG compiler supplied by EDG (very special-case) | `check_exe` or `check_file` | `dir` |
+| `s3tarballs` | Downloads and extracts a tarball from Compiler Explorer's Amazon S3 bucket (compatible with the way we build all our major compilers) | `check_exe` or `check_file` | `path_name`, `s3_path_prefix`, `untar_dir` |
+| `tarballs` | Downloads and extracts a tarball from a URL | `check_exe` or `check_file`, `url`, `dir`, `compression` | `untar_dir` |
+| `nightlytarballs` | Downloads and extracts a tarball for nightly builds from a URL | `check_exe` or `check_file`, `url`, `dir`, `compression` | `untar_dir`, `num_to_keep` |
+| `nightly` | Installs the newest dated nightly build from Compiler Explorer's Amazon S3 bucket | `check_exe` or `check_file` | `compiler_name`, `path_name_prefix`, `num_to_keep` |
+| `script` | Runs a script to install the target | `check_exe` or `check_file`, `script`, `dir` | `fetch` |
+| `solidity` | Installs a Solidity compiler | `check_exe` or `check_file`, `url`, `dir`, `filename` | |
+| `singleFile` | Installs a single file from a URL | `check_exe` or `check_file`, `url`, `dir`, `filename` | |
+| `github` | Clones and installs from a GitHub repository | `check_exe` or `check_file`, `repo` | `path_name`, `method`, `recursive` |
+| `gitlab` | Clones and installs from a GitLab repository | `check_exe` or `check_file`, `repo` | `path_name`, `method`, `recursive` |
+| `bitbucket` | Clones and installs from a Bitbucket repository | `check_exe` or `check_file`, `repo` | `path_name`, `method`, `recursive` |
+| `rust` | Installs a Rust compiler | `check_exe`, `base_package`, `dir`, `patchelf` | `nightly_install_days` |
+| `pip` | Installs a Python package with pip | `check_exe` or `check_file`, `dir`, `package`, `python` | |
+| `uv` | Creates a Python virtual environment with uv, then runs a script or installs packages in it | `check_exe` or `check_file`, `dir` | `package`, `script` |
+| `ziparchive` | Downloads and extracts a ZIP archive | `check_exe` or `check_file`, `url`, `dir`, and `folder` unless `extract_into_folder` is set | `extract_into_folder` |
+| `cratesio` | Marks a Rust crate from crates.io. Nothing is installed: the built crate is distributed through Conan | | |
+| `gomod` | Marks a Go module. Nothing is installed: the built module is distributed through Conan | `module` | `import_path` |
+| `non-free-s3tarballs` | Downloads and extracts a non-free tarball from S3 | `check_exe` or `check_file` | `path_name`, `s3_path_prefix` |
+| `edg` | Installs a non-free EDG compiler supplied by EDG (very special-case) | `check_exe` or `check_file`, `path_name`, `compiler_type`, `scraper`, `scrape_cmd` | `macro_gen`, `macro_output_dir` |
 | `edg-s3tarballs` | Installs one mode of an open-source EDG release we build (misc-builder `edg` image) | `check_exe` or `check_file`, `compiler_type` | `untar_dir`, `s3_path_prefix`, `macro_output_dir` |
 | `edg-nightly` | Installs one mode of the daily open-source EDG build | `check_exe` or `check_file`, `compiler_type`, `compiler_name` | `path_name_prefix`, `macro_output_dir` |
-| `restQueryTarballs` | Downloads tarball using REST API information | `check_exe` or `check_file`, `url`, `query` | `dir` |
-| `go` | Installs a Go compiler and automatically builds the standard library | `check_exe` or `check_file` | `dir`, `build_stdlib`, `build_stdlib_archs` |
+| `restQueryTarballs` | Downloads tarball using REST API information | `check_exe` or `check_file`, `url`, `query`, `dir`, `compression` | `untar_dir` |
+| `go` | Installs a Go compiler and automatically builds the standard library | `check_exe` or `check_file`, `url`, `dir`, `compression` | `build_stdlib`, `build_stdlib_archs` |
 
 For `restQueryTarballs`, `url` is fetched and `query` is a Python expression evaluated against the parsed
 response as `document`, yielding the tarball URL. If the fetch or the query fails, or the query yields nothing,
@@ -270,7 +272,7 @@ The `go` installer type is used for installing Go compilers with automatic stand
 | Property | Description | Default |
 |----------|-------------|---------|
 | `build_stdlib` | Whether to automatically build the standard library during installation | `true` |
-| `build_stdlib_archs` | List of architectures to build the standard library for | `["linux/amd64", "linux/arm64"]` |
+| `build_stdlib_archs` | List of architectures to build the standard library for | `["linux/amd64", "linux/arm", "linux/arm64"]` |
 
 Example of Go compiler configuration:
 
@@ -281,7 +283,7 @@ compilers:
     check_exe: go/bin/go version
     compression: gz
     dir: golang-{{name}}
-    untar_path: go
+    create_untar_dir: true
     url: https://go.dev/dl/go{{name}}.linux-amd64.tar.gz
     build_stdlib: true
     build_stdlib_archs:

@@ -84,6 +84,9 @@ compiler:
     clang-hip:
         version: ANY
         libcxx: ANY
+    wasi-clang:
+        version: ANY
+        libcxx: ANY
     fortran:
         version: ANY
         libcxx: ANY
@@ -175,6 +178,9 @@ compiler:
         version: ANY
         libcxx: ANY
     ecpps:
+        version: ANY
+        libcxx: ANY
+    ftlc:
         version: ANY
         libcxx: ANY
 

@@ -1,6 +1,6 @@
 # Building compilers
 
-Compiler Explorer builds its compilers using docker images. These images are each contained in their own [Git Repos](https://github.com/search?q=topic%3Adocker-images+org%3Acompiler-explorer&type=Repositories). The images are auto-built by [Docker Hub](https://hub.docker.com/u/compilerexplorer) on git checkins.
+Compiler Explorer builds its compilers using docker images. These images are each contained in their own [Git Repos](https://github.com/search?q=topic%3Adocker-images+org%3Acompiler-explorer&type=Repositories). Each repo's GitHub Actions workflow builds its image on pushes to `main`, and publishes it on [Docker Hub](https://hub.docker.com/u/compilerexplorer).
 
 ## Daily images
 
