@@ -1,7 +1,4 @@
-"""Gives the LSP hosts the compilers and libraries of a release, in the format of the site's API.
-
-The hosts have no internet access, so they read these lists from S3.
-"""
+"""Gives the LSP hosts the compilers and libraries of a release, in the format of the site's API."""
 
 from __future__ import annotations
 

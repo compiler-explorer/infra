@@ -14,10 +14,10 @@ variable "BRANCH" {
 
 variable "RELEASE" {
   type        = string
-  description = "Path of the ce-lsp release tarball; its SHA-256 must match lsp-release.sha256"
+  description = "Path of the ce-lsp release tarball"
 }
 
-data "amazon-ami" "noble" {
+data "amazon-ami" "ubuntu" {
   filters = {
     name                = "ubuntu/images/*ubuntu-noble-24.04-amd64-server-*"
     root-device-type    = "ebs"
@@ -30,17 +30,16 @@ data "amazon-ami" "noble" {
 
 locals { timestamp = regex_replace(timestamp(), "[- TZ:]", "") }
 
-source "amazon-ebs" "noble" {
-  ami_name                    = "compiler-explorer lsp 24.04 @ ${local.timestamp}"
+source "amazon-ebs" "ubuntu" {
+  ami_name                    = "compiler-explorer lsp packer 24.04 @ ${local.timestamp}"
   associate_public_ip_address = true
   iam_instance_profile        = "XaniaBlog"
-  instance_type               = "m7a.large"
+  instance_type               = "c5.xlarge"
   launch_block_device_mappings {
     delete_on_termination = true
     device_name           = "/dev/sda1"
-    volume_size           = 20
-    volume_type           = "gp3"
-    encrypted             = true
+    volume_size           = 16
+    volume_type           = "gp2"
   }
   region = "us-east-1"
   run_volume_tags = {
@@ -51,13 +50,7 @@ source "amazon-ebs" "noble" {
       "group-name" = "PackerBuild"
     }
   }
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-  }
-  imds_support  = "v2.0"
-  source_ami    = "${data.amazon-ami.noble.id}"
+  source_ami    = "${data.amazon-ami.ubuntu.id}"
   ssh_interface = "session_manager"
   ssh_username  = "ubuntu"
   subnet_id     = "subnet-1df1e135"
@@ -69,7 +62,7 @@ source "amazon-ebs" "noble" {
 }
 
 build {
-  sources = ["source.amazon-ebs.noble"]
+  sources = ["source.amazon-ebs.ubuntu"]
 
   provisioner "file" {
     destination = "/home/ubuntu/"
@@ -86,16 +79,12 @@ build {
     inline = [
       "set -euo pipefail",
       "cloud-init status --wait",
-      "export DEBIAN_FRONTEND=noninteractive",
-      "mkdir -p /root/.ssh",
-      "cp /home/ubuntu/packer/known_hosts /root/.ssh/",
-      "cp /home/ubuntu/packer/known_hosts /home/ubuntu/.ssh/",
-      "rm -rf /home/ubuntu/packer",
-      "apt-get -y update",
-      "apt-get -y install git",
-      "git clone -b ${var.BRANCH} https://github.com/compiler-explorer/infra.git /infra",
-      "cd /infra",
-      "bash setup-lsp.sh", "rm -rf /infra/.git /root/.ssh /home/ubuntu/.ssh/known_hosts"
+      "export DEBIAN_FRONTEND=noninteractive", "mkdir -p /root/.ssh",
+      "cp /home/ubuntu/packer/known_hosts /root/.ssh/", "cp /home/ubuntu/packer/known_hosts /home/ubuntu/.ssh/",
+      "rm -rf /home/ubuntu/packer", "apt-get -y update", "apt-get -y install git",
+      "git clone -b ${var.BRANCH} https://github.com/compiler-explorer/infra.git /infra", "cd /infra",
+      "env PACKER_SETUP=yes bash setup-lsp.sh 2>&1 | tee /tmp/setup.log"
     ]
   }
+
 }

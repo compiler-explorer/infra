@@ -3,8 +3,8 @@
 clangd gives the editor completions and hover information for C++. It runs on machines of its own, which never compile
 anything. The details are in [lsp.md](lsp.md).
 
-**Status:** the image and the test host are written and tested in a local VM. The route from godbolt.org is written but
-not public. Nothing runs on AWS yet.
+**Status:** the image and the test host are written, but not built or tested in this form. The route from godbolt.org
+comes later. Nothing runs on AWS yet.
 
 ## 1. Where it sits
 
@@ -118,11 +118,10 @@ Suppose A has taken over clangd A completely. This is what they could try from i
 | A tries to | What stops it |
 | --- | --- |
 | Read B's code from a file | There is no such file. B's code is never written to disk or to a log. Jail A holds only the compiler and libraries that A chose, some system files, and an empty `/tmp` of its own |
-| Look into the memory of worker B or clangd B | Jail A has its own list of processes, with only clangd A in it. B's processes don't exist there. Reading another process's memory is also turned off for the whole machine |
+| Look into the memory of worker B or clangd B | Jail A has its own list of processes, with only clangd A in it. B's processes don't exist there. |
 | Send something to B's processes, or listen in | The jail has no network, not even to the machine itself. Its only way out is the pipe to worker A |
 | Get worker A to fetch B's code | Worker A doesn't have it. It has one connection, A's, and one clangd, A's |
 | Leave something behind for the next user | The compilers and libraries are read-only, and the jail and its `/tmp` are thrown away when A leaves |
-| Start another program to get further | AppArmor lets the jail run clangd and nothing else |
 | Use up the machine so that B stops working | Each jail gets at most 1.25 GB of memory, 320 threads and one processor core. That can slow B down, but shows A nothing of B's |
 
 The Linux kernel enforces this, not clangd, so it still holds if clangd has a bug.
@@ -135,7 +134,8 @@ The Linux kernel enforces this, not clangd, so it still holds if clangd has a bu
 
 ### How we tested it
 
-All in a local VM, not on AWS yet:
+All in a local VM, with an earlier version of the host setup that had more restrictions of its own. To be repeated on the
+test host:
 
 - 20 users edited at once, each with their own name in the code. Nobody ever saw another user's name.
 - We ran a hostile program in the jail in place of clangd. It couldn't open files of the host, use the network, get more
@@ -235,17 +235,16 @@ messages, or after an hour.
 
 ## 5. The layers around one clangd
 
-To reach another user, code that takes over clangd would have to get through all of these, from the inside out.
+These are the same as around a compile on a normal node. To reach another user, code that takes over clangd would have to
+get through all of them, from the inside out.
 
 ```mermaid
 flowchart TB
-    subgraph L1["AWS: no internet access, SSH only from the admin node, no credentials"]
-        subgraph L2["Firewall: the service can answer, but not call out"]
-            subgraph L3["systemd: own user, read-only system, no privileges, memory limit"]
-                subgraph L4["AppArmor: clangd can't start programs or use the network"]
-                    subgraph L5["nsjail: sees only the chosen compiler and libraries"]
-                        C["clangd, with one user's source"]
-                    end
+    subgraph L1["Security group: in only from the load balancer and the admin node"]
+        subgraph L2["The ce user: not root"]
+            subgraph L3["AppArmor: no network sockets"]
+                subgraph L4["nsjail: own processes, files and limits"]
+                    C["clangd, with one user's source"]
                 end
             end
         end
@@ -254,21 +253,7 @@ flowchart TB
 
 All users on a host do share its Linux kernel. Only a virtual machine per user would change that.
 
-## 6. A host checks itself before it starts
-
-```mermaid
-flowchart TD
-    A["Host starts"] --> B{"Is Compiler Explorer<br/>on this machine?"}
-    B -->|"yes"| X["Refuse to start"]
-    B -->|"no"| C{"Are the firewall, AppArmor and<br/>kernel settings in place?"}
-    C -->|"no"| X
-    C -->|"yes"| D{"Is a real clangd<br/>confined in its jail?"}
-    D -->|"no"| X
-    D -->|"yes"| E["Accept users"]
-    X --> Y["The load balancer sends nobody here"]
-```
-
-## 7. Upgrading clangd
+## 6. Upgrading clangd
 
 There is one clangd version for all compilers, and it is part of the image. Installing a new clang on EFS changes
 nothing until we build a new image.

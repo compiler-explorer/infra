@@ -1,9 +1,0 @@
-[Unit]
-Description=Refresh the ce-lsp catalogue
-
-[Timer]
-OnUnitInactiveSec=10min
-RandomizedDelaySec=60
-
-[Install]
-WantedBy=timers.target

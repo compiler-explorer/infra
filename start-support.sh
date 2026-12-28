@@ -103,7 +103,7 @@ update_code() {
 # Loaded here rather than baked into the image so the image works with either kind of build.
 restrict_sandbox_sockets() {
     local cfg
-    for cfg in "${DEPLOY_DIR}/etc/nsjail/compilers-and-tools.cfg" "${DEPLOY_DIR}/etc/nsjail/user-execution.cfg"; do
+    for cfg in "${DEPLOY_DIR}"/etc/nsjail/*.cfg; do
         if ! grep -q '^iface_no_lo: true' "${cfg}"; then
             echo "WARNING: ${cfg} lacks iface_no_lo; NOT restricting sandbox sockets"
             return 0

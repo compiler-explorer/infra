@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import re
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote_plus
@@ -142,14 +141,5 @@ def test_unknown_prod_version_is_an_error(key: str | None):
 
 
 def test_hosts_read_from_where_we_publish():
-    unit = (REPO_ROOT / "init/lsp/ce-lsp-catalogue.service").read_text(encoding="utf-8")
-    assert f"CATALOGUE_URL=https://{BUCKET}.s3.us-east-1.amazonaws.com/{PREFIX} " in unit
-    network = (REPO_ROOT / "terraform/lsp-network.tf").read_text(encoding="utf-8")
-    assert re.search(rf'lsp_catalogue_prefix\s+= "{PREFIX}"\n', network)
-
-
-@pytest.mark.parametrize("path", sorted((REPO_ROOT / "terraform").glob("lsp*.tf")), ids=lambda path: path.name)
-def test_hosts_have_no_way_to_the_internet(path: Path):
-    config = path.read_text(encoding="utf-8")
-    assert "0.0.0.0/0" not in config
-    assert not re.search(r"(associate_public_ip_address|map_public_ip_on_launch)\s*=\s*true", config)
+    start = (REPO_ROOT / "init/start-lsp.sh").read_text(encoding="utf-8")
+    assert f"CATALOGUE_URL=https://{BUCKET}.s3.us-east-1.amazonaws.com/{PREFIX} " in start
