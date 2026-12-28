@@ -22,6 +22,7 @@ popd
 
 apt-get -y update
 # Note the hyphen in the CUDA version number, not a period.
+# verify-gpu-node.sh has this version in its nvcc path; keep them in step.
 DRIVER_VERSION=580
 CUDA_VERSION=13-0
 
@@ -38,4 +39,5 @@ apt install -y \
     nvidia-utils-${DRIVER_VERSION} \
     nvidia-driver-assistant \
     cuda-compiler-${CUDA_VERSION} \
+    cuda-cudart-dev-${CUDA_VERSION} \
     cuda-runtime-${CUDA_VERSION}
