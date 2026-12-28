@@ -7,7 +7,8 @@ import signal
 import sys
 from typing import Any
 
-from botocore.exceptions import ClientError
+import requests
+from botocore.exceptions import BotoCoreError, ClientError
 
 from lib.amazon import elb_client, get_current_key, set_current_key, ssm_client
 from lib.aws_utils import (
@@ -37,6 +38,7 @@ from lib.deployment_utils import (
 )
 from lib.discovery import copy_discovery, discovery_exists
 from lib.env import Config
+from lib.lsp_catalogue import publish_catalogue
 
 LOGGER = logging.getLogger(__name__)
 
@@ -577,6 +579,8 @@ class BlueGreenDeployment:
             print("\nStep 6.5: Clearing router cache")
             self.clear_router_caches()
 
+            self.publish_lsp_catalogue()
+
             print(f"\n✅ Blue-green deployment complete! Now serving from {inactive_color}")
             print(f"Old {active_color} ASG remains running for rollback if needed")
 
@@ -674,6 +678,20 @@ class BlueGreenDeployment:
         print("   not. Clear them by hand before scaling the old colour down:")
         print(f"     {router_cache_clear_command(self.env)}")
         print("")
+
+    def publish_lsp_catalogue(self) -> None:
+        """Give the LSP hosts the compiler list of the release now on prod.
+
+        Not fatal: the LSP hosts keep working with the previous list.
+        """
+        if self.env != "prod":
+            return
+        print("\nPublishing the compiler list for the LSP hosts")
+        try:
+            publish_catalogue()
+        except (BotoCoreError, ClientError, requests.RequestException, ValueError) as e:
+            LOGGER.warning(f"Failed to publish the compiler list for the LSP hosts: {e}")
+            print("  Run `ce lsp publish-catalogue` by hand, or clangd will not know about new compilers")
 
     def rollback(self) -> None:
         """Rollback to the previous color."""

@@ -70,6 +70,10 @@ packer-smb-local:  ## Builds the base image for the CE smb-server for local test
 packer-win:  ## Builds the base image for the CE windows
 	$(PACKER) build -timestamp-ui $(EXTRA_ARGS) packer/win.pkr.hcl
 
+.PHONY: packer-lsp
+packer-lsp: $(SSM_PLUGIN)  ## Builds the image for the LSP hosts (needs RELEASE=path/to/ce-lsp.tar.gz)
+	$(PACKER_SSM) build -timestamp-ui -var "RELEASE=$(RELEASE)" $(EXTRA_ARGS) packer/lsp.pkr.hcl
+
 .PHONY: packer-ce-router
 packer-ce-router: $(SSM_PLUGIN)  ## Builds the base image for the CE router
 	$(PACKER_SSM) build -timestamp-ui $(EXTRA_ARGS) packer/ce-router.pkr.hcl

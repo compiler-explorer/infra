@@ -254,6 +254,9 @@ had started:
 A failed compiler routing update (step 6) does not fail the deploy: it is reported, and
 the router cache clear still runs.
 
+On prod, a deploy ends by publishing the compiler list for the LSP hosts (see `lsp.md`). A failure there
+is only a warning too.
+
 ## State Management
 
 ### SSM Parameters
