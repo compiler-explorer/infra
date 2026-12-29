@@ -33,7 +33,7 @@ class FortranLibraryBuilder(LibraryBuilder):
 
                 f.write(f"export FPM_CC={compilerexecc}\n")
                 f.write(f"export FPM_CXX={compilerexecxx}\n")
-            elif compilerexe.endswith(("/flang", "/flang-new")):
+            elif compilerexe.endswith(("/flang", "/flang-new", "/aof")):
                 # flang is always installed together with the clang it was built with.
                 compilerexecc = os.path.dirname(compilerexe) + "/clang"
                 compilerexecxx = os.path.dirname(compilerexe) + "/clang++"
@@ -74,11 +74,13 @@ class FortranLibraryBuilder(LibraryBuilder):
                     f.write(f"{line}\n")
 
                 if "/aocc-" in compilerexe:
-                    # fpm tells the old flang that AOCC has from LLVM's, which takes other options, by this file name.
-                    # A symlink won't do, because flang looks for its modules next to the name it is run as.
-                    f.write(f"printf '#!/bin/sh\\nexec {compilerexe} \"$@\"\\n' > flang-classic\n")
-                    f.write("chmod +x flang-classic\n")
-                    f.write('export FPM_FC="$PWD/flang-classic"\n')
+                    # fpm chooses the options by file name. AOCC's flang is the old one, which fpm knows as
+                    # flang-classic, and its aof is LLVM's flang. A symlink won't do, because flang looks for its
+                    # modules next to the name it is run as.
+                    fpm_name = "flang" if compilerexe.endswith("/aof") else "flang-classic"
+                    f.write(f"printf '#!/bin/sh\\nexec {compilerexe} \"$@\"\\n' > {fpm_name}\n")
+                    f.write(f"chmod +x {fpm_name}\n")
+                    f.write(f'export FPM_FC="$PWD/{fpm_name}"\n')
                 else:
                     f.write(f'export FPM_FC="{compilerexe}"\n')
                 f.write(f'export FPM_FFLAGS="{fortran_flags}"\n')
