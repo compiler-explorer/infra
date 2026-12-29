@@ -1467,7 +1467,7 @@ class LibraryBuilder(BaseLibraryBuilder):
 
                 if self.platform == LibraryPlatform.Windows:
                     # PowerShell splits an unquoted argument that starts with "-" at its first ".", so
-                    # -DCMAKE_POLICY_VERSION_MINIMUM=3.5 reaches CMake as "...=3" and ".5". Quote every
+                    # -DCMAKE_POLICY_VERSION_MINIMUM=3.10 reaches CMake as "...=3" and ".10". Quote every
                     # word; an entry may hold several arguments separated by spaces.
                     expanded_cmake_args = [" ".join(f'"{word}"' for word in arg.split()) for arg in expanded_cmake_args]
                     if compilerexecc:
@@ -1549,10 +1549,12 @@ class LibraryBuilder(BaseLibraryBuilder):
                 # CMake 4 refuses to configure a project whose cmake_minimum_required is older than 3.5,
                 # which rules out older releases of many libraries. CMAKE_POLICY_VERSION_MINIMUM only
                 # raises a policy version that is below it, so projects that ask for 3.5 or later are
-                # unaffected. It comes before the library's own arguments so that one can raise it.
+                # unaffected. It is set in the environment so that it also reaches the separate CMake
+                # projects that some libraries configure while they are being configured, such as dlib's
+                # check for C++11. A library can still raise it with its own -D argument.
+                f.write(self.script_env("CMAKE_POLICY_VERSION_MINIMUM", "3.5"))
                 cmakecmd = (
                     f'cmake --install-prefix "{installfolder}" {generator} "-DCMAKE_VERBOSE_MAKEFILE=ON" '
-                    '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5" '
                     f'{targetparams} "-DCMAKE_BUILD_TYPE={build.buildtype}" {toolchainparam} {sysrootparam} '
                     f"{cudatoolkitparam} "
                     f'"-DCMAKE_CXX_FLAGS{cmake_flags_suffix}={cxx_flags}{debug_info_flag}" '

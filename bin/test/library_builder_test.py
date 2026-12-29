@@ -888,17 +888,7 @@ def test_windows_cmake_args_are_quoted_for_powershell(tmp_path, requests_mock):
     assert '"-DSOME_VERSION=3.5"' in script
     assert '"-DBUILD_SHARED_LIBS=OFF" "-DBUILD_TESTING=OFF"' in script
     assert " -DSOME_VERSION" not in script
-
-
-def test_windows_cmake_policy_version_minimum_can_be_raised_by_the_library(tmp_path, requests_mock):
-    _, script = _write_windows_buildscript(
-        tmp_path,
-        requests_mock,
-        lib_type="static",
-        source_files=["CMakeLists.txt"],
-        extra_cmake_arg=["-DCMAKE_POLICY_VERSION_MINIMUM=3.10"],
-    )
-    assert script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"') < script.index('"-DCMAKE_POLICY_VERSION_MINIMUM=3.10"')
+    assert script.index('$env:CMAKE_POLICY_VERSION_MINIMUM="3.5"') < script.index("cmake --install-prefix")
 
 
 def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, requests_mock):
@@ -910,7 +900,8 @@ def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, r
         compiler_type="",
         toolchain="/opt/compiler-explorer/gcc-15.1.0",
     )
-    assert '"-DCMAKE_POLICY_VERSION_MINIMUM=3.5"' in script
+    setting = 'export CMAKE_POLICY_VERSION_MINIMUM="3.5"'
+    assert script.index(setting) < script.index("cmake --install-prefix")
 
 
 def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
