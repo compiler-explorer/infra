@@ -1352,6 +1352,8 @@ libraries:
     highway:
       build_type: cmake
       check_file: hwy/highway.h
+      extra_cmake_arg:
+      - -DBUILD_TESTING=OFF
       lib_type: static
       make_targets:
       - hwy
