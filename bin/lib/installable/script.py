@@ -50,7 +50,6 @@ class ScriptInstallable(Installable):
         self.fetch = self.config_get("fetch", [])
         self.fetch_user_agent = self.config_get("fetch_user_agent", "")
         self.script = self.config_get("script")
-        self.strip = self.config_get("strip", False)
         self.relocate_paths = self.config_get("relocate_paths", [])
 
     def stage(self, staging: StagingDir) -> None:
@@ -73,8 +72,6 @@ class ScriptInstallable(Installable):
                 binds += ["--bind", str(dep_path.resolve()), str(dep_path)]
             cmd = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", str(self.install_context.destination)] + binds + cmd
         self.install_context.stage_command(staging, cmd)
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
 
     def resolve_dependencies(self, resolver: Callable[[str], str]) -> None:
         self.script = resolver(self.script)

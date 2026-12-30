@@ -462,26 +462,6 @@ class InstallationContext:
         _LOGGER.debug("Executing %s in %s", args, self.destination)
         subprocess.check_call(args, cwd=str(self.destination), env=env, stdin=subprocess.DEVNULL)
 
-    def strip_exes(self, staging: StagingDir, paths: bool | list[str]) -> None:
-        if isinstance(paths, bool):
-            if not paths:
-                return
-            paths = ["."]
-        to_strip = []
-        for path_part in paths:
-            path = staging.path / path_part
-            _LOGGER.debug("Looking for executables to strip in %s", path)
-            if not path.is_dir():
-                raise RuntimeError(f"While looking for files to strip, {path} was not a directory")
-            for dirpath, _, filenames in os.walk(str(path)):
-                for filename in filenames:
-                    full_path = os.path.join(dirpath, filename)
-                    if os.access(full_path, os.X_OK):
-                        to_strip.append(full_path)
-
-        # Deliberately ignore errors
-        subprocess.call(["strip"] + to_strip)
-
     def run_script(self, staging: StagingDir, from_path: str | Path, lines: list[str]) -> None:
         from_path = Path(from_path)
         if len(lines) > 0:

@@ -63,7 +63,6 @@ class S3TarballInstallable(Installable):
         strip_components = self.config_get("strip_components", 0)
         if strip_components:
             self.tar_cmd += ["--strip-components", str(strip_components)]
-        self.strip = self.config_get("strip", False)
 
     def fetch_and_pipe_to(self, staging: StagingDir, s3_path: str, command: list[str]) -> None:
         # Extension point for subclasses
@@ -71,9 +70,6 @@ class S3TarballInstallable(Installable):
 
     def stage(self, staging: StagingDir) -> None:
         self.fetch_and_pipe_to(staging, self.s3_path, self.tar_cmd)
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
-
         self.install_context.run_script(staging, staging.path, self.after_stage_script)
 
     def verify(self) -> bool:
@@ -97,7 +93,6 @@ class NightlyInstallable(Installable):
     def __init__(self, install_context: InstallationContext, config: dict[str, Any]):
         super().__init__(install_context, config)
         self.subdir = self.config_get("subdir", "")
-        self.strip = self.config_get("strip", False)
         self.compiler_name = self.config_get("compiler_name", f"{self.context[-1]}-{self.target_name}")
         current = s3_available_compilers()
         if self.compiler_name not in current:
@@ -126,8 +121,6 @@ class NightlyInstallable(Installable):
 
     def stage(self, staging: StagingDir) -> None:
         self.install_context.fetch_s3_and_pipe_to(staging, f"{self.s3_path}.tar.xz", ["tar", "Jxf", "-"])
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
         self.install_context.run_script(staging, staging.path / self.local_path, self.after_stage_script)
 
     def verify(self) -> bool:
@@ -247,7 +240,6 @@ class TarballInstallable(Installable):
         extract_xattrs = self.config_get("extract_xattrs", False)
         if extract_xattrs:
             self.tar_cmd += ["--xattrs"]
-        self.strip = self.config_get("strip", False)
         self.remove_older_pattern = self.config_get("remove_older_pattern", "")
         self.num_to_keep = self.config_get("num_to_keep", 5)
 
@@ -260,8 +252,6 @@ class TarballInstallable(Installable):
             )
         if self.configure_command:
             self.install_context.stage_command(staging, self.configure_command)
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
         if not (staging.path / self.untar_path).is_dir():
             raise RuntimeError(f"After unpacking, {self.untar_path} was not a directory")
         self.install_context.run_script(staging, staging.path / self.untar_to, self.after_stage_script)
@@ -335,7 +325,6 @@ class ZipArchiveInstallable(Installable):
         self.extract_into_folder = self.config_get("extract_into_folder", False)
         self.folder_to_rename = self.config_get("folder", None if not self.extract_into_folder else "tmp")
         self.configure_command = command_config(self.config_get("configure_command", []))
-        self.strip = self.config_get("strip", False)
 
     def stage(self, staging: StagingDir) -> None:
         # Unzip does not support stdin piping so we need to create a file
@@ -361,8 +350,6 @@ class ZipArchiveInstallable(Installable):
 
         if self.configure_command:
             self.install_context.stage_command(staging, self.configure_command)
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
         full_install_path = staging.path / self.install_path
         if not full_install_path.is_dir():
             raise RuntimeError(f"After unpacking, {self.install_path} was not a directory")

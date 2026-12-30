@@ -9,7 +9,6 @@ compilers:
       check_exe: go/bin/go version
       dir: golang-{{name}}
       create_untar_dir: true
-      strip: true
       targets:
         - "1.4.1"
         - "1.7.2"

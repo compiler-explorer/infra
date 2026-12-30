@@ -7,7 +7,6 @@ compilers:
     dir: zig-{{name}}
     strip_components: 1
     create_untar_dir: true
-    strip: true
     targets:
       - 0.2.0
       - 0.3.0
