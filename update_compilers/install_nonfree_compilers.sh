@@ -33,7 +33,6 @@ for compiler in \
     DIR=${compiler%.tar.*}
     if [[ ! -d ${DIR} ]]; then
         s3fetch ${S3URL}/$compiler | tar zxf -
-        do_strip "${DIR}"
     fi
 done
 

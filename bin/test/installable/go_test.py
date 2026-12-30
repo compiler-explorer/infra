@@ -35,7 +35,6 @@ class TestGoInstallable:
             "dir": "golang-1.24.2",
             "untar_dir": "golang-1.24.2",
             "create_untar_dir": True,
-            "strip": True,
         }
 
     def test_init_with_defaults(self, mock_context: MagicMock, basic_config: dict):

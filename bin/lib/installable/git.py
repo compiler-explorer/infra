@@ -57,7 +57,6 @@ class GitHubInstallable(Installable):
         if self.method not in _VALID_METHODS:
             raise RuntimeError(f"Not a valid method: {self.method}")
         self.decompress_flag = self.config_get("decompress_flag", "z")
-        self.strip = False
         self.subdir = os.path.join("libs", self.config_get("subdir", last_context))
         self.target_prefix = self.config_get("target_prefix", "")
         self.branch_name = self.target_prefix + self.target_name
@@ -191,9 +190,6 @@ class GitHubInstallable(Installable):
             )
         else:
             raise RuntimeError(f"Unknown Github method {self.method}")
-
-        if self.strip:
-            self.install_context.strip_exes(staging, self.strip)
 
         self.install_context.run_script(staging, staged_dest, self.after_stage_script)
 

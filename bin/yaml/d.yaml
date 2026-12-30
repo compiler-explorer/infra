@@ -9,9 +9,6 @@ compilers:
       create_untar_dir: true
       dir: gdc{{name}}
       arch: x86_64-pc-linux-gnu
-      strip: # stripping the D libraries seems to upset them, so just strip the exes
-        - gdc{{name}}/{{arch}}/bin
-        - gdc{{name}}/{{arch}}/libexec
       targets:
         - name: 4.8.2
           build: 2.064.2
@@ -24,8 +21,6 @@ compilers:
       compression: xz
       dir: ldc{{name}}
       create_untar_dir: true
-      # any kind of stripping upsets ldc
-      strip: false
       check_exe: ldc2-{{name}}-linux-x86_64/bin/ldc2 --version
       targets:
         - 0.17.2
@@ -132,7 +127,6 @@ compilers:
       url: http://ftp.digitalmars.com/dmd.{{name}}.zip
       dir: dmd-{{name}}
       folder: dmd
-      strip: false
       newer:
         check_exe: linux/bin64/dmd --help
         after_stage_script:

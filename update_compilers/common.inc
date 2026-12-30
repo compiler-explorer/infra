@@ -29,10 +29,6 @@ s3fetch() {
     fetch "${PRESIGNED_URL}"
 }
 
-do_strip() {
-    find $1 -executable -type f | xargs strip 2>&1 || true
-}
-
 ARG1="$1"
 
 install_nightly() {
