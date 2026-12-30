@@ -58,6 +58,14 @@ fi
 echo 'kernel.unprivileged_userns_clone=0' >/etc/sysctl.d/99-ce-no-userns.conf
 sysctl -p /etc/sysctl.d/99-ce-no-userns.conf
 
+# Unattended upgrades run needrestart, which restarts services that still use the old libraries. For
+# ce-conan a restart also deploys whatever has been merged to conanproxy (start-conan.sh pulls it), so
+# leave it to a person: needrestart lists the unit as deferred, and `ce conan restart` restarts it.
+mkdir -p /etc/needrestart/conf.d
+cat >/etc/needrestart/conf.d/ce-conan.conf <<'EOF'
+$nrconf{override_rc}->{qr(^ce-conan\.service$)} = 0;
+EOF
+
 # Install AWS CLI v2 (system pip is PEP 668-restricted on noble)
 pushd /tmp
 curl -sL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "awscliv2.zip"
