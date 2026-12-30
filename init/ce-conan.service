@@ -1,10 +1,11 @@
 [Unit]
 Description=CE Conan
 # systemd-resolved ordering: the startup script does DNS-dependent work (git pull).
-# needrestart can bounce resolved and this unit together during unattended-upgrades;
-# ordering after resolved (Type=notify, so this waits until it can answer) avoids the
-# race when both restarts share a transaction. Restart=on-failure covers the case where
-# they don't -- a failed git pull retries once resolved is back.
+# Ordering after resolved (Type=notify, so this waits until it can answer) avoids a race
+# when both restart in one transaction. needrestart did that during unattended-upgrades;
+# setup-conan.sh now makes it skip this unit, but it can still restart resolved on its own.
+# Restart=on-failure covers a start while resolved is down -- a failed git pull retries
+# once resolved is back.
 After=remote-fs.target systemd-resolved.service network-online.target
 Wants=systemd-resolved.service network-online.target
 StartLimitIntervalSec=300
