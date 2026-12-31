@@ -33,6 +33,17 @@ compilers:
       url: https://pypi.io/packages/source/p/ppci/ppci-{{name}}.tar.gz
       targets:
         - 0.5.5
+    # One binary for C, C3, Fortran, Modula-2, Rust and Zig.
+    badc:
+      type: tarballs
+      compression: gz
+      dir: badc-{{name}}
+      untar_dir: badx-v{{name}}-x86_64-unknown-linux-gnu
+      url: https://github.com/kromych/badc/releases/download/v{{name}}/badx-v{{name}}-x86_64-unknown-linux-gnu.tar.gz
+      check_exe: badx --version
+      targets:
+        - name: 0.7.0
+          sha256: a0ac94d4a61723453a7187d55c22be6aa1942ae08217c6bc28f53c65d36078ea
     cc65:
       type: s3tarballs
       subdir: '6502'
