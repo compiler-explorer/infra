@@ -13,7 +13,7 @@ from lib.library_builder import BaseLibraryBuilder, BuildStatus, open_script
 from lib.rust_crates import BUILDER_AGENT, RustCrate
 from lib.staging import StagingDir
 
-skip_compilers = ["nightly", "beta", "gccrs-snapshot", "mrustc-master", "rustccggcc-master"]
+skip_compilers = ["nightly", "beta", "gccrs-snapshot", "mrustc-master", "rustccggcc-master", "rustbadc070"]
 
 CARGO_MESSAGES_FILE = "cargo-messages.json"
 
