@@ -41,7 +41,10 @@ resource "grafana_rule_group" "instance_restarts" {
       model = jsonencode({
         refId         = "A"
         datasource    = { type = "prometheus", uid = local.prom_datasource_uid }
-        expr          = "changes(process_start_time_seconds{job=\"compiler_explorer\"}[15m])"
+        # A single bad sample (e.g. 0.0017 in #3100) counts as two changes.
+        # Ignore timestamps before September 2001, well before CE existed.
+        # Match the 15s scrape interval in grafana/agent{,-win}.yaml.
+        expr          = "changes((process_start_time_seconds{job=\"compiler_explorer\"} >= 1e9)[15m:15s])"
         instant       = true
         range         = false
         intervalMs    = 1000
