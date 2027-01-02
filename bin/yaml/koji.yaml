@@ -1,0 +1,14 @@
+compilers:
+  koji:
+    type: tarballs
+    compression: gz
+    dir: koji-{{name}}
+    untar_dir: koji-{{name}}
+    create_untar_dir: true
+    strip_components: 1
+    check_exe: kojic version
+    url: https://github.com/koji-language/koji/releases/download/v{{name}}/koji-{{name}}-linux-x64.tar.gz
+    # sha256 is the linux-x64 tarball's entry in each release's SHA256SUMS
+    targets:
+      - name: 0.9.0
+        sha256: 7fd59d1537a5d7253cbab95a4dc9cb22e445196c4da4b9c537a97d055786f383
