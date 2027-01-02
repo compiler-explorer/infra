@@ -10,5 +10,5 @@ compilers:
     url: https://github.com/koji-language/koji/releases/download/v{{name}}/koji-{{name}}-linux-x64.tar.gz
     # sha256 is the linux-x64 tarball's entry in each release's SHA256SUMS
     targets:
-      - name: 0.8.0
-        sha256: abd3b9824834992fe0a065755ca16e1656c5d543b5dc7c2c60e68d3a69c5123a
+      - name: 0.9.0
+        sha256: 7fd59d1537a5d7253cbab95a4dc9cb22e445196c4da4b9c537a97d055786f383
