@@ -90,3 +90,19 @@ class TestBuildTypes:
     def test_rejects_malformed_values(self, build_types):
         with pytest.raises(RuntimeError, match="must be a non-empty list"):
             LibraryBuildConfig(_config(build_types=build_types))
+
+    @pytest.mark.parametrize(
+        "arg",
+        [
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_BUILD_TYPE:STRING=RelWithDebInfo",
+            "-DFOO=ON -D CMAKE_BUILD_TYPE=Release",
+        ],
+    )
+    def test_rejects_build_type_in_extra_cmake_arg(self, arg):
+        with pytest.raises(RuntimeError, match="use build_types"):
+            LibraryBuildConfig(_config(build_type="cmake", extra_cmake_arg=[arg]))
+
+    def test_allows_other_extra_cmake_args(self):
+        cfg = LibraryBuildConfig(_config(build_type="cmake", extra_cmake_arg=["-DBUILD_SHARED_LIBS=on"]))
+        assert cfg.extra_cmake_arg == ["-DBUILD_SHARED_LIBS=on"]
