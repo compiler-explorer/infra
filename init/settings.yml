@@ -69,6 +69,9 @@ compiler:
     nvcc:
         version: ANY
         libcxx: ANY
+    nvcpp:
+        version: ANY
+        libcxx: ANY
     nvrtc:
         version: ANY
         libcxx: ANY
