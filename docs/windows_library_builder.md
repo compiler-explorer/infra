@@ -1,5 +1,36 @@
 # Windows Library Builder
 
+## Windows-only header libraries
+
+[WIL](https://github.com/microsoft/wil) is defined in `bin/yaml/libraries.yaml`
+with `build_type: none` and `lib_type: headeronly`. This schedules a single
+Windows header package, not Linux library builds. Its CMake tests and packaging
+targets are disabled; `package_install: true` installs its public `include/wil`
+tree into the Conan package.
+
+The Windows build command can be listed with:
+
+```sh
+bin/ce_install list-gh-build-commands 'libraries/c++/wil'
+```
+
+After merging, run the Windows library build workflow for `wil` (or wait for the
+scheduled build). Making it selectable also requires a change in the main
+`compiler-explorer` repository's `etc/config/c++.amazonwin.properties`:
+
+```properties
+libs.wil.name=Windows Implementation Library
+libs.wil.url=https://github.com/microsoft/wil
+libs.wil.packagedheaders=true
+libs.wil.versions=102601267
+libs.wil.versions.102601267.version=1.0.260126.7
+```
+
+Do not add WIL to the Linux library properties: it requires Windows headers and
+APIs. The Windows package provides the include path for `#include <wil/resource.h>`;
+no WIL binary library needs linking. The properties generator currently skips
+`build_type: none` entries, so add this Windows-only entry manually.
+
 ## Testing similar tasks on Local Windows
 
 Note: do not do any of this unless you know what you're doing. It does not reflect any production situations, it just tries to mimick it.
