@@ -9,9 +9,9 @@ from typing import Any
 
 from lib.library_platform import LibraryPlatform
 
-SYMBOLLINE_RE = re.compile(
-    r"^\s*(\d*):\s[0-9a-f]*\s*(\d*)\s(\w*)\s*(\w*)\s*(\w*)\s*([\w|\d]*)\s?([\w\.]*)?$", re.MULTILINE
-)
+# Each pair of columns must be separated by at least one space. If the gaps could be empty, a line that doesn't match
+# would be retried with every way of splitting it, and RISC-V libraries have hundreds of thousands of such lines.
+SYMBOLLINE_RE = re.compile(r"^ *(\d+): [0-9a-f]+ +(\d+) (\w+) +(\w+) +(\w+) +(\w+) ([\w.]+)$", re.MULTILINE)
 SYMBOLLINE_NM_RE = re.compile(r"^[0-9a-f ]*\s(\w)\s(.*)\r$", re.MULTILINE)
 SO_STRANGE_SYMLINK = re.compile(r"INPUT \((\S*)\)")
 
