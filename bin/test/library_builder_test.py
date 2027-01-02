@@ -322,7 +322,7 @@ def test_compiler_support_probe_leaves_process_environment_alone(mock_check_outp
     assert os.environ["LD_LIBRARY_PATH"] == "/original"
 
 
-@pytest.mark.parametrize("compiler_type, probe", [("", "g++"), ("clang", "llc")])
+@pytest.mark.parametrize("compiler_type, probe", [("", "g++"), ("gcc", "g++"), ("clang", "llc")])
 @patch("subprocess.check_output", return_value=b"")
 def test_compiler_support_probe_expands_ld_path(mock_check_output, compiler_type, probe, tmp_path, requests_mock):
     requests_mock.get(f"{BASE}lang.amazon.properties", text="")
@@ -904,17 +904,19 @@ def test_writebuildscript_cmake_allows_projects_older_than_cmake_3_5(tmp_path, r
     assert script.index(setting) < script.index("cmake --install-prefix")
 
 
-def test_writebuildscript_nvhpc_omits_external_toolchain(tmp_path, requests_mock):
-    _, script = _write_buildscript_for(
+@pytest.mark.parametrize("compiler_type", ["", "gcc"])
+def test_writebuildscript_nvhpc_omits_external_toolchain(compiler_type, tmp_path, requests_mock):
+    builder, script = _write_buildscript_for(
         tmp_path,
         requests_mock,
         compiler="nvcxx_x86_cxx26_5",
         exe="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc++",
-        compiler_type="",
+        compiler_type=compiler_type,
         toolchain="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers",
     )
     assert 'export CC="/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.5/compilers/bin/nvc"' in script
     assert "COMPILER_EXTERNAL_TOOLCHAIN" not in script
+    assert builder.current_buildparameters_obj["compiler"] == "gcc"
 
 
 def test_writebuildscript_mingw_clang_omits_external_toolchain(tmp_path, requests_mock):
@@ -1793,6 +1795,37 @@ def test_does_compiler_support_icpx_with_remapped_type(requests_mock):
     assert builder.does_compiler_support(exe, "gcc", "x86", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "x86_64", "", "") is True
     assert builder.does_compiler_support(exe, "gcc", "arm64", "", "") is False
+
+
+@pytest.mark.parametrize(
+    "raw_type, expected_type, expected_conan_type",
+    [
+        ("nvcpp", "gcc", "gcc"),
+        ("clang-intel", "gcc", "gcc"),
+        ("", "", "gcc"),
+        ("clang", "clang", "clang"),
+    ],
+)
+def test_get_compiler_type_normalizes_gcc_compatible_types(requests_mock, raw_type, expected_type, expected_conan_type):
+    builder = _selection_builder(requests_mock, "cc", raw_type)
+    resolved = builder.get_compiler_type("cc")
+    assert resolved == expected_type
+    build = CompilerBuild("cc", resolved, builder.compilerprops["cc"], "/opt/cc", "Debug", "x86_64")
+    assert build.compiler_type_or_gcc == expected_conan_type
+
+
+@patch("subprocess.check_output", return_value=b"  x86_64\n")
+def test_can_target_nvcpp_probes_target_help(mock_check_output, requests_mock):
+    builder = _selection_builder(requests_mock, "nvcxx_x86_cxx26_9", "nvcpp")
+    exe = "/opt/compiler-explorer/hpc_sdk/Linux_x86_64/26.9/compilers/bin/nvc++"
+    builder.compilerprops["nvcxx_x86_cxx26_9"]["exe"] = exe
+
+    with patch.dict("lib.library_builder._compiler_support_output", clear=True):
+        assert builder.can_target("nvcxx_x86_cxx26_9", "x86_64") is True
+        assert builder.can_target("nvcxx_x86_cxx26_9", "arm64") is False
+
+    mock_check_output.assert_called_once()
+    assert mock_check_output.call_args.args[0] == [exe, "--target-help"]
 
 
 def test_get_commit_hash_with_git(requests_mock):

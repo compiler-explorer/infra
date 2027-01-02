@@ -556,7 +556,7 @@ def read_log_tail(path: str, max_bytes: int) -> str:
 
 
 def is_nvhpc_compiler(exe: str) -> bool:
-    """The nvhpc compilers have no compilerType of their own, so identify them by executable name."""
+    """Identify nvhpc compilers by executable name (nvc has no compilerType and nvcpp is remapped to gcc)."""
     return os.path.basename(exe) in ("nvc", "nvc++", "nvc.exe", "nvc++.exe")
 
 
@@ -1097,7 +1097,7 @@ class LibraryBuilder(BaseLibraryBuilder):
         fullenv = os.environ | {"LD_LIBRARY_PATH": ld_library_path}
         output = ""
 
-        if not compilerType or compilerType == "win32-mingw-gcc":
+        if not compilerType or compilerType in ("gcc", "win32-mingw-gcc"):
             if "icc" in exe:
                 output = subprocess.check_output([exe, "--help"], env=fullenv).decode("utf-8", "ignore")
             else:
@@ -2015,8 +2015,8 @@ class LibraryBuilder(BaseLibraryBuilder):
         else:
             raise RuntimeError(f"Something is wrong with {compiler}")
 
-        if self.compilerprops[compiler]["compilerType"] == "clang-intel":
-            # hack for icpx so we don't get duplicate builds
+        if compilerType in ("clang-intel", "nvcpp"):
+            # icpx and nvc++ share gcc-keyed conan packages
             compilerType = "gcc"
 
         return compilerType
